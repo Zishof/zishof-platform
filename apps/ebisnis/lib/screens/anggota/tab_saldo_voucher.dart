@@ -7,6 +7,7 @@ import '../../services/dynamic_report.dart';
 import '../../services/master_offline.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_components.dart';
+import '../../widgets/app_error_info.dart';
 import '../../widgets/safe_state.dart';
 
 double _angkaSaldoVoucher(dynamic nilai) => (nilai as num?)?.toDouble() ?? 0;
@@ -719,15 +720,26 @@ class _AnggotaTabSaldoVoucherState extends State<AnggotaTabSaldoVoucher> {
             ? const Center(child: CircularProgressIndicator())
             : _galat != null
                 ? Center(
-                    child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Text(_galat!, textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                          onPressed: _muat, child: const Text('Coba lagi')),
-                    ]),
-                  ))
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 560),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AppErrorPanel(
+                              info: AppErrorInfo.dari(_galat!,
+                                  aktivitas: 'memuat saldo voucher'),
+                            ),
+                            const SizedBox(height: 12),
+                            FilledButton(
+                                onPressed: _muat,
+                                child: const Text('Coba lagi')),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
                 : daftar.isEmpty
                     ? const Center(
                         child: Text(
@@ -925,15 +937,24 @@ class _DialogRiwayatAnggotaState extends State<_DialogRiwayatAnggota> {
             ? const Center(child: CircularProgressIndicator())
             : _galat != null
                 ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(_galat!,
-                            style: const TextStyle(color: Colors.red)),
-                        const SizedBox(height: 8),
-                        FilledButton(
-                            onPressed: _muat, child: const Text('Coba Lagi')),
-                      ],
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(16),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 560),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AppErrorPanel(
+                              info: AppErrorInfo.dari(_galat!,
+                                  aktivitas: 'memuat riwayat voucher'),
+                            ),
+                            const SizedBox(height: 8),
+                            FilledButton(
+                                onPressed: _muat,
+                                child: const Text('Coba Lagi')),
+                          ],
+                        ),
+                      ),
                     ),
                   )
                 : _daftar.isEmpty

@@ -184,7 +184,17 @@ class MasterOffline {
   /// Mulai flush periodik (idempoten; dipanggil dari indikator/layar mana pun).
   static void pastikanTimer() {
     _timer ??= Timer.periodic(intervalFlush, (_) => flush());
-    _muatUlangHitungan();
+    unawaited(_muatUlangHitunganAman());
+  }
+
+  static Future<void> _muatUlangHitunganAman({FaseSinkron? paksaFase}) async {
+    try {
+      await _muatUlangHitungan(paksaFase: paksaFase);
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('MasterOffline._muatUlangHitunganAman dilewati: $e');
+      }
+    }
   }
 
   /// Hentikan timer (utk test / logout).
@@ -825,8 +835,17 @@ class MasterOffline {
             ...tanpaKunciServer,
           ];
         }
-        await CoreDb.instance
-            .simpanCacheReferensi(cacheKey, jsonEncode(gabungan));
+        try {
+          await CoreDb.instance
+              .simpanCacheReferensi(cacheKey, jsonEncode(gabungan));
+        } catch (e) {
+          // Kegagalan tulis cache lokal tidak boleh membatalkan tampilan data
+          // otoritatif yang SUDAH berhasil diterima dari server.
+          if (kDebugMode) {
+            debugPrint(
+                'MasterOffline.daftarCacheDulu simpanCacheReferensi gagal: $e');
+          }
+        }
         // Yang ditampilkan pun memakai versi lokal utk baris terlindungi.
         // Selain itu, pada halaman pertama (tanpa filter kata kunci, atau saat
         // draf lokal cocok dengan kata kunci), baris lokal yang masih
@@ -884,6 +903,11 @@ class MasterOffline {
   /// Muat daftar master: server dulu (snapshot disimpan ke cache), gangguan
   /// teknis -> snapshot terakhir + `{offline: true}`. [petaData] mengambil
   /// List dari respons (default field 'data').
+  ///
+  /// PENTING: Apabila server SUDAH berhasil mengembalikan data online, gangguan
+  /// tulis/migrasi pada SQLite lokal (`simpanCacheReferensi`) tidak boleh
+  /// membatalkan respons server tersebut (mencegah layar online seperti
+  /// `Pelanggan -> Saldo Voucher` gagal tampil hanya karena kendala cache lokal).
   static Future<Map<String, dynamic>> daftarDenganCache(
     String aksi,
     Map<String, dynamic> body,
@@ -895,12 +919,25 @@ class MasterOffline {
       final hasil = await ApiClient.instance.aksi(aksi, body);
       final data = hasil[fieldData];
       if (data is List) {
-        await CoreDb.instance.simpanCacheReferensi(cacheKey, jsonEncode(data));
+        try {
+          await CoreDb.instance
+              .simpanCacheReferensi(cacheKey, jsonEncode(data));
+        } catch (e) {
+          if (kDebugMode) {
+            debugPrint(
+                'MasterOffline.daftarDenganCache simpanCacheReferensi gagal: $e');
+          }
+        }
       }
       return hasil;
     } on ApiException catch (e) {
       if (!dapatDicobaUlang(e)) rethrow;
-      final tersimpan = await CoreDb.instance.ambilCacheReferensi(cacheKey);
+      String? tersimpan;
+      try {
+        tersimpan = await CoreDb.instance.ambilCacheReferensi(cacheKey);
+      } catch (_) {
+        tersimpan = null;
+      }
       if (tersimpan == null) rethrow; // belum pernah online -> apa adanya.
       return {
         'status': '00',
@@ -942,11 +979,23 @@ class MasterOffline {
     pastikanTimer();
     try {
       final hasil = await ApiClient.instance.aksi(aksi, body);
-      await CoreDb.instance.simpanCacheReferensi(cacheKey, jsonEncode(hasil));
+      try {
+        await CoreDb.instance.simpanCacheReferensi(cacheKey, jsonEncode(hasil));
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint(
+              'MasterOffline.objekDenganCache simpanCacheReferensi gagal: $e');
+        }
+      }
       return hasil;
     } on ApiException catch (e) {
       if (!dapatDicobaUlang(e)) rethrow;
-      final snapshot = await ambilObjekTersimpan(cacheKey);
+      Map<String, dynamic>? snapshot;
+      try {
+        snapshot = await ambilObjekTersimpan(cacheKey);
+      } catch (_) {
+        snapshot = null;
+      }
       if (snapshot == null) rethrow; // belum pernah online -> apa adanya.
       return {
         ...snapshot,

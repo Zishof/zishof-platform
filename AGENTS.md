@@ -53,3 +53,11 @@ Setiap penambahan atau perubahan jenis impor pada `SalesInventoryDbfImportTenant
 1. Setiap baris DBF wajib meneruskan nomor rekaman fisik 1-based pada kunci `baris_ke`.
 2. Nilai harga jual tunai (`HARGAJUAL2`) yang bernilai `<= 0` wajib dikirim `null` (bukan `0`) agar tidak dibaca sebagai barang gratis / margin `-100%`.
 3. Berkas `Tran_Hut.DBF`, `Tran_Piut.DBF`, dan `PIUTSEMEN.DBF` wajib memisahkan baris positif (`hutang_legacy` / `piutang_legacy`) dan gelombang kedua baris negatif (`pembayaran_hutang_legacy` / `pembayaran_piutang_legacy`), serta memanggil langkah akhir `saldo_stok` setelah seluruh berkas selesai diimpor.
+
+## Migrasi Skema SQLite Wajib 100% Idempoten & Self-Healing (`CoreDb`)
+
+Setiap penambahan kolom, tabel, atau indeks pada database SQLite lokal (`packages/core_db/lib/core_db.dart` maupun modul lokal lain) **WAJIB** mematuhi aturan berikut agar tidak pernah memicu `SqfliteFfiException(sqlite_error: 1, duplicate column name: ...)` pada perangkat kasir yang mengalami upgrade parsial atau pergantian versi installer:
+
+1. **Dilarang keras** memanggil `db.execute('ALTER TABLE ... ADD COLUMN ...')` secara telanjang di dalam `_upgradeSkema`. Seluruh penambahan kolom **WAJIB** menggunakan helper `_tambahKolomJikaBelumAda(db, tabel, namaKolom, definisiTipe)` yang memeriksa `PRAGMA table_info(<tabel>)` secara case-insensitive lebih dahulu dan mengabaikan `duplicate column name` bila terjadi balapan koneksi.
+2. Daftarkan setiap kolom baru pada tabel inti (`produk_cache`, `anggota_cache`, `transaksi_pending`) ke `_pastikanKolomSkemaIntiTersedia(Database db)` selain pada `_buatSkema` dan `_upgradeSkema`, sehingga database lokal mampu memulihkan dirinya secara otomatis (*self-healing*) meskipun `PRAGMA user_version` sempat tidak sinkron.
+3. Pada jalur baca *server-first* (`MasterOffline.daftarDenganCache` & `MasterOffline.objekDenganCache`), kegagalan penulisan cache lokal (`simpanCacheReferensi`) **tidak boleh** membatalkan atau membuang data otoritatif yang sudah berhasil diterima dari server, dan layar UI wajib menampilkan kesalahan memakai `AppErrorPanel` (`AppErrorInfo.dari(...)`), bukan mencetak teks exception mentah `$e`.

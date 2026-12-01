@@ -168,6 +168,7 @@ class CoreDb {
       await database.close();
       throw StateError('PRAGMA quick_check gagal: $status');
     }
+    await _pastikanKolomSkemaIntiTersedia(database);
     await _pulihkanArsipTransaksiPersisten(database);
     return database;
   }
@@ -466,6 +467,105 @@ class CoreDb {
     }
   }
 
+  /// Menambahkan kolom pada tabel SQLite secara 100% idempoten (self-healing).
+  ///
+  /// Mengapa dilarang keras memanggil `ALTER TABLE ... ADD COLUMN ...` mentah
+  /// tanpa pemeriksaan `PRAGMA table_info` dan penjaga `duplicate column name`:
+  /// - Pada perangkat kasir Windows/Android yang sempat mengalami upgrade parsial
+  ///   (mis. proses aplikasi tertutup/terhenti setelah DDL `ADD COLUMN` jalan
+  ///   namun sebelum `PRAGMA user_version` naik, atau dua jendela membuka DB di
+  ///   awal start), fisik tabel SUDAH memiliki kolom tersebut sementara
+  ///   `versiLama` masih di bawah versi target (insiden nyata laptop HP Toko
+  ///   Al-Bahjah An-Nahl: `duplicate column name: detail_json` pada `produk_cache`
+  ///   ketika membuka tab `Pelanggan -> Saldo Voucher`).
+  /// - Fungsi ini terlebih dahulu memeriksa `PRAGMA table_info(<tabel>)` secara
+  ///   case-insensitive dan melewati `ALTER TABLE` bila kolom sudah ada, serta
+  ///   tetap membungkus eksekusi DDL untuk mengabaikan error `duplicate column`
+  ///   apabila terjadi balapan koneksi paralel, namun meneruskan error I/O/korupsi
+  ///   nyata agar tidak tertelan diam-diam.
+  Future<void> _tambahKolomJikaBelumAda(
+    DatabaseExecutor db,
+    String tabel,
+    String namaKolom,
+    String definisiTipe,
+  ) async {
+    final target = namaKolom.trim().toLowerCase();
+    try {
+      final info = await db.rawQuery('PRAGMA table_info($tabel)');
+      for (final baris in info) {
+        final ada = '${baris['name'] ?? ''}'.trim().toLowerCase();
+        if (ada == target) return;
+      }
+    } catch (_) {
+      // Lanjutkan ke eksekusi ALTER TABLE defensif di bawah bila PRAGMA gagal dibaca.
+    }
+    try {
+      await db.execute(
+          'ALTER TABLE $tabel ADD COLUMN ${namaKolom.trim()} ${definisiTipe.trim()}');
+    } catch (e) {
+      final teks = e.toString().toLowerCase();
+      if (teks.contains('duplicate column') ||
+          teks.contains('already exists')) {
+        return;
+      }
+      if (_perluArsipKorupsi(e) || kesalahanPemakaianSqlite(e)) rethrow;
+      if (kDebugMode) {
+        debugPrint(
+            'CoreDb._tambahKolomJikaBelumAda($tabel.$namaKolom) dilewati: $e');
+      }
+    }
+  }
+
+  /// Pemulihan mandiri (self-healing) pasca-`openDatabase`: memastikan seluruh
+  /// kolom wajib pada tabel inti (`produk_cache`, `anggota_cache`, dan
+  /// `transaksi_pending`) benar-benar tersedia walaupun `PRAGMA user_version`
+  /// pada berkas lokal sempat tidak sinkron (baik tertinggal maupun melompat).
+  /// Pemeriksaan `PRAGMA table_info` pada 3 tabel lokal hanya memakan < 1 ms
+  /// sekali saat database dibuka pertama kali.
+  Future<void> _pastikanKolomSkemaIntiTersedia(Database db) async {
+    const kolomProduk = <List<String>>[
+      ['detail_json', 'TEXT'],
+      ['jenis_item', 'TEXT'],
+      ['ekstra_pilihan', 'TEXT'],
+      ['foto_urls', 'TEXT'],
+      ['kemasan', 'TEXT'],
+      ['izinkan_jual_minus_stok', 'INTEGER DEFAULT 0'],
+    ];
+    for (final k in kolomProduk) {
+      await _tambahKolomJikaBelumAda(db, 'produk_cache', k[0], k[1]);
+    }
+
+    const kolomAnggota = <List<String>>[
+      ['telp', 'TEXT'],
+      ['email', 'TEXT'],
+      ['tipe_nama', 'TEXT'],
+      ['unit', 'TEXT'],
+      ['pin_sudah_diatur', 'INTEGER DEFAULT 0'],
+      ['wajib_biometric_wajah', 'INTEGER DEFAULT 0'],
+      ['wajib_biometric_fingerprint', 'INTEGER DEFAULT 0'],
+      ['maksimal_transaksi_harian', 'REAL DEFAULT 0'],
+      ['maksimal_transaksi_mingguan', 'REAL DEFAULT 0'],
+      ['maksimal_transaksi_bulanan', 'REAL DEFAULT 0'],
+    ];
+    for (final k in kolomAnggota) {
+      await _tambahKolomJikaBelumAda(db, 'anggota_cache', k[0], k[1]);
+    }
+
+    const kolomTransaksiPending = <List<String>>[
+      ['akun_kunci', 'TEXT'],
+      ['toko_id', 'INTEGER'],
+      ['id_perangkat', 'TEXT'],
+      ['percobaan', 'INTEGER NOT NULL DEFAULT 0'],
+      ['terakhir_dicoba', 'TEXT'],
+      ['disinkronkan_pada', 'TEXT'],
+      ['diperbarui_pada', 'TEXT'],
+      ['hasil_server_json', 'TEXT'],
+    ];
+    for (final k in kolomTransaksiPending) {
+      await _tambahKolomJikaBelumAda(db, 'transaksi_pending', k[0], k[1]);
+    }
+  }
+
   /// Migrasi skema -- PERTAMA KALI sejak versi 1 dirilis (semua instalasi
   /// yang sudah ada di lapangan hanya punya `onCreate`, tak pernah lewat
   /// `onUpgrade` sebelumnya). Gap-closure "Jenis Item" (Produk vs Bahan Baku)
@@ -473,28 +573,22 @@ class CoreDb {
   /// nambah kolom `ekstra_pilihan` (JSON array id produk EKSTRA, lihat
   /// [produkCacheResolveByIds]). Gap-closure "Foto Produk" nambah kolom
   /// `foto_urls` (JSON array URL foto, dipakai carousel kartu Kasir).
-  /// `ALTER TABLE` dibungkus try/catch murni defensif thd kemungkinan state
-  /// upgrade parsial (mis. proses sempat terhenti di tengah migrasi
-  /// sebelumnya, kolom sudah terlanjur ada) -- padanan cara migrasi
-  /// `local-db.js` versi Electron.
+  /// Seluruh penambahan kolom WAJIB memakai [_tambahKolomJikaBelumAda]
+  /// (`PRAGMA table_info` + guard `duplicate column name`) agar tahan thd state
+  /// upgrade parsial (mis. proses sempat terhenti di tengah migrasi sebelumnya,
+  /// kolom sudah terlanjur ada).
   Future<void> _upgradeSkema(Database db, int versiLama, int versiBaru) async {
     if (versiLama < 20) {
-      await db.execute('ALTER TABLE produk_cache ADD COLUMN detail_json TEXT');
+      await _tambahKolomJikaBelumAda(
+          db, 'produk_cache', 'detail_json', 'TEXT');
     }
     if (versiLama < 2) {
-      try {
-        await db.execute('ALTER TABLE produk_cache ADD COLUMN jenis_item TEXT');
-      } catch (_) {
-        // Kolom kemungkinan sudah ada -- aman diabaikan, bukan error fatal.
-      }
+      await _tambahKolomJikaBelumAda(
+          db, 'produk_cache', 'jenis_item', 'TEXT');
     }
     if (versiLama < 3) {
-      try {
-        await db
-            .execute('ALTER TABLE produk_cache ADD COLUMN ekstra_pilihan TEXT');
-      } catch (_) {
-        // Kolom kemungkinan sudah ada -- aman diabaikan, bukan error fatal.
-      }
+      await _tambahKolomJikaBelumAda(
+          db, 'produk_cache', 'ekstra_pilihan', 'TEXT');
     }
     if (versiLama < 4) {
       // P7 varian Inventory & Sales: outbox TERPISAH dari transaksi_pending --
@@ -510,11 +604,7 @@ class CoreDb {
       // Gap-closure "Foto Produk" -- kolom `foto_urls` (JSON array URL, urut
       // lama->baru) dipakai kartu Kasir utk carousel otomatis tiap 3 detik
       // bila >1 foto (lihat Produk.fotoUrls di apps/ebisnis/lib/models.dart).
-      try {
-        await db.execute('ALTER TABLE produk_cache ADD COLUMN foto_urls TEXT');
-      } catch (_) {
-        // Kolom kemungkinan sudah ada -- aman diabaikan, bukan error fatal.
-      }
+      await _tambahKolomJikaBelumAda(db, 'produk_cache', 'foto_urls', 'TEXT');
     }
     if (versiLama < 6) {
       try {
@@ -523,62 +613,50 @@ class CoreDb {
         // Tabel kemungkinan sudah ada akibat upgrade parsial.
       }
       for (final kolom in const ['telp', 'email']) {
-        try {
-          await db.execute('ALTER TABLE anggota_cache ADD COLUMN $kolom TEXT');
-        } catch (_) {
-          // Kolom kemungkinan sudah ada akibat upgrade parsial.
-        }
+        await _tambahKolomJikaBelumAda(db, 'anggota_cache', kolom, 'TEXT');
       }
     }
     if (versiLama < 19) {
-      await _buatIndeksBarisCacheReferensi(db);
+      try {
+        await _buatIndeksBarisCacheReferensi(db);
+      } catch (e) {
+        if (_perluArsipKorupsi(e) || kesalahanPemakaianSqlite(e)) rethrow;
+        if (kDebugMode) {
+          debugPrint('CoreDb._buatIndeksBarisCacheReferensi dilewati: $e');
+        }
+      }
     }
     if (versiLama < 18) {
-      try {
-        await db.execute('ALTER TABLE produk_cache ADD COLUMN kemasan TEXT');
-      } catch (_) {
-        // Kolom kemungkinan sudah ada -- aman diabaikan.
-      }
+      await _tambahKolomJikaBelumAda(db, 'produk_cache', 'kemasan', 'TEXT');
     }
     if (versiLama < 7) {
       // Kepemilikan outbox harus eksplisit. Tanpa ini, transaksi offline Udin
       // dapat terkirim memakai token Susi bila akun berganti sebelum retry.
-      for (final definisi in const [
-        'akun_kunci TEXT',
-        'toko_id INTEGER',
-        'id_perangkat TEXT',
-        'percobaan INTEGER NOT NULL DEFAULT 0',
-        'terakhir_dicoba TEXT',
-      ]) {
-        try {
-          await db
-              .execute('ALTER TABLE transaksi_pending ADD COLUMN $definisi');
-        } catch (_) {
-          // Upgrade parsial: kolom yang sudah ada aman dilewati.
-        }
+      const kolomKepemilikan = <List<String>>[
+        ['akun_kunci', 'TEXT'],
+        ['toko_id', 'INTEGER'],
+        ['id_perangkat', 'TEXT'],
+        ['percobaan', 'INTEGER NOT NULL DEFAULT 0'],
+        ['terakhir_dicoba', 'TEXT'],
+      ];
+      for (final k in kolomKepemilikan) {
+        await _tambahKolomJikaBelumAda(db, 'transaksi_pending', k[0], k[1]);
       }
       try {
         await db.execute(
-            'CREATE INDEX idx_transaksi_pending_pemilik ON transaksi_pending(status, akun_kunci, toko_id)');
+            'CREATE INDEX IF NOT EXISTS idx_transaksi_pending_pemilik ON transaksi_pending(status, akun_kunci, toko_id)');
       } catch (_) {
         // Index kemungkinan sudah dibuat pada percobaan upgrade sebelumnya.
       }
     }
     if (versiLama < 8) {
-      for (final definisi in const [
-        'disinkronkan_pada TEXT',
-        'diperbarui_pada TEXT',
-      ]) {
-        try {
-          await db
-              .execute('ALTER TABLE transaksi_pending ADD COLUMN $definisi');
-        } catch (_) {
-          // Upgrade parsial: kolom yang sudah ada aman dilewati.
-        }
+      for (final kolom in const ['disinkronkan_pada', 'diperbarui_pada']) {
+        await _tambahKolomJikaBelumAda(
+            db, 'transaksi_pending', kolom, 'TEXT');
       }
       try {
         await db.execute(
-            'CREATE INDEX idx_transaksi_arsip_waktu ON transaksi_pending(dibuat_pada DESC)');
+            'CREATE INDEX IF NOT EXISTS idx_transaksi_arsip_waktu ON transaksi_pending(dibuat_pada DESC)');
       } catch (_) {
         // Index kemungkinan sudah dibuat pada percobaan upgrade sebelumnya.
       }
@@ -586,7 +664,7 @@ class CoreDb {
     if (versiLama < 9) {
       try {
         await db.execute(
-            'CREATE INDEX idx_transaksi_toko_waktu_status ON transaksi_pending(toko_id, dibuat_pada DESC, status)');
+            'CREATE INDEX IF NOT EXISTS idx_transaksi_toko_waktu_status ON transaksi_pending(toko_id, dibuat_pada DESC, status)');
       } catch (_) {
         // Index kemungkinan sudah dibuat pada percobaan upgrade sebelumnya.
       }
@@ -611,12 +689,8 @@ class CoreDb {
     if (versiLama < 12) {
       // Angka OTORITATIF dari server disimpan apa adanya supaya struk dapat
       // dikoreksi setelah sinkron (lihat simpanHasilServerTransaksi).
-      try {
-        await db.execute(
-            'ALTER TABLE transaksi_pending ADD COLUMN hasil_server_json TEXT');
-      } catch (_) {
-        // Kolom kemungkinan sudah ada (upgrade parsial) -- aman dilewati.
-      }
+      await _tambahKolomJikaBelumAda(
+          db, 'transaksi_pending', 'hasil_server_json', 'TEXT');
     }
     if (versiLama < 13) {
       // Pengikatan tenant (P6/P7). Basis data lama TIDAK ditandai tenant apa pun
@@ -636,49 +710,34 @@ class CoreDb {
         'wajib_biometric_wajah',
         'wajib_biometric_fingerprint',
       ]) {
-        try {
-          await db.execute(
-              'ALTER TABLE anggota_cache ADD COLUMN $kolom INTEGER DEFAULT 0');
-        } catch (_) {
-          // Kolom mungkin sudah dibuat oleh upgrade parsial.
-        }
+        await _tambahKolomJikaBelumAda(
+            db, 'anggota_cache', kolom, 'INTEGER DEFAULT 0');
       }
     }
     if (versiLama < 15) {
       // Izin stok minus per-produk harus ikut katalog lokal. Tanpa kolom ini,
       // aplikasi offline menganggap semua produk stok nol selalu terblokir.
-      try {
-        await db.execute(
-            'ALTER TABLE produk_cache ADD COLUMN izinkan_jual_minus_stok INTEGER DEFAULT 0');
-      } catch (_) {
-        // Kolom mungkin sudah dibuat oleh upgrade parsial.
-      }
+      await _tambahKolomJikaBelumAda(db, 'produk_cache',
+          'izinkan_jual_minus_stok', 'INTEGER DEFAULT 0');
     }
     if (versiLama < 16) {
       // Hanya STATUS keberadaan PIN yang dicache. PIN/hash/salt tidak pernah
       // disalin ke perangkat; metadata ini cukup untuk UI supervisor tetap
       // informatif saat local-first/offline.
-      try {
-        await db.execute(
-            'ALTER TABLE anggota_cache ADD COLUMN pin_sudah_diatur INTEGER DEFAULT 0');
-      } catch (_) {
-        // Kolom mungkin sudah dibuat oleh upgrade parsial.
-      }
+      await _tambahKolomJikaBelumAda(
+          db, 'anggota_cache', 'pin_sudah_diatur', 'INTEGER DEFAULT 0');
     }
     if (versiLama < 17) {
       // Limit tipe member ikut snapshot local-first. Checkout yang mempunyai
       // limit harus menunggu keputusan server agar pengajuan supervisor tidak
       // baru diketahui setelah kasir menutup transaksi.
       for (final kolom in const [
-        'maksimal_transaksi_harian REAL DEFAULT 0',
-        'maksimal_transaksi_mingguan REAL DEFAULT 0',
-        'maksimal_transaksi_bulanan REAL DEFAULT 0',
+        'maksimal_transaksi_harian',
+        'maksimal_transaksi_mingguan',
+        'maksimal_transaksi_bulanan',
       ]) {
-        try {
-          await db.execute('ALTER TABLE anggota_cache ADD COLUMN $kolom');
-        } catch (_) {
-          // Kolom mungkin sudah dibuat oleh upgrade parsial.
-        }
+        await _tambahKolomJikaBelumAda(
+            db, 'anggota_cache', kolom, 'REAL DEFAULT 0');
       }
     }
     if (versiLama < 21) {
@@ -686,12 +745,8 @@ class CoreDb {
       // Kerja untuk Pegawai/Guru/Dosen) serta `tipe_nama` disimpan di cache
       // lokal agar tampilan Data Member & pencarian berdasarkan unit tetap
       // bekerja penuh baik online maupun offline.
-      for (final kolom in const ['tipe_nama TEXT', 'unit TEXT']) {
-        try {
-          await db.execute('ALTER TABLE anggota_cache ADD COLUMN $kolom');
-        } catch (_) {
-          // Kolom mungkin sudah dibuat oleh upgrade parsial.
-        }
+      for (final kolom in const ['tipe_nama', 'unit']) {
+        await _tambahKolomJikaBelumAda(db, 'anggota_cache', kolom, 'TEXT');
       }
     }
   }

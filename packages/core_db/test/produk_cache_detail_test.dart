@@ -43,6 +43,32 @@ void main() {
       expect(detail['bahanBaku'], hasLength(1));
       expect(await database.outboxMasterPending(), hasLength(1));
     }
+
+    // Uji regresi nyata laptop HP Toko Al-Bahjah An-Nahl:
+    // Kolom `detail_json` SUDAH ADA di fisik tabel `produk_cache` (akibat upgrade
+    // parsial / downgrade-upgrade), tetapi `PRAGMA user_version` masih < 20 (mis. 19
+    // atau 18). Saat DB dibuka kembali, `_upgradeSkema` WAJIB idempoten tanpa
+    // melempar `duplicate column name: detail_json` dan seluruh data tetap utuh!
+    final rawPartial = await database.db;
+    await rawPartial.execute('PRAGMA user_version = 18');
+    await database.tutup();
+
+    final pulih = await database.produkCacheResolveByIds([17]);
+    expect(pulih, hasLength(1));
+    expect(pulih.single['stok'], 45);
+    expect(jsonDecode(pulih.single['detail_json'] as String)['hargaBeli'], 4900);
+
+    // Uji self-healing arah sebaliknya: `user_version` sudah 21, namun kolom
+    // `detail_json` belum ada -> `_pastikanKolomSkemaIntiTersedia` wajib memulihkannya.
+    final rawMissing = await database.db;
+    await rawMissing.execute('ALTER TABLE produk_cache DROP COLUMN detail_json');
+    await rawMissing.execute('PRAGMA user_version = 21');
+    await database.tutup();
+
+    await database.upsertProdukCache([server]);
+    final pulih2 = await database.produkCacheResolveByIds([17]);
+    expect(jsonDecode(pulih2.single['detail_json'] as String)['hargaBeli'], 4850);
+
     await database.tutup();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
