@@ -78,6 +78,13 @@ class _AnggaranScreenState extends State<AnggaranScreen>
     'intervalJamTeks': '5',
     'ringkasanStatus': 'Aktif (setiap 5 jam)',
   };
+  Map<String, dynamic> _kunciAnggaran = const {
+    'locked': false,
+    'canLock': false,
+    'canUnlock': false,
+    'badgeText': '',
+    'tooltip': '',
+  };
 
   Map<String, bool> _hak = const {
     'create': true,
@@ -111,6 +118,9 @@ class _AnggaranScreenState extends State<AnggaranScreen>
   }
 
   bool _boleh(String aksi) => _hak[aksi] != false;
+  bool get _terkunci => _kunciAnggaran['locked'] == true;
+  bool get _bisaBukaKunci =>
+      _terkunci && _kunciAnggaran['canUnlock'] == true;
 
   void _pesan(String teks) {
     if (!mounted) return;
@@ -198,6 +208,10 @@ class _AnggaranScreenState extends State<AnggaranScreen>
           ((res['data'] as List?) ?? []).cast<Map<String, dynamic>>();
       setStateIfMounted(() {
         _revisiOpsi = daftar;
+        if (res['kunciAnggaran'] is Map) {
+          _kunciAnggaran =
+              Map<String, dynamic>.from(res['kunciAnggaran'] as Map);
+        }
         if (daftar.isNotEmpty &&
             !daftar.any((r) => (r['revisi'] as num?)?.toInt() == _revisi)) {
           _revisi = (daftar.last['revisi'] as num?)?.toInt() ?? 1;
@@ -235,6 +249,10 @@ class _AnggaranScreenState extends State<AnggaranScreen>
               }
               if (res.containsKey('totalPagu')) {
                 _totalPagu = (res['totalPagu'] as num?)?.toDouble() ?? 0;
+              }
+              if (res['kunciAnggaran'] is Map) {
+                _kunciAnggaran =
+                    Map<String, dynamic>.from(res['kunciAnggaran'] as Map);
               }
               if (res.containsKey('hak')) _hak = _bacaHak(res);
             });
@@ -880,6 +898,85 @@ class _AnggaranScreenState extends State<AnggaranScreen>
     );
   }
 
+  Future<void> _kunciAnggaranAksi() async {
+    if ((_tahun ?? 0) <= 0 || (_satkerId ?? 0) <= 0) {
+      _pesan('Pilih Tahun Anggaran dan Satuan Kerja terlebih dahulu.');
+      return;
+    }
+    if (!await _konfirmasi(
+        'Kunci Anggaran Tahun $_tahun Revisi $_revisi?',
+        'Setelah dikunci:\n'
+            '1. Seluruh rincian menjadi label baca-saja.\n'
+            '2. Tombol tambah, ubah, dan hapus disembunyikan.\n'
+            '3. HANYA akun Anda yang dapat membuka kunci anggaran ini kembali.',
+        tombol: 'Kunci Anggaran')) {
+      return;
+    }
+    final prev = Map<String, dynamic>.from(_kunciAnggaran);
+    setStateIfMounted(() {
+      _kunciAnggaran = {
+        'locked': true,
+        'canLock': false,
+        'canUnlock': true,
+        'badgeText': 'Terkunci oleh: Akun Anda',
+        'tooltip': 'Anggaran sedang dikunci.',
+      };
+    });
+    try {
+      final res = await ApiClient.instance.aksi('anggaran_kunci', {
+        'tahun': _tahun ?? 0,
+        'satkerId': _satkerId ?? 0,
+        'revisi': _revisi,
+      });
+      if (res['kunciAnggaran'] is Map) {
+        setStateIfMounted(() {
+          _kunciAnggaran =
+              Map<String, dynamic>.from(res['kunciAnggaran'] as Map);
+        });
+      }
+      _pesan('${res['message'] ?? 'Anggaran berhasil dikunci.'}');
+    } catch (e) {
+      setStateIfMounted(() => _kunciAnggaran = prev);
+      _pesan('$e');
+    }
+  }
+
+  Future<void> _bukaKunciAnggaranAksi() async {
+    if (!await _konfirmasi(
+        'Buka Kunci Anggaran?',
+        'Buka kembali kunci Anggaran Tahun $_tahun Revisi $_revisi agar rincian dapat disunting kembali?',
+        tombol: 'Buka Kunci')) {
+      return;
+    }
+    final prev = Map<String, dynamic>.from(_kunciAnggaran);
+    setStateIfMounted(() {
+      _kunciAnggaran = {
+        'locked': false,
+        'canLock': true,
+        'canUnlock': false,
+        'badgeText': '',
+        'tooltip': '',
+      };
+    });
+    try {
+      final res = await ApiClient.instance.aksi('anggaran_buka_kunci', {
+        'tahun': _tahun ?? 0,
+        'satkerId': _satkerId ?? 0,
+        'revisi': _revisi,
+      });
+      if (res['kunciAnggaran'] is Map) {
+        setStateIfMounted(() {
+          _kunciAnggaran =
+              Map<String, dynamic>.from(res['kunciAnggaran'] as Map);
+        });
+      }
+      _pesan('${res['message'] ?? 'Kunci anggaran berhasil dibuka kembali.'}');
+    } catch (e) {
+      setStateIfMounted(() => _kunciAnggaran = prev);
+      _pesan('$e');
+    }
+  }
+
   Future<void> _buatRevisiBaru() async {
     if (!await _konfirmasi(
         'Buat revisi baru?',
@@ -1307,7 +1404,7 @@ class _AnggaranScreenState extends State<AnggaranScreen>
                 onPressed: _memuat ? null : _muatTabAktif,
                 icon: const Icon(Icons.filter_alt_outlined, size: 18),
                 label: const Text('Terapkan')),
-            if (_tab.index != 1)
+            if (_tab.index != 1 && !(_tab.index == 0 && _terkunci))
               OutlinedButton.icon(
                   onPressed: _sibuk || _memuat ? null : _bukaTerhapus,
                   icon: const Icon(Icons.restore_from_trash_outlined, size: 18),
@@ -1320,17 +1417,39 @@ class _AnggaranScreenState extends State<AnggaranScreen>
                 onPressed: _sibuk || _memuat ? null : _cetakPdf,
                 icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
                 label: const Text('Cetak PDF')),
-            if (_tab.index == 0 && _boleh('create'))
+            if (_tab.index == 0 && _terkunci)
+              Tooltip(
+                message: '${_kunciAnggaran['tooltip'] ?? ''}',
+                child: Chip(
+                  avatar: const Icon(Icons.lock, size: 16),
+                  label: Text(
+                      '${_kunciAnggaran['badgeText'] ?? 'Anggaran Terkunci'}'),
+                ),
+              ),
+            if (_tab.index == 0 &&
+                !_terkunci &&
+                _boleh('update') &&
+                (_satkerId ?? 0) > 0)
+              OutlinedButton.icon(
+                  onPressed: _sibuk ? null : _kunciAnggaranAksi,
+                  icon: const Icon(Icons.lock_outline, size: 18),
+                  label: const Text('Kunci Anggaran')),
+            if (_tab.index == 0 && _bisaBukaKunci)
+              OutlinedButton.icon(
+                  onPressed: _sibuk ? null : _bukaKunciAnggaranAksi,
+                  icon: const Icon(Icons.lock_open, size: 18),
+                  label: const Text('Buka Kunci')),
+            if (_tab.index == 0 && !_terkunci && _boleh('create'))
               FilledButton.icon(
                   onPressed: _sibuk ? null : () => _formItem(),
                   icon: const Icon(Icons.add, size: 18),
                   label: const Text('Tambah Item')),
-            if (_tab.index == 0 && _boleh('update'))
+            if (_tab.index == 0 && !_terkunci && _boleh('update'))
               OutlinedButton.icon(
                   onPressed: _sibuk ? null : () => _formPindahSatker(),
                   icon: const Icon(Icons.drive_file_move_outlined, size: 18),
                   label: const Text('Pindahkan Satuan Kerja')),
-            if (_tab.index == 0 && _boleh('create'))
+            if (_tab.index == 0 && !_terkunci && _boleh('create'))
               OutlinedButton.icon(
                   onPressed: _sibuk ? null : _buatRevisiBaru,
                   icon: const Icon(Icons.difference_outlined, size: 18),
@@ -1405,49 +1524,54 @@ class _AnggaranScreenState extends State<AnggaranScreen>
         ),
       );
 
-  AppTableCell _aksiItem(Map<String, dynamic> a) => AppTableCell(
-      width: 64,
-      child: AksiBarisMenu(aksi: [
-        AksiBaris(
-            ikon: Icons.playlist_add,
-            label: 'Tambah item di bawahnya',
-            onTap: _boleh('create')
-                ? _sibuk
-                    ? null
-                    : () => _formItem(induk: a)
-                : null),
-        AksiBaris(
-            ikon: Icons.edit_outlined,
-            label: 'Ubah item',
-            onTap: _boleh('update')
-                ? _sibuk
-                    ? null
-                    : () => _formItem(item: a)
-                : null),
-        AksiBaris(
-            ikon: Icons.drive_file_move_outlined,
-            label: 'Pindahkan ke Satuan Kerja',
-            onTap: _boleh('update')
-                ? _sibuk
-                    ? null
-                    : () => _formPindahSatker(itemAwal: a)
-                : null),
-        AksiBaris(
-            ikon: Icons.delete_outline,
-            label: 'Hapus item',
-            onTap: _boleh('delete')
-                ? _sibuk
-                    ? null
-                    : () async {
-                        if (await _konfirmasi('Hapus item anggaran?',
-                            '"${a['nama']}" akan dihapus. Item yang punya turunan atau sudah dipakai realisasi akan ditolak server.')) {
-                          await _kirimItem(
-                              'anggaran_item_hapus', {'id': a['id']});
+  AppTableCell _aksiItem(Map<String, dynamic> a) {
+    if (_terkunci) {
+      return AppTableCell.text('—', width: 64, align: TextAlign.center);
+    }
+    return AppTableCell(
+        width: 64,
+        child: AksiBarisMenu(aksi: [
+          AksiBaris(
+              ikon: Icons.playlist_add,
+              label: 'Tambah item di bawahnya',
+              onTap: _boleh('create')
+                  ? _sibuk
+                      ? null
+                      : () => _formItem(induk: a)
+                  : null),
+          AksiBaris(
+              ikon: Icons.edit_outlined,
+              label: 'Ubah item',
+              onTap: _boleh('update')
+                  ? _sibuk
+                      ? null
+                      : () => _formItem(item: a)
+                  : null),
+          AksiBaris(
+              ikon: Icons.drive_file_move_outlined,
+              label: 'Pindahkan ke Satuan Kerja',
+              onTap: _boleh('update')
+                  ? _sibuk
+                      ? null
+                      : () => _formPindahSatker(itemAwal: a)
+                  : null),
+          AksiBaris(
+              ikon: Icons.delete_outline,
+              label: 'Hapus item',
+              onTap: _boleh('delete')
+                  ? _sibuk
+                      ? null
+                      : () async {
+                          if (await _konfirmasi('Hapus item anggaran?',
+                              '"${a['nama']}" akan dihapus. Item yang punya turunan atau sudah dipakai realisasi akan ditolak server.')) {
+                            await _kirimItem(
+                                'anggaran_item_hapus', {'id': a['id']});
+                          }
                         }
-                      }
-                : null,
-            merusak: true)
-      ]));
+                  : null,
+              merusak: true)
+        ]));
+  }
 
   Widget _tabRencana() {
     final data = _pohon(_item);
