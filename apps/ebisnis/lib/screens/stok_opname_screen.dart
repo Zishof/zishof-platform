@@ -2792,9 +2792,16 @@ class _TabSoByScanState extends State<_TabSoByScan>
     if (state == AppLifecycleState.resumed) _fokusBarcode();
   }
 
+  /// Mengarahkan fokus kembali ke kolom scan barcode hanya bila tab Stok Opname
+  /// sedang benar-benar aktif, rute paling atas (tidak sedang tertutup dialog),
+  /// dan node fokus diizinkan menerima fokus (tidak sedang offstage di
+  /// `IndexedStack` workspace tab lain).
   void _fokusBarcode() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !widget.aktif || _mencari || _mengirim) return;
+      final rute = ModalRoute.of(context);
+      if (rute != null && !rute.isCurrent) return;
+      if (!_barcodeFocus.canRequestFocus) return;
       _barcodeFocus.requestFocus();
       _barcodeController.selection = TextSelection(
         baseOffset: 0,

@@ -2834,18 +2834,41 @@ class _AppShellState extends State<AppShell> {
                         child: IndexedStack(
                           index: indexTampil,
                           children: daftarValid.map((m) {
+                            // Isolasi fokus mutlak antar-tab workspace:
+                            // `IndexedStack` hanya membungkus tab tidak aktif
+                            // dengan `Offstage` yang TIDAK menonaktifkan node
+                            // fokus (`FocusNode.canRequestFocus` tetap `true`).
+                            // Dengan `ExcludeFocus(excluding: !adalahTabAktif)`
+                            // dan `FocusScope(canRequestFocus: adalahTabAktif)`,
+                            // tab latar belakang (seperti Kasir/POS atau Stok
+                            // Opname) dijamin tidak pernah bisa mencuri kursor
+                            // ketik atau mencegat keyboard dari tab aktif
+                            // (seperti Pelanggan -> Saldo Voucher).
+                            final adalahTabAktif = m == menuTampil;
                             if (m == widget.menuAktif) {
                               return KeyedSubtree(
                                 key: ValueKey('ws-root-${m.name}-$kunciToko'),
-                                child: _bangunPaneTabDesktop(context),
+                                child: ExcludeFocus(
+                                  excluding: !adalahTabAktif,
+                                  child: FocusScope(
+                                    canRequestFocus: adalahTabAktif,
+                                    child: _bangunPaneTabDesktop(context),
+                                  ),
+                                ),
                               );
                             }
                             final item = _itemMenu(m)!;
                             return KeyedSubtree(
                               key: ValueKey('ws-pane-${m.name}-$kunciToko'),
-                              child: _WorkspacePaneScope(
-                                child: Builder(
-                                  builder: (ctx) => item.builder!(ctx),
+                              child: ExcludeFocus(
+                                excluding: !adalahTabAktif,
+                                child: FocusScope(
+                                  canRequestFocus: adalahTabAktif,
+                                  child: _WorkspacePaneScope(
+                                    child: Builder(
+                                      builder: (ctx) => item.builder!(ctx),
+                                    ),
+                                  ),
                                 ),
                               ),
                             );

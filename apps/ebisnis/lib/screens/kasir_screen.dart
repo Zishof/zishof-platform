@@ -511,14 +511,48 @@ class _KasirScreenState extends State<KasirScreen> {
     await _bukaDialogTutupKas();
   }
 
+  /// Memastikan tab `Kasir/POS` benar-benar menjadi tab aktif pada
+  /// `Multi-Tab Workspace` Desktop dan rute paling atas (tidak sedang tertutup
+  /// tab lain seperti `Pelanggan` maupun dialog modal) sebelum mengarahkan
+  /// fokus ke kolom cari barang atau menangkap pintasan keyboard kasir.
+  bool _apakahTabKasirSedangAktif() {
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      final tabAktif = workspaceTabController.activeId;
+      if (tabAktif != null && tabAktif != MenuEBisnis.kasir) {
+        return false;
+      }
+    }
+    final rute = ModalRoute.of(context);
+    if (rute != null && !rute.isCurrent) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Menjadwalkan fokus otomatis ke kolom cari/barcode barang di layar Kasir
+  /// setelah klik pada area non-input di dalam panel Kasir.
+  ///
+  /// Pengaman berlapis (mencegah kursor hilang/tercuri pada kolom pencarian
+  /// tab lain seperti `Pelanggan -> Saldo Voucher` maupun kolom input lain di
+  /// panel Keranjang):
+  /// 1. Hanya berjalan bila tab `Kasir/POS` benar-benar aktif dan bukan sedang
+  ///    tertutup tab lain atau dialog/menu modal (`_apakahTabKasirSedangAktif`).
+  /// 2. Memastikan `_fokusKataKunci.canRequestFocus` bernilai `true` (tab tidak
+  ///    sedang dinonaktifkan oleh `ExcludeFocus` / `FocusScope` di `AppShell`).
+  /// 3. Menggunakan [konteksFokusAdalahInputTeks] (yang memeriksa ancestor
+  ///    `EditableText`, bukan sekadar `widget is EditableText` yang selalu salah
+  ///    pada `TextField` karena `primaryFocus` milik widget `Focus` internal).
   void _jadwalkanFokusCariItem() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _memuat || _pesanError != null) return;
+      if (!_apakahTabKasirSedangAktif()) return;
       if (Sesi.instance.wajibSesiKas && _kasTerbuka != true) return;
       if (!_fokusKataKunci.canRequestFocus) return;
       final fokusAktif = FocusManager.instance.primaryFocus;
-      final widgetFokus = fokusAktif?.context?.widget;
-      if (fokusAktif != _fokusKataKunci && widgetFokus is EditableText) {
+      if (fokusAktif != null &&
+          fokusAktif != _fokusKataKunci &&
+          (konteksFokusAdalahInputTeks(fokusAktif.context) ||
+              _sedangInputTeksAktif())) {
         return;
       }
       _fokusKataKunci.requestFocus();
@@ -2480,6 +2514,10 @@ class _KasirScreenState extends State<KasirScreen> {
       return KeyEventResult.ignored;
     }
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    // Pastikan pintasan global dan auto-fokus barcode Kasir tidak pernah
+    // membajak tombol ketika pengguna sedang bekerja di tab workspace lain
+    // (mis. Pelanggan, Produk, Kulakan) atau di dalam dialog modal.
+    if (!_apakahTabKasirSedangAktif()) return KeyEventResult.ignored;
 
     // Shortcut global ini berada di atas seluruh layar, termasuk overlay
     // "Buka Kas". Saat kas belum aktif, versi lama langsung mengembalikan
@@ -2612,55 +2650,60 @@ class _KasirScreenState extends State<KasirScreen> {
       );
 
   Widget _buildKasir(BuildContext context) {
-    return Focus(
-      autofocus: true,
-      onKeyEvent: _tanganiTombolKasir,
-      child: Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerUp: (_) => _jadwalkanFokusCariItem(),
-        child: AppShell(
-          menuAktif: MenuEBisnis.kasir,
-          judul: 'Kasir / POS',
-          tampilkanJudul: false,
-          scrollable: false,
-          actionsAppBar: _tombolAksiMobile,
-          // Setiap aksi harus menjadi anak Wrap tersendiri agar toolbar dapat
-          // turun baris pada desktop/laptop sempit. Row membuat seluruh toolbar
-          // menjadi satu blok atomik dan memicu overflow horizontal.
-          aksiHeader: Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 4,
-            runSpacing: 4,
-            children: _tombolAksi,
-          ),
-          bottomBar: defaultTargetPlatform == TargetPlatform.windows ||
-                  _keranjang.isEmpty
-              ? null
-              : SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(10),
-                    child: ElevatedButton(
-                      onPressed: _bukaKeranjang,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.primary,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('Keranjang ($_jumlahItemKeranjang)',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold)),
-                          Text(_formatRupiah.format(_totalKeranjang),
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.bold)),
-                        ],
-                      ),
-                    ),
+    // PENTING (Isolasi Fokus Multi-Tab Workspace Desktop):
+    // `Focus` (pintasan keyboard kasir) dan `Listener` (auto-fokus barcode saat
+    // klik area kosong) WAJIB dipasang di DALAM `body` milik `AppShell`, BUKAN
+    // membungkus `AppShell` di luar. Jika dipasang di luar `AppShell`, setiap
+    // klik mouse di tab lain dalam `IndexedStack` (seperti kolom "Cari anggota
+    // / unit" pada tab Pelanggan -> Saldo Voucher) akan ikut memicu
+    // `_jadwalkanFokusCariItem()` dan mencuri kursor kembali ke tab Kasir/POS.
+    return AppShell(
+      menuAktif: MenuEBisnis.kasir,
+      judul: 'Kasir / POS',
+      tampilkanJudul: false,
+      scrollable: false,
+      actionsAppBar: _tombolAksiMobile,
+      // Setiap aksi harus menjadi anak Wrap tersendiri agar toolbar dapat
+      // turun baris pada desktop/laptop sempit. Row membuat seluruh toolbar
+      // menjadi satu blok atomik dan memicu overflow horizontal.
+      aksiHeader: Wrap(
+        alignment: WrapAlignment.end,
+        spacing: 4,
+        runSpacing: 4,
+        children: _tombolAksi,
+      ),
+      bottomBar: defaultTargetPlatform == TargetPlatform.windows ||
+              _keranjang.isEmpty
+          ? null
+          : SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(10),
+                child: ElevatedButton(
+                  onPressed: _bukaKeranjang,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Keranjang ($_jumlahItemKeranjang)',
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                      Text(_formatRupiah.format(_totalKeranjang),
+                          style: const TextStyle(fontWeight: FontWeight.bold)),
+                    ],
                   ),
                 ),
-          body: Stack(
+              ),
+            ),
+      body: Focus(
+        autofocus: true,
+        onKeyEvent: _tanganiTombolKasir,
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerUp: (_) => _jadwalkanFokusCariItem(),
+          child: Stack(
             children: [
               _memuat
                   ? const Center(child: CircularProgressIndicator())

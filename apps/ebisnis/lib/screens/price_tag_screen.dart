@@ -1042,7 +1042,9 @@ class _PriceTagScreenState extends State<PriceTagScreen> with JejakGalat {
         _produkTerpilihMap[id] = p;
         _controllerCari.clear();
       });
-      _fokusCari.requestFocus();
+      if (_fokusCari.canRequestFocus) {
+        _fokusCari.requestFocus();
+      }
       return;
     }
 
@@ -1066,7 +1068,9 @@ class _PriceTagScreenState extends State<PriceTagScreen> with JejakGalat {
         await _muatHalaman();
       }
     } catch (_) {}
-    _fokusCari.requestFocus();
+    if (mounted && _fokusCari.canRequestFocus) {
+      _fokusCari.requestFocus();
+    }
   }
 
   List<Map<String, dynamic>> get _daftarProdukTampil =>

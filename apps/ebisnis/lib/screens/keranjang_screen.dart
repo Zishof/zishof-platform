@@ -2882,6 +2882,8 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
       return KeyEventResult.ignored;
     }
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final rute = ModalRoute.of(context);
+    if (rute != null && !rute.isCurrent) return KeyEventResult.ignored;
     if (_sedangInputTeksAktif()) return KeyEventResult.ignored;
     if (event.logicalKey == LogicalKeyboardKey.f2) {
       if (_bisaBayar) _bayar();
