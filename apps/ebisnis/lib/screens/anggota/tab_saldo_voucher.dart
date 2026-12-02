@@ -162,6 +162,7 @@ class _AnggotaTabSaldoVoucherState extends State<AnggotaTabSaldoVoucher> {
   late DateTime _dari;
   late DateTime _sampai;
   bool _memuat = true;
+  bool _menyegarkanLatar = false;
   String? _galat;
   String _cari = '';
   /// Filter kategori/tipe member pada daftar Saldo Voucher:
@@ -185,16 +186,24 @@ class _AnggotaTabSaldoVoucherState extends State<AnggotaTabSaldoVoucher> {
     _muat();
   }
 
+  /// Memuat daftar Saldo Voucher dengan pola Optimistic UI (Stale-While-Revalidate):
+  /// - Bila layar sudah menampilkan data sebelumnya (mis. saat ganti tanggal atau
+  ///   klik segarkan), tabel tetap tampil tanpa diganti layar loading penuh; cukup
+  ///   menampilkan bilah progres tipis non-blocking di atas tabel.
+  /// - Saldo tetap meminta data otoritatif terbaru dari server agar keputusan
+  ///   finansial akurat, sementara gangguan tulis cache lokal tidak membatalkan
+  ///   tampilan data server.
   Future<void> _muat() async {
+    final sudahAdaData = _mutasi.isNotEmpty;
     setStateIfMounted(() {
-      _memuat = true;
+      if (!sudahAdaData) {
+        _memuat = true;
+      } else {
+        _menyegarkanLatar = true;
+      }
       _galat = null;
     });
     try {
-      // Saldo adalah angka finansial yang dipakai untuk keputusan transaksi.
-      // Minta server lebih dahulu agar snapshot cache lama tidak sempat
-      // dianggap sebagai saldo terkini. Bila benar-benar offline, helper tetap
-      // mengembalikan cache terakhir dengan penanda `offline: true`.
       final res = await MasterOffline.daftarDenganCache(
         'mutasi_tabungan_list',
         {'dari': _fmtTgl.format(_dari), 'sampai': _fmtTgl.format(_sampai)},
@@ -207,6 +216,7 @@ class _AnggotaTabSaldoVoucherState extends State<AnggotaTabSaldoVoucher> {
         setStateIfMounted(() {
           _galat = '${res['description'] ?? 'Gagal memuat saldo voucher.'}';
           _memuat = false;
+          _menyegarkanLatar = false;
         });
         return;
       }
@@ -217,11 +227,13 @@ class _AnggotaTabSaldoVoucherState extends State<AnggotaTabSaldoVoucher> {
         _dataOffline = res['offline'] == true;
         if (!_dataOffline) _terakhirDiperbarui = DateTime.now();
         _memuat = false;
+        _menyegarkanLatar = false;
       });
     } catch (e) {
       setStateIfMounted(() {
         _galat = '$e';
         _memuat = false;
+        _menyegarkanLatar = false;
       });
     }
   }
@@ -715,8 +727,10 @@ class _AnggotaTabSaldoVoucherState extends State<AnggotaTabSaldoVoucher> {
             ],
           ),
         ),
+      if (_menyegarkanLatar)
+        const LinearProgressIndicator(minHeight: 2.5),
       Expanded(
-        child: _memuat
+        child: _memuat && _mutasi.isEmpty
             ? const Center(child: CircularProgressIndicator())
             : _galat != null
                 ? Center(
@@ -839,6 +853,7 @@ class _DialogRiwayatAnggotaState extends State<_DialogRiwayatAnggota> {
   late DateTime _dari;
   late DateTime _sampai;
   bool _memuat = true;
+  bool _menyegarkanLatar = false;
   String? _galat;
   List<Map<String, dynamic>> _daftar = [];
 
@@ -858,8 +873,13 @@ class _DialogRiwayatAnggotaState extends State<_DialogRiwayatAnggota> {
       });
       return;
     }
+    final sudahAdaData = _daftar.isNotEmpty;
     setStateIfMounted(() {
-      _memuat = true;
+      if (!sudahAdaData) {
+        _memuat = true;
+      } else {
+        _menyegarkanLatar = true;
+      }
       _galat = null;
     });
     try {
@@ -877,11 +897,13 @@ class _DialogRiwayatAnggotaState extends State<_DialogRiwayatAnggota> {
               .toList()
             ..sort((a, b) => '${a['waktu']}'.compareTo('${b['waktu']}'));
           _memuat = false;
+          _menyegarkanLatar = false;
         });
       } else {
         setStateIfMounted(() {
           _galat = '${res['description'] ?? 'Gagal memuat riwayat.'}';
           _memuat = false;
+          _menyegarkanLatar = false;
         });
       }
     } catch (e) {
@@ -889,6 +911,7 @@ class _DialogRiwayatAnggotaState extends State<_DialogRiwayatAnggota> {
       setStateIfMounted(() {
         _galat = '$e';
         _memuat = false;
+        _menyegarkanLatar = false;
       });
     }
   }
@@ -933,7 +956,12 @@ class _DialogRiwayatAnggotaState extends State<_DialogRiwayatAnggota> {
       content: SizedBox(
         width: 800,
         height: 480,
-        child: _memuat
+        child: Column(
+          children: [
+            if (_menyegarkanLatar)
+              const LinearProgressIndicator(minHeight: 2.5),
+            Expanded(
+              child: _memuat && _daftar.isEmpty
             ? const Center(child: CircularProgressIndicator())
             : _galat != null
                 ? Center(
@@ -1037,6 +1065,9 @@ class _DialogRiwayatAnggotaState extends State<_DialogRiwayatAnggota> {
                           ),
                         ],
                       ),
+            ),
+          ],
+        ),
       ),
       actions: [
         TextButton(

@@ -952,7 +952,12 @@ class MasterOffline {
   /// Kunci wajib sudah dipisahkan menurut seluruh konteks akses oleh caller.
   static Future<Map<String, dynamic>?> ambilObjekTersimpan(
       String cacheKey) async {
-    final tersimpan = await CoreDb.instance.ambilCacheReferensi(cacheKey);
+    String? tersimpan;
+    try {
+      tersimpan = await CoreDb.instance.ambilCacheReferensi(cacheKey);
+    } catch (_) {
+      return null;
+    }
     if (tersimpan == null) return null;
     try {
       final decoded = jsonDecode(tersimpan);
@@ -1033,8 +1038,17 @@ class MasterOffline {
         ...hasil,
         '_disimpanPada': DateTime.now().toIso8601String(),
       };
-      await CoreDb.instance
-          .simpanCacheReferensi(cacheKey, jsonEncode(tersimpan));
+      try {
+        await CoreDb.instance
+            .simpanCacheReferensi(cacheKey, jsonEncode(tersimpan));
+      } catch (e) {
+        // Kegagalan tulis cache lokal tidak boleh membatalkan data otoritatif
+        // yang sudah berhasil diterima dari server.
+        if (kDebugMode) {
+          debugPrint(
+              'MasterOffline.objekCacheDulu simpanCacheReferensi gagal: $e');
+        }
+      }
       onData({
         ...hasil,
         'dariServer': true,

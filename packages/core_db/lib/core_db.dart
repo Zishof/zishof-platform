@@ -758,7 +758,7 @@ class CoreDb {
   /// dalam payload menjadi sederhana -- setiap bilangan negatif yang dikenal ditukar,
   /// apa pun nama kolomnya.
   static const _ddlIdSementara = '''
-      CREATE TABLE id_sementara (
+      CREATE TABLE IF NOT EXISTS id_sementara (
         id_lokal INTEGER PRIMARY KEY,
         entitas TEXT,
         id_server INTEGER,
@@ -768,7 +768,7 @@ class CoreDb {
     ''';
 
   static const _ddlOutboxIs = '''
-      CREATE TABLE outbox_is (
+      CREATE TABLE IF NOT EXISTS outbox_is (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         aksi TEXT NOT NULL,
         kode_unik TEXT UNIQUE,
@@ -787,7 +787,7 @@ class CoreDb {
   /// dipakai COALESCE: edit berulang pada baris yang sama saat offline hanya
   /// menyisakan payload TERAKHIR, sehingga replay tidak mengirim draf usang.
   static const _ddlOutboxMaster = '''
-      CREATE TABLE outbox_master (
+      CREATE TABLE IF NOT EXISTS outbox_master (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         aksi TEXT NOT NULL,
         kunci TEXT,
@@ -800,7 +800,7 @@ class CoreDb {
     ''';
 
   static const _ddlTokoAktifAkun = '''
-      CREATE TABLE toko_aktif_akun (
+      CREATE TABLE IF NOT EXISTS toko_aktif_akun (
         akun_kunci TEXT PRIMARY KEY,
         toko_id INTEGER NOT NULL,
         diperbarui_pada TEXT NOT NULL
@@ -815,7 +815,7 @@ class CoreDb {
   /// dialihkan ke tenant lain akan ketahuan di sini sebelum satu baris pun
   /// tertulis atau terkirim atas nama tenant yang keliru.
   static const _ddlPengikatanTenant = '''
-      CREATE TABLE pengikatan_tenant (
+      CREATE TABLE IF NOT EXISTS pengikatan_tenant (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         tenant_id INTEGER NOT NULL,
         tenant_kode TEXT,
@@ -1804,6 +1804,38 @@ class CoreDb {
   /// SAMA dgn [cariAnggotaCache]) -- 0 tanpa filter berarti belum pernah
   /// sinkron awal (pemicu progress bar hidrasi pertama di layar Pelanggan);
   /// dgn filter dipakai sbg total paginasi lokal daftar member.
+  /// Membangun klausa WHERE + argumen pencarian `anggota_cache` yang mendukung
+  /// pula variasi transliterasi nama Arab-Indonesia (misalnya mengetik
+  /// `"fatimah"` tetap menemukan `"Fatimatuzzahra"` dan `"azzahra"` menemukan
+  /// `"Aulia Az-Zahra"`).
+  (String, List<Object?>) _bangunFilterCariAnggotaCache(String kataKunci) {
+    final bersih = kataKunci.trim();
+    final kw = '%$bersih%';
+    final lower = bersih
+        .toLowerCase()
+        .replaceAll('fath', 'fat')
+        .replaceAll('th', 't')
+        .replaceAll('dz', 'z');
+    final stem =
+        (lower.length >= 6 && lower.endsWith('ah')) ? lower.substring(0, lower.length - 1) : lower;
+    final rapat = stem.replaceAll(RegExp(r'[-\s]+'), '');
+    final args = <Object?>[kw, kw, kw, kw, kw, kw, kw, kw];
+    final buf = StringBuffer(
+      'nama LIKE ? OR kode LIKE ? OR kode_identitas LIKE ? '
+      'OR hp LIKE ? OR telp LIKE ? OR email LIKE ? '
+      'OR COALESCE(unit,\'\') LIKE ? OR COALESCE(tipe_nama,\'\') LIKE ?',
+    );
+    if (stem.length >= 4 && stem != bersih.toLowerCase()) {
+      buf.write(' OR nama LIKE ?');
+      args.add('%$stem%');
+    }
+    if (rapat.length >= 4) {
+      buf.write(" OR REPLACE(REPLACE(LOWER(nama), '-', ''), ' ', '') LIKE ?");
+      args.add('%$rapat%');
+    }
+    return ('(${buf.toString()})', args);
+  }
+
   Future<int> jumlahAnggotaCache({String kataKunci = ''}) async {
     final database = await db;
     if (kataKunci.trim().isEmpty) {
@@ -1811,12 +1843,9 @@ class CoreDb {
           await database.rawQuery('SELECT COUNT(*) AS n FROM anggota_cache');
       return (hasil.first['n'] as int?) ?? 0;
     }
-    final kw = '%$kataKunci%';
+    final (klausaWhere, args) = _bangunFilterCariAnggotaCache(kataKunci);
     final hasil = await database.rawQuery(
-        'SELECT COUNT(*) AS n FROM anggota_cache '
-        'WHERE nama LIKE ? OR kode LIKE ? OR kode_identitas LIKE ? '
-        'OR hp LIKE ? OR telp LIKE ? OR email LIKE ? OR COALESCE(unit,\'\') LIKE ? OR COALESCE(tipe_nama,\'\') LIKE ?',
-        [kw, kw, kw, kw, kw, kw, kw, kw]);
+        'SELECT COUNT(*) AS n FROM anggota_cache WHERE $klausaWhere', args);
     return (hasil.first['n'] as int?) ?? 0;
   }
 
@@ -1827,12 +1856,11 @@ class CoreDb {
       return database.query('anggota_cache',
           orderBy: 'nama ASC', limit: limit, offset: offset);
     }
-    final kw = '%$kataKunci%';
+    final (klausaWhere, args) = _bangunFilterCariAnggotaCache(kataKunci);
     return database.query(
       'anggota_cache',
-      where: 'nama LIKE ? OR kode LIKE ? OR kode_identitas LIKE ? '
-          'OR hp LIKE ? OR telp LIKE ? OR email LIKE ? OR COALESCE(unit,\'\') LIKE ? OR COALESCE(tipe_nama,\'\') LIKE ?',
-      whereArgs: [kw, kw, kw, kw, kw, kw, kw, kw],
+      where: klausaWhere,
+      whereArgs: args,
       orderBy: 'nama ASC',
       limit: limit,
       offset: offset,
