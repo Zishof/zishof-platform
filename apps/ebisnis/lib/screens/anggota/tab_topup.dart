@@ -9,9 +9,13 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:core_db/core_db.dart';
 import '../../api_client.dart';
+import '../../models.dart';
 import '../../services/diff_daftar_lokal.dart';
 import '../../services/master_offline.dart';
+import '../../services/pencarian_nama_member_helper.dart';
+import '../../services/sinkronisasi_tabel_service.dart';
 import '../../services/simple_xlsx.dart';
 import '../../sesi.dart';
 import '../../theme/app_colors.dart';
@@ -1433,6 +1437,8 @@ class _FormTopupState extends State<_FormTopup> {
   String? _namaMemberDipilih;
   List<Map<String, dynamic>> _hasilCariMember = [];
   bool _mencariMember = false;
+  bool _menyinkronkanMemberBaru = false;
+  String? _infoSinkronMember;
   DateTime _waktu = DateTime.now();
   DateTime? _tanggalExpired;
   bool _menyimpan = false;
@@ -1476,27 +1482,134 @@ class _FormTopupState extends State<_FormTopup> {
 
   void _saatCariMemberBerubah() {
     if (_mengaturTeksMember) return;
+    if (_idMember != null) {
+      setStateIfMounted(() {
+        _idMember = null;
+        _namaMemberDipilih = null;
+      });
+    }
     _debounceCariMember?.cancel();
-    _debounceCariMember = Timer(const Duration(milliseconds: 400),
+    _debounceCariMember = Timer(const Duration(milliseconds: 350),
         () => _cariAnggota(_cariMember.text));
+  }
+
+  /// Mencari member ke server dengan dukungan otomatis varian ejaan transliterasi
+  /// (misalnya mengetik `"fatimah"` otomatis mencoba `"fatima"` bila hasil awal
+  /// belum memuat `"Fatimatuzzahra"`), serta fallback ke cache offline SQLite
+  /// bila jaringan sedang terputus.
+  Future<List<Map<String, dynamic>>> _ambilKandidatMember(String kata) async {
+    final varian = PencarianNamaMemberHelper.bangunVarianKataKunci(kata);
+    final gabungan = <Map<String, dynamic>>[];
+    final seenIds = <int>{};
+    var serverBerhasil = false;
+
+    for (final v in varian) {
+      try {
+        final hasil = await ApiClient.instance
+            .aksi('anggota_list', {'keyword': v, 'page_size': 15});
+        serverBerhasil = true;
+        final rawList = (hasil['data'] as List?) ?? const [];
+        for (final item in rawList) {
+          if (item is Map) {
+            final map = Map<String, dynamic>.from(item);
+            final id = (map['id'] as num?)?.toInt();
+            if (id != null && seenIds.add(id)) {
+              gabungan.add(map);
+            }
+          }
+        }
+        // Jika kata kunci utama sudah mengembalikan cukup banyak kandidat dan
+        // tidak ada varian transliterasi khusus ta-marbuthah, hemat round-trip.
+        if (gabungan.length >= 10 && v == varian.first && varian.length <= 1) {
+          break;
+        }
+      } catch (_) {
+        break;
+      }
+    }
+
+    if (!serverBerhasil) {
+      try {
+        final lokal = await CoreDb.instance.cariAnggotaCache(kata.trim(), limit: 15);
+        for (final row in lokal) {
+          final ag = Anggota.fromCache(row);
+          if (seenIds.add(ag.id)) {
+            gabungan.add({
+              'id': ag.id,
+              'nama': ag.nama,
+              'kode': ag.kode.isNotEmpty ? ag.kode : ag.kodeIdentitas,
+              'unit': ag.unit,
+            });
+          }
+        }
+      } catch (_) {}
+    }
+    return gabungan;
   }
 
   Future<void> _cariAnggota(String kata) async {
     if (kata.trim().length < 2) {
-      setStateIfMounted(() => _hasilCariMember = []);
+      setStateIfMounted(() {
+        _hasilCariMember = [];
+        _infoSinkronMember = null;
+      });
       return;
     }
     setStateIfMounted(() => _mencariMember = true);
     try {
-      final hasil = await ApiClient.instance
-          .aksi('anggota_list', {'keyword': kata.trim(), 'page_size': 10});
-      final data =
-          ((hasil['data'] as List?) ?? []).cast<Map<String, dynamic>>();
+      final data = await _ambilKandidatMember(kata);
       if (mounted) setStateIfMounted(() => _hasilCariMember = data);
     } catch (_) {
       // Pencarian gagal -- diamkan, user bisa coba lagi.
     } finally {
       if (mounted) setStateIfMounted(() => _mencariMember = false);
+    }
+  }
+
+  /// Menjalankan sinkronisasi cepat data Pegawai, Guru, dan Siswa/Santri aktif
+  /// langsung dari dialog Tambah Topup apabila member baru belum terdeteksi,
+  /// lalu mengulangi pencarian kata kunci yang sedang diketik secara otomatis.
+  Future<void> _sinkronkanMemberBaruDanCariUlang() async {
+    if (_menyinkronkanMemberBaru) return;
+    setStateIfMounted(() {
+      _menyinkronkanMemberBaru = true;
+      _pesanError = null;
+      _infoSinkronMember = 'Menyinkronkan data pegawai, guru & santri terbaru...';
+    });
+    try {
+      var totalBerhasil = 0;
+      for (final aksiSinkron in const [
+        'sinkron_pegawai',
+        'sinkron_guru',
+        'sinkron_siswa',
+      ]) {
+        try {
+          final res = await ApiClient.instance.aksi(aksiSinkron, {
+            if (aksiSinkron == 'sinkron_siswa') 'semua_tahun': true,
+          });
+          totalBerhasil += (res['berhasil'] as num?)?.toInt() ?? 0;
+        } catch (_) {}
+      }
+      unawaited(SinkronisasiTabelService.instance.sinkronkanAnggota());
+      final kata = _cariMember.text.trim();
+      final hasilBaru = kata.length >= 2
+          ? await _ambilKandidatMember(kata)
+          : <Map<String, dynamic>>[];
+      if (!mounted) return;
+      setStateIfMounted(() {
+        _hasilCariMember = hasilBaru;
+        _infoSinkronMember = hasilBaru.isNotEmpty
+            ? 'Sinkronisasi selesai ($totalBerhasil data aktif diperiksa). Silakan klik nama member di bawah.'
+            : 'Sinkronisasi selesai ($totalBerhasil data aktif diperiksa), namun kata "$kata" belum ditemukan. Pastikan nama sudah terdaftar aktif di Pendataan Pegawai / Siswa.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setStateIfMounted(() {
+        _infoSinkronMember = null;
+        _pesanError = GalatTampil.dari(e).pesan;
+      });
+    } finally {
+      if (mounted) setStateIfMounted(() => _menyinkronkanMemberBaru = false);
     }
   }
 
@@ -1544,12 +1657,7 @@ class _FormTopupState extends State<_FormTopup> {
         }
         if (memberCocok == null) {
           try {
-            final cari = await ApiClient.instance.aksi('anggota_list', {
-              'keyword': teksInput,
-              'page_size': 5,
-            });
-            final data = ((cari['data'] as List?) ?? [])
-                .cast<Map<String, dynamic>>();
+            final data = await _ambilKandidatMember(teksInput);
             for (final m in data) {
               final nama = '${m['nama'] ?? ''}'.trim().toLowerCase();
               final kode = '${m['kode'] ?? ''}'.trim().toLowerCase();
@@ -1648,10 +1756,61 @@ class _FormTopupState extends State<_FormTopup> {
                           ? 'Ketik nama lalu klik salah satu member pada daftar yang muncul di bawah.'
                           : null,
                     ),
-                    if (_mencariMember)
+                    if (_mencariMember || _menyinkronkanMemberBaru)
                       const Padding(
                         padding: EdgeInsets.symmetric(vertical: 8),
                         child: LinearProgressIndicator(),
+                      ),
+                    if (_infoSinkronMember != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          _infoSinkronMember!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: _hasilCariMember.isNotEmpty
+                                ? AppColors.success
+                                : AppColors.textSecondaryOf(context),
+                          ),
+                        ),
+                      ),
+                    if (_idMember == null &&
+                        !_mencariMember &&
+                        !_menyinkronkanMemberBaru &&
+                        _cariMember.text.trim().length >= 2 &&
+                        _hasilCariMember.isEmpty)
+                      Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.06),
+                          border: Border.all(
+                              color: AppColors.primary.withValues(alpha: 0.25)),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Member "${_cariMember.text.trim()}" belum ditemukan di daftar member Toko.',
+                              style: const TextStyle(
+                                  fontSize: 12.5, fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Jika pegawai/guru/santri baru saja ditambahkan di Sistem Kepegawaian/Sekolah, klik tombol di bawah untuk menarik data member terbaru secara otomatis:',
+                              style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.textSecondaryOf(context)),
+                            ),
+                            const SizedBox(height: 8),
+                            OutlinedButton.icon(
+                              onPressed: _sinkronkanMemberBaruDanCariUlang,
+                              icon: const Icon(Icons.sync, size: 16),
+                              label: const Text('Sinkronkan Member Baru Sekarang'),
+                            ),
+                          ],
+                        ),
                       ),
                     if (_idMember != null)
                       Padding(
@@ -1847,14 +2006,28 @@ class _FormTopupOnlineState extends State<_FormTopupOnline> {
     }
     setStateIfMounted(() => _mencariMember = true);
     try {
-      final hasil = await ApiClient.instance.aksi('anggota_list', {
-        'keyword': kata.trim(),
-        'page_size': 10,
-      });
-      final data = ((hasil['data'] as List?) ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-      if (mounted) setStateIfMounted(() => _hasilCariMember = data);
+      final varian = PencarianNamaMemberHelper.bangunVarianKataKunci(kata);
+      final gabungan = <Map<String, dynamic>>[];
+      final seenIds = <int>{};
+      for (final v in varian) {
+        final hasil = await ApiClient.instance.aksi('anggota_list', {
+          'keyword': v,
+          'page_size': 12,
+        });
+        for (final item in ((hasil['data'] as List?) ?? const [])) {
+          if (item is Map) {
+            final map = Map<String, dynamic>.from(item);
+            final id = (map['id'] as num?)?.toInt();
+            if (id != null && seenIds.add(id)) {
+              gabungan.add(map);
+            }
+          }
+        }
+        if (gabungan.length >= 10 && v == varian.first && varian.length <= 1) {
+          break;
+        }
+      }
+      if (mounted) setStateIfMounted(() => _hasilCariMember = gabungan);
     } catch (_) {
       if (mounted) setStateIfMounted(() => _hasilCariMember = []);
     } finally {

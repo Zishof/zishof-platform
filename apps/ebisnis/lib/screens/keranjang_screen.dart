@@ -15,6 +15,7 @@ import '../app_variant.dart';
 import '../services/kebijakan_offline_pembayaran.dart';
 import '../services/layar_pelanggan_broadcaster.dart';
 import '../services/master_offline.dart';
+import '../services/pencarian_nama_member_helper.dart';
 import '../services/pengaturan_nomor_struk.dart';
 import '../services/pengaturan_nomor_antrian.dart';
 import '../services/pengaturan_pembayaran.dart';
@@ -4573,16 +4574,28 @@ class _DialogPilihMemberState extends State<_DialogPilihMember> {
       _transaksiTerbaru = false;
     });
     try {
-      final hasil = await ApiClient.instance.aksi('cari_member', {
-        'keyword': kataKunci,
-        'id_toko': Sesi.instance.idTokoTerpilih,
-      });
-      final arr = (hasil['member'] as List?) ?? [];
+      final varian = PencarianNamaMemberHelper.bangunVarianKataKunci(kataKunci);
+      final gabungan = <Anggota>[];
+      final seenIds = <int>{};
+      for (final v in varian) {
+        final hasil = await ApiClient.instance.aksi('cari_member', {
+          'keyword': v,
+          'id_toko': Sesi.instance.idTokoTerpilih,
+        });
+        final arr = (hasil['member'] as List?) ?? [];
+        for (final e in arr) {
+          final ag = Anggota.fromJson(e as Map<String, dynamic>);
+          if (seenIds.add(ag.id)) {
+            gabungan.add(ag);
+          }
+        }
+        if (gabungan.length >= 10 && v == varian.first && varian.length <= 1) {
+          break;
+        }
+      }
       if (mounted) {
         setStateIfMounted(() {
-          _hasil = arr
-              .map((e) => Anggota.fromJson(e as Map<String, dynamic>))
-              .toList();
+          _hasil = gabungan;
           _modeOffline = false;
         });
       }

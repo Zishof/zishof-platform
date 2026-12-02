@@ -257,7 +257,7 @@ class _AnggotaTabSinkronisasiState extends State<AnggotaTabSinkronisasi>
 
   @override
   Widget build(BuildContext context) {
-    if (!Sesi.instance.bolehKelola) {
+    if (!Sesi.instance.bolehKelola && !Sesi.instance.bolehEntryTopup) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -268,7 +268,7 @@ class _AnggotaTabSinkronisasiState extends State<AnggotaTabSinkronisasi>
                   size: 48, color: AppColors.textSecondaryOf(context)),
               const SizedBox(height: 12),
               const Text(
-                  'Hanya admin/manager atau supervisor toko yang dapat menjalankan sinkronisasi.',
+                  'Hanya admin/manager, supervisor toko, atau petugas berhak Topup yang dapat menjalankan sinkronisasi.',
                   textAlign: TextAlign.center),
             ],
           ),
@@ -287,7 +287,7 @@ class _AnggotaTabSinkronisasiState extends State<AnggotaTabSinkronisasi>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Langkah 1: pilih Koperasi lalu buat/perbarui Anggota Koperasi dari 5 sumber: Siswa, Mahasiswa, Dosen, Guru, dan Pegawai. User ID bukan syarat. Pegawai harus aktif; pegawai yang tertaut sebagai dosen/guru diproses lewat jalur Dosen/Guru agar tidak duplikat. Pegawai tanpa kode tetap didukung dengan kode member otomatis. Dosen memerlukan NIDN dan Guru memerlukan NIP.',
+                'Langkah 1: pilih Koperasi lalu buat/perbarui Anggota Koperasi dari 5 sumber: Siswa, Mahasiswa, Dosen, Guru, dan Pegawai. User ID bukan syarat. Pegawai harus aktif; pegawai yang tertaut sebagai dosen/guru diproses lewat jalur Dosen/Guru agar tidak duplikat. Pegawai maupun Guru tanpa NIP/kode tetap didukung secara otomatis menggunakan kode member unik.',
                 style:
                     TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
               ),
