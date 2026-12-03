@@ -42,9 +42,15 @@ class TabMonitorDiskon extends StatefulWidget {
 }
 
 class _TabMonitorDiskonState extends State<TabMonitorDiskon> with JejakGalat {
+  /// Status muat dingin pertama (*cold load*) sebelum ada data apa pun.
+  /// Sesuai Optimistic UI (ATURAN MUTLAK 5C & 818), pembaruan ulang filter tidak
+  /// pernah mengosongkan dasbor yang sudah tampil; cukup memakai [_menyegarkan].
   bool _memuat = true;
+  bool _menyegarkan = false;
+  int _urutanMuat = 0;
   String? _error;
   Map<String, dynamic>? _d;
+  final Map<String, Map<String, dynamic>> _cachePerFilter = {};
   List<Kategori> _jenisAnggota = [];
   List<Kategori> _tipeAnggota = [];
   List<Map<String, dynamic>> _daftarAturanMaster = [];
@@ -57,6 +63,39 @@ class _TabMonitorDiskonState extends State<TabMonitorDiskon> with JejakGalat {
   String _periode = 'month';
   String _jenisDiskon = 'SEMUA';
   int? _aturanDiskonId;
+
+  String _kunciFilterSaatIni() =>
+      '$_periode|${_tokoId ?? ''}|${_jenisAnggotaId ?? ''}|${_tipeAnggotaId ?? ''}|$_jenisDiskon|${_aturanDiskonId ?? ''}';
+
+  String _judulTopMemberSesuaiFilter(Map<String, dynamic> d) {
+    final dariServer = '${d['judulTopMember'] ?? ''}'.trim();
+    if (dariServer.isNotEmpty) return dariServer;
+    switch (_jenisDiskon) {
+      case 'CASHBACK':
+        return 'Member Penerima Cashback Terbesar';
+      case 'POTONG_STRUK':
+        return 'Member Penerima Diskon Terbesar';
+      case 'DISKON_GRUP':
+        return 'Member Penerima Diskon Grup Terbesar';
+      case 'ATURAN_DISKON':
+        return 'Member Penerima Aturan Diskon Terbesar';
+      default:
+        return 'Member Penerima Promo & Diskon Terbesar';
+    }
+  }
+
+  String _pesanKosongTopMemberSesuaiFilter(Map<String, dynamic> d) {
+    final dariServer = '${d['pesanKosongTopMember'] ?? ''}'.trim();
+    if (dariServer.isNotEmpty) return dariServer;
+    switch (_jenisDiskon) {
+      case 'CASHBACK':
+        return 'Belum ada member yang menerima cashback pada periode ini.';
+      case 'POTONG_STRUK':
+        return 'Belum ada member yang menerima diskon potong struk pada periode ini.';
+      default:
+        return 'Belum ada member yang menerima promo atau diskon pada periode ini.';
+    }
+  }
 
   @override
   void initState() {
@@ -157,6 +196,8 @@ class _TabMonitorDiskonState extends State<TabMonitorDiskon> with JejakGalat {
   int? _cariGrupUntukItem(int? produkId, String namaProduk, double harga,
       double qty, double diskon) {
     final nmBersih = namaProduk.trim().toLowerCase();
+    final qtyAman = qty <= 0 ? 1.0 : qty;
+    final subtotal = harga * qtyAman;
     final kandidat = <Map<String, dynamic>>[];
     for (final g in _daftarGrupMaster) {
       if (g['aktif'] == false) continue;
@@ -169,14 +210,26 @@ class _TabMonitorDiskonState extends State<TabMonitorDiskon> with JejakGalat {
       final cocokProduk = semuaProduk ||
           (produkId != null && setPid.contains(produkId)) ||
           (nmBersih.isNotEmpty && setNama.contains(nmBersih));
-      if (cocokProduk) {
+      if (!cocokProduk) continue;
+      // Verifikasi kesesuaian nilai diskon aktual agar potongan manual (mis. 10%)
+      // tidak keliru diatribusikan ke grup diskon dengan persentase berbeda (mis. 50%).
+      final persenGrup = ((g['persentase'] as num?) ?? 0).toDouble();
+      final nominalGrup = ((g['nominal'] as num?) ?? 0).toDouble();
+      final ekspektasiPersen = subtotal * persenGrup / 100.0;
+      final cocokPersen = persenGrup > 0 &&
+          subtotal > 0 &&
+          (diskon - ekspektasiPersen).abs() <=
+              (ekspektasiPersen * 0.02 < 100.0 ? 100.0 : ekspektasiPersen * 0.02);
+      final cocokNominal = nominalGrup > 0 &&
+          ((diskon - nominalGrup * qtyAman).abs() <= 100.0 ||
+              (diskon - nominalGrup).abs() <= 100.0);
+      if (cocokPersen || cocokNominal) {
         kandidat.add(g);
       }
     }
     if (kandidat.isEmpty) return null;
     if (kandidat.length == 1) return (kandidat.first['id'] as num?)?.toInt();
 
-    final subtotal = harga * (qty <= 0 ? 1 : qty);
     final persenAktual = subtotal > 0 ? (diskon / subtotal) * 100.0 : 0.0;
     Map<String, dynamic>? terbaik;
     double selisihTerbaik = double.infinity;
@@ -371,10 +424,27 @@ class _TabMonitorDiskonState extends State<TabMonitorDiskon> with JejakGalat {
     return hasil;
   }
 
-  Future<void> _muat() async {
+  /// Memuat data Monitor Diskon dengan metode Optimistic UI (*Stale-While-Revalidate*):
+  /// - Jika kombinasi filter pernah dimuat, data cache tampil instan (`0 ms`) sambil
+  ///   divalidasi ulang secara senyap di latar belakang.
+  /// - Jika layar sudah menampilkan data (`_d != null`), data lama tetap dipertahankan
+  ///   dengan indikator tipis non-blocking di bagian atas (tidak pernah diganti spinner).
+  Future<void> _muat({bool paksaSegar = false}) async {
     if (!mounted) return;
+    final kunci = _kunciFilterSaatIni();
+    final cache = !paksaSegar ? _cachePerFilter[kunci] : null;
+    final seq = ++_urutanMuat;
     setStateIfMounted(() {
-      _memuat = true;
+      if (cache != null) {
+        _d = cache;
+        _memuat = false;
+        _menyegarkan = true;
+      } else if (_d == null) {
+        _memuat = true;
+        _menyegarkan = false;
+      } else {
+        _menyegarkan = true;
+      }
       _error = null;
     });
     try {
@@ -390,13 +460,22 @@ class _TabMonitorDiskonState extends State<TabMonitorDiskon> with JejakGalat {
           'grup_diskon_id': -_aturanDiskonId!,
       });
       final hasil = await _perkayaDariRincianProduk(hasilMentah);
-      if (!mounted) return;
-      setStateIfMounted(() => _d = hasil);
+      if (!mounted || seq != _urutanMuat) return;
+      _cachePerFilter[kunci] = hasil;
+      setStateIfMounted(() {
+        _d = hasil;
+        _error = null;
+      });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _urutanMuat) return;
       setStateIfMounted(() => _error = terapkanGalat(e));
     } finally {
-      if (mounted) setStateIfMounted(() => _memuat = false);
+      if (mounted && seq == _urutanMuat) {
+        setStateIfMounted(() {
+          _memuat = false;
+          _menyegarkan = false;
+        });
+      }
     }
   }
 
@@ -584,17 +663,22 @@ class _TabMonitorDiskonState extends State<TabMonitorDiskon> with JejakGalat {
               IconButton(
                   icon: const Icon(Icons.refresh),
                   tooltip: 'Muat Ulang',
-                  onPressed: _muat),
+                  onPressed: () => _muat(paksaSegar: true)),
             ],
           ),
         ),
+        if (_menyegarkan)
+          const Padding(
+            padding: EdgeInsets.only(top: 6),
+            child: LinearProgressIndicator(minHeight: 2),
+          ),
         Expanded(
-          child: _memuat || _error != null
+          child: (_d == null && (_memuat || _error != null))
               ? statusMuatDasbor(
                   memuat: _memuat,
                   error: _error,
                   detail: detailUntuk(_error),
-                  onCoba: _muat)
+                  onCoba: () => _muat(paksaSegar: true))
               : _isiDasbor(context),
         ),
       ],
@@ -673,15 +757,20 @@ class _TabMonitorDiskonState extends State<TabMonitorDiskon> with JejakGalat {
             ? 0.0
             : ((t['cashback'] as num?)?.toDouble() ?? 0.0))
         .toList();
-    final topProduk = titikDariList(d['topProduk'] as List?);
-    final topMember = hanyaPotongStruk
-        ? <TitikChart>[]
-        : titikDariList(d['topMember'] as List?);
+    // Saring nilai > 0 di sisi klien sebagai pengaman berlapis agar baris Rp 0
+    // tidak pernah tampil pada grafik peringkat produk maupun member.
+    final topProduk = titikDariList(d['topProduk'] as List?)
+        .where((t) => t.nilai > 0)
+        .toList();
+    final topMember = titikDariList(d['topMember'] as List?)
+        .where((t) => t.nilai > 0)
+        .toList();
     final aturan = ((d['aturanDiskon'] as List?) ?? [])
         .cast<Map<String, dynamic>>()
         .where((a) {
           final id = (a['id'] as num?)?.toInt() ?? 0;
-          final sumber = '${a['sumber'] ?? (id < 0 ? 'GRUP' : 'ATURAN')}';
+          final sumber =
+              '${a['sumber'] ?? (id < 0 ? 'GRUP' : (id == 0 ? 'MANUAL' : 'ATURAN'))}';
           if (hanyaDiskonGrup && sumber != 'GRUP') return false;
           if (hanyaAturanBiasa && sumber != 'ATURAN') return false;
           if (hanyaPotongStruk && a['potonganLangsung'] != true) return false;
@@ -694,7 +783,7 @@ class _TabMonitorDiskonState extends State<TabMonitorDiskon> with JejakGalat {
         .toList();
 
     return RefreshIndicator(
-      onRefresh: _muat,
+      onRefresh: () => _muat(paksaSegar: true),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
         children: [
@@ -736,14 +825,18 @@ class _TabMonitorDiskonState extends State<TabMonitorDiskon> with JejakGalat {
           PanelChart(
               judul: 'Top 5 Produk Promo Terbesar',
               child: BarHorizontal(
-                  data: topProduk, formatNilai: formatRupiahDasbor.format)),
+                  data: topProduk,
+                  formatNilai: formatRupiahDasbor.format,
+                  pesanKosong:
+                      'Belum ada produk yang menerima promo pada periode ini.')),
           const SizedBox(height: 12),
           PanelChart(
-              judul: 'Member Penerima Cashback Terbesar',
+              judul: _judulTopMemberSesuaiFilter(d),
               child: BarHorizontal(
                   data: topMember,
                   warna: const Color(0xFF0284C7),
-                  formatNilai: formatRupiahDasbor.format)),
+                  formatNilai: formatRupiahDasbor.format,
+                  pesanKosong: _pesanKosongTopMemberSesuaiFilter(d))),
           const SizedBox(height: 12),
           if (aturan.isNotEmpty)
             Card(
@@ -758,7 +851,7 @@ class _TabMonitorDiskonState extends State<TabMonitorDiskon> with JejakGalat {
                             fontWeight: FontWeight.bold, fontSize: 13)),
                     const SizedBox(height: 4),
                     Text(
-                        'Seberapa sering tiap aturan diskon maupun diskon grup dipakai beserta total potongannya.',
+                        'Seberapa sering tiap aturan diskon, diskon grup, maupun potongan manual kasir dipakai beserta total potongannya.',
                         style: TextStyle(
                             fontSize: 11,
                             color: AppColors.textSecondaryOf(context))),
@@ -766,9 +859,18 @@ class _TabMonitorDiskonState extends State<TabMonitorDiskon> with JejakGalat {
                     ...aturan.take(50).map((a) {
                       final potonganLangsung = a['potonganLangsung'] == true;
                       final id = (a['id'] as num?)?.toInt() ?? 0;
-                      final isGrup =
-                          '${a['sumber'] ?? (id < 0 ? 'GRUP' : 'ATURAN')}' ==
-                              'GRUP';
+                      final sumber =
+                          '${a['sumber'] ?? (id < 0 ? 'GRUP' : (id == 0 ? 'MANUAL' : 'ATURAN'))}';
+                      final isGrup = sumber == 'GRUP';
+                      final isManual = sumber == 'MANUAL';
+                      final warnaBadge = isGrup
+                          ? const Color(0xFF4F46E5)
+                          : (isManual
+                              ? const Color(0xFFB45309)
+                              : const Color(0xFF0D9488));
+                      final labelBadge = isGrup
+                          ? 'Diskon Grup'
+                          : (isManual ? 'Diskon Manual' : 'Aturan Diskon');
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Row(
@@ -778,20 +880,14 @@ class _TabMonitorDiskonState extends State<TabMonitorDiskon> with JejakGalat {
                                   horizontal: 6, vertical: 2),
                               margin: const EdgeInsets.only(right: 6),
                               decoration: BoxDecoration(
-                                color: (isGrup
-                                        ? const Color(0xFF4F46E5)
-                                        : const Color(0xFF0D9488))
-                                    .withValues(alpha: 0.12),
+                                color: warnaBadge.withValues(alpha: 0.12),
                                 borderRadius: BorderRadius.circular(6),
                               ),
-                              child: Text(
-                                  isGrup ? 'Diskon Grup' : 'Aturan Diskon',
+                              child: Text(labelBadge,
                                   style: TextStyle(
                                       fontSize: 10,
                                       fontWeight: FontWeight.w600,
-                                      color: isGrup
-                                          ? const Color(0xFF4F46E5)
-                                          : const Color(0xFF0D9488))),
+                                      color: warnaBadge)),
                             ),
                             Expanded(
                                 child: Text('${a['namaAturan']}',

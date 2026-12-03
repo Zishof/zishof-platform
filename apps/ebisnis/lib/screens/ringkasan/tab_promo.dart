@@ -32,17 +32,18 @@ class _RingkasanTabPromoState extends State<RingkasanTabPromo> with JejakGalat {
   Future<void> _muat() async {
     if (!mounted) return;
     setStateIfMounted(() {
-      _memuat = true;
+      if (_d == null) _memuat = true;
       _error = null;
     });
     // Salinan lokal ditampilkan lebih dahulu bila ada, lalu ditimpa angka
-    // server. Galat hanya muncul bila memang tidak ada yang bisa ditampilkan.
+    // server (Optimistic UI Stale-While-Revalidate tanpa menghapus data tampil).
     await muatTabDashboard(
       aksi: 'monitor_promo_cashback',
       payload: const <String, dynamic>{},
       masihAktif: () => mounted,
       onData: (data, dariCache, disimpanPada) => setStateIfMounted(() {
         _d = data;
+        _memuat = false;
         _dariCache = dariCache;
         _cacheDisimpanPada = disimpanPada;
       }),
@@ -53,15 +54,27 @@ class _RingkasanTabPromoState extends State<RingkasanTabPromo> with JejakGalat {
 
   @override
   Widget build(BuildContext context) {
-    if (_memuat || _error != null)
+    if (_d == null && (_memuat || _error != null)) {
       return statusMuatDasbor(
           memuat: _memuat,
           error: _error,
           detail: detailUntuk(_error),
           onCoba: _muat);
+    }
     final d = _d!;
-    final topProduk = titikDariList(d['topProduk'] as List?);
-    final topMember = titikDariList(d['topMember'] as List?);
+    final topProduk = titikDariList(d['topProduk'] as List?)
+        .where((t) => t.nilai > 0)
+        .toList();
+    final topMember = titikDariList(d['topMember'] as List?)
+        .where((t) => t.nilai > 0)
+        .toList();
+    final judulMember = '${d['judulTopMember'] ?? ''}'.trim().isNotEmpty
+        ? '${d['judulTopMember']} (30 hari)'
+        : 'Top 8 Member Promo & Diskon (30 hari)';
+    final pesanKosongMember =
+        '${d['pesanKosongTopMember'] ?? ''}'.trim().isNotEmpty
+            ? '${d['pesanKosongTopMember']}'
+            : 'Belum ada member yang menerima promo atau diskon dalam 30 hari terakhir.';
     final aturan =
         ((d['aturanDiskon'] as List?) ?? []).cast<Map<String, dynamic>>();
 
@@ -104,11 +117,12 @@ class _RingkasanTabPromoState extends State<RingkasanTabPromo> with JejakGalat {
                   data: topProduk, formatNilai: formatRupiahDasbor.format)),
           const SizedBox(height: 12),
           PanelChart(
-              judul: 'Top 8 Member (Cashback, 30 hari)',
+              judul: judulMember,
               child: BarHorizontal(
                   data: topMember,
                   warna: const Color(0xFF0284C7),
-                  formatNilai: formatRupiahDasbor.format)),
+                  formatNilai: formatRupiahDasbor.format,
+                  pesanKosong: pesanKosongMember)),
           const SizedBox(height: 12),
           if (aturan.isNotEmpty)
             Card(

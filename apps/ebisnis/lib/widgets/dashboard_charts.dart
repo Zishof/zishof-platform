@@ -170,12 +170,13 @@ class PanelChart extends StatelessWidget {
   }
 }
 
-Widget _kosong(BuildContext context) => Padding(
+Widget _kosong(BuildContext context, [String? pesan]) => Padding(
       padding: const EdgeInsets.symmetric(vertical: 20),
       child: Center(
         child: Text(
-          'Belum ada data.',
+          (pesan != null && pesan.trim().isNotEmpty) ? pesan : 'Belum ada data.',
           style: TextStyle(color: AppColors.textSecondaryOf(context)),
+          textAlign: TextAlign.center,
         ),
       ),
     );
@@ -367,16 +368,18 @@ class BarHorizontal extends StatelessWidget {
   final Color warna;
   final String Function(double)? formatNilai;
   final bool tampilkanPeringkat;
+  final String? pesanKosong;
   const BarHorizontal(
       {super.key,
       required this.data,
       this.warna = const Color(0xFF1E3A5F),
       this.formatNilai,
-      this.tampilkanPeringkat = true});
+      this.tampilkanPeringkat = true,
+      this.pesanKosong});
 
   @override
   Widget build(BuildContext context) {
-    if (data.isEmpty) return _kosong(context);
+    if (data.isEmpty) return _kosong(context, pesanKosong);
     final maks =
         data.map((e) => e.nilai).fold<double>(0, (a, b) => a > b ? a : b);
     return Column(
