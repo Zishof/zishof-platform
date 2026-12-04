@@ -40,6 +40,9 @@ class _ItemFaktur {
   final String kode;
   final double qty;
   final double harga;
+
+  /// Null means that invoice entry must preserve the product's current sale price.
+  final double? hargaJualBaru;
   final int? satuanInputId;
   final String satuanInputNama;
   final String satuanDasarNama;
@@ -53,6 +56,7 @@ class _ItemFaktur {
       required this.kode,
       required this.qty,
       required this.harga,
+      this.hargaJualBaru,
       this.satuanInputId,
       this.satuanInputNama = '',
       this.satuanDasarNama = '',
@@ -143,6 +147,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
   final _barcodeController = TextEditingController();
   final _qtyController = TextEditingController();
   final _hargaController = TextEditingController();
+  final _hargaJualBaruController = TextEditingController();
   final _batchController = TextEditingController();
   bool _kelolaBatch = true;
   DateTime? _tanggalProduksi;
@@ -191,9 +196,8 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
 
   void _saatStatusSinkronBerubah() {
     final faseBaru = MasterOffline.status.value.fase;
-    final berubahKeTersinkron =
-        faseBaru == FaseSinkron.baruTersinkron &&
-            _faseSinkronTerakhir != FaseSinkron.baruTersinkron;
+    final berubahKeTersinkron = faseBaru == FaseSinkron.baruTersinkron &&
+        _faseSinkronTerakhir != FaseSinkron.baruTersinkron;
     final antreanBerkurang = _faseSinkronTerakhir == FaseSinkron.mengirim &&
         faseBaru != FaseSinkron.mengirim &&
         MasterOffline.terkirimPadaFlushTerakhir > 0;
@@ -212,6 +216,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
     _barcodeController.dispose();
     _qtyController.dispose();
     _hargaController.dispose();
+    _hargaJualBaruController.dispose();
     _batchController.dispose();
     super.dispose();
   }
@@ -272,6 +277,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
         _produkDitemukan = hasil;
         _qtyController.clear();
         _hargaController.clear();
+        _hargaJualBaruController.clear();
         if (!Sesi.instance.bolehUbahHargaKulakan) {
           // Akun ini tidak boleh mengubah harga, jadi kolomnya tampil sbg
           // label. Nilainya diisikan otomatis dari harga penerimaan terakhir
@@ -298,6 +304,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
           _produkDitemukan = lokal;
           _qtyController.clear();
           _hargaController.clear();
+          _hargaJualBaruController.clear();
           _errorForm = null;
         });
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -337,6 +344,17 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
           () => _errorForm = 'Harga beli satuan harus lebih dari 0.');
       return;
     }
+    final hargaJualText = _hargaJualBaruController.text.trim();
+    final hargaJualBaru =
+        hargaJualText.isEmpty ? null : parseDesimal(hargaJualText);
+    if (hargaJualText.isNotEmpty &&
+        (!Sesi.instance.bolehUbahHargaKulakan ||
+            hargaJualBaru == null ||
+            hargaJualBaru <= 0)) {
+      _setStateEntri(() => _errorForm =
+          'Harga jual baru harus lebih dari 0 dan akun harus berwenang mengubah harga.');
+      return;
+    }
     if (_kelolaBatch &&
         (_batchController.text.trim().isEmpty || _tanggalExpired == null)) {
       _setStateEntri(() => _errorForm =
@@ -350,6 +368,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
         kode: '${p['kode'] ?? ''}',
         qty: qty,
         harga: harga,
+        hargaJualBaru: hargaJualBaru,
         satuanInputId: (p['satuanPembelianId'] as num?)?.toInt(),
         satuanInputNama: '${p['satuanPembelianNama'] ?? ''}',
         satuanDasarNama: '${p['satuanDasarNama'] ?? ''}',
@@ -362,6 +381,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
       _barcodeController.clear();
       _qtyController.clear();
       _hargaController.clear();
+      _hargaJualBaruController.clear();
       _batchController.clear();
       _tanggalProduksi = null;
       _tanggalExpired = null;
@@ -404,6 +424,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
         kode: lama.kode,
         qty: baruQty,
         harga: lama.harga,
+        hargaJualBaru: lama.hargaJualBaru,
         satuanInputId: lama.satuanInputId,
         satuanInputNama: lama.satuanInputNama,
         satuanDasarNama: lama.satuanDasarNama,
@@ -422,7 +443,10 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
         text: lama.qty == lama.qty.roundToDouble()
             ? lama.qty.toInt().toString()
             : lama.qty.toString());
-    final hargaCtrl = TextEditingController(text: lama.harga.toStringAsFixed(0));
+    final hargaCtrl =
+        TextEditingController(text: lama.harga.toStringAsFixed(0));
+    final hargaJualCtrl = TextEditingController(
+        text: lama.hargaJualBaru?.toStringAsFixed(0) ?? '');
     final batchCtrl = TextEditingController(text: lama.nomorBatch ?? '');
 
     final simpan = await showDialog<bool>(
@@ -459,6 +483,21 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                     isDense: true,
                   ),
                 ),
+              if (Sesi.instance.bolehUbahHargaKulakan) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: hargaJualCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Harga Jual Baru per Satuan Dasar (opsional)',
+                    helperText:
+                        'Kosongkan agar harga jual tetap seperti sekarang.',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
               if (lama.nomorBatch != null) ...[
                 const SizedBox(height: 12),
                 TextField(
@@ -485,12 +524,24 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
         ],
       ),
     );
+    final hargaJualText = hargaJualCtrl.text.trim();
+    final hargaJualSimpan = hargaJualText.isEmpty
+        ? lama.hargaJualBaru
+        : parseDesimal(hargaJualText);
+    hargaJualCtrl.dispose();
 
     if (simpan == true && mounted) {
       final qBaru = parseDesimal(qtyCtrl.text) ?? lama.qty;
       final hBaru = Sesi.instance.bolehUbahHargaKulakan
           ? (parseDesimal(hargaCtrl.text) ?? lama.harga)
           : lama.harga;
+      final hargaJualBaru = hargaJualSimpan;
+      if (hargaJualText.isNotEmpty &&
+          (hargaJualBaru == null || hargaJualBaru <= 0)) {
+        _setStateEntri(
+            () => _errorForm = 'Harga jual baru harus lebih dari 0.');
+        return;
+      }
       if (qBaru <= 0) {
         _hapusDariDaftar(index);
         return;
@@ -502,6 +553,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
           kode: lama.kode,
           qty: qBaru,
           harga: hBaru,
+          hargaJualBaru: hargaJualBaru,
           satuanInputId: lama.satuanInputId,
           satuanInputNama: lama.satuanInputNama,
           satuanDasarNama: lama.satuanDasarNama,
@@ -596,7 +648,8 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
           if (sedangEdit) 'id': idFakturEdit,
           if (sedangEdit) 'fakturId': idFakturEdit,
           'nomorFaktur': nomorFaktur,
-          'tanggalFaktur': DateFormat('yyyy-MM-dd HH:mm').format(_tanggalFaktur),
+          'tanggalFaktur':
+              DateFormat('yyyy-MM-dd HH:mm').format(_tanggalFaktur),
           'namaSupplier': '${_supplierTerpilih?['nama'] ?? ''}',
           'supplierNama': '${_supplierTerpilih?['nama'] ?? ''}',
           'jumlahItem': _itemsFaktur.length,
@@ -619,6 +672,8 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                     'produk_id': it.produkId,
                     'qty': it.qty,
                     'harga_beli_satuan': it.harga,
+                    if (it.hargaJualBaru != null)
+                      'harga_jual_baru': it.hargaJualBaru,
                     if (it.satuanInputId != null)
                       'satuan_input_id': it.satuanInputId,
                     if (it.nomorBatch != null) 'nomor_batch': it.nomorBatch,
@@ -646,7 +701,8 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                 : (sedangEdit
                     ? 'Faktur $nomorFaktur berhasil diperbarui.'
                     : 'Faktur tersimpan (${_itemsFaktur.length} item).');
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(pesan)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(pesan)));
       }
       if (!mounted) return;
       _batalEditFaktur();
@@ -707,7 +763,8 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                       const SizedBox(height: 2),
                       Text(
                         'Perubahan akan langsung memperbarui faktur ini secara aman tanpa membuat faktur baru.',
-                        style: TextStyle(color: Colors.amber.shade900, fontSize: 12),
+                        style: TextStyle(
+                            color: Colors.amber.shade900, fontSize: 12),
                       ),
                     ],
                   ),
@@ -716,7 +773,8 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                   onPressed: _batalEditFaktur,
                   icon: const Icon(Icons.close, size: 16),
                   label: const Text('Batal Edit'),
-                  style: TextButton.styleFrom(foregroundColor: Colors.amber.shade900),
+                  style: TextButton.styleFrom(
+                      foregroundColor: Colors.amber.shade900),
                 ),
               ],
             ),
@@ -902,6 +960,33 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                             tooltip: 'Tambah ke daftar'),
                       ],
                     ),
+                    if (Sesi.instance.bolehUbahHargaKulakan) ...[
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: _hargaJualBaruController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: AppFormStyle.fieldDecoration(context,
+                            labelText:
+                                'Harga Jual Baru per Satuan Dasar (opsional)',
+                            hintText:
+                                'Kosongkan untuk mempertahankan harga jual saat ini',
+                            isDense: true),
+                      ),
+                      // Info pembanding agar petugas bisa langsung memutuskan harga
+                      // jual baru tanpa membuka menu Produk satu per satu.
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          'Harga jual saat ini: ${_formatRupiah.format((_produkDitemukan!['hargaJual'] as num?) ?? 0)}'
+                          ' per ${_produkDitemukan!['satuanDasarNama'] ?? 'satuan dasar'}. '
+                          'Harga jual baru tidak boleh di bawah HPP per satuan dasar.',
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.textSecondaryOf(context)),
+                        ),
+                      ),
+                    ],
                     CheckboxListTile(
                       value: _kelolaBatch,
                       contentPadding: EdgeInsets.zero,
@@ -978,8 +1063,8 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                         IconButton(
                           visualDensity: VisualDensity.compact,
                           tooltip: 'Kurangi jumlah (-1)',
-                          icon: const Icon(Icons.remove_circle_outline,
-                              size: 18),
+                          icon:
+                              const Icon(Icons.remove_circle_outline, size: 18),
                           onPressed: () => _ubahQtyDaftar(e.key, -1),
                         ),
                         InkWell(
@@ -1052,8 +1137,14 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                           width: 18,
                           height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2))
-                      : Icon(_fakturIdDiedit != null ? Icons.save_as_outlined : Icons.save_outlined, size: 18),
-                  label: Text(_fakturIdDiedit != null ? 'Simpan Perubahan Faktur' : 'Simpan Faktur'),
+                      : Icon(
+                          _fakturIdDiedit != null
+                              ? Icons.save_as_outlined
+                              : Icons.save_outlined,
+                          size: 18),
+                  label: Text(_fakturIdDiedit != null
+                      ? 'Simpan Perubahan Faktur'
+                      : 'Simpan Faktur'),
                   style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.success,
                       foregroundColor: Colors.white,
@@ -1087,8 +1178,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
       context: context,
       builder: (c) => AlertDialog(
         title: const Text('Batalkan Faktur?'),
-        content: Text(
-            'Faktur $nomorFaktur akan dibatalkan: stok barang '
+        content: Text('Faktur $nomorFaktur akan dibatalkan: stok barang '
             'yang diterima dari faktur ini dikurangi kembali dan datanya dihapus '
             '(riwayat tetap tercatat di audit). Batch yang stoknya sudah '
             'terpakai transaksi lain akan membuat pembatalan DITOLAK server.'),
@@ -1177,6 +1267,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
               kode: '${it['kodeProduk'] ?? ''}',
               qty: ((it['qty'] as num?) ?? 0).toDouble(),
               harga: ((it['hargaBeliSatuan'] as num?) ?? 0).toDouble(),
+              hargaJualBaru: (it['hargaJualBaru'] as num?)?.toDouble(),
               nomorBatch: it['nomorBatch']?.toString(),
               tanggalProduksi: it['tanggalProduksi'] != null
                   ? DateTime.tryParse('${it['tanggalProduksi']}')

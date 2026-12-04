@@ -67,6 +67,10 @@ class _BulkRow {
   int? kategoriId;
   String kategoriNama = '';
 
+  /// Baseline harga master saat produk existing diverifikasi; dipakai agar nilai
+  /// hasil scan tidak terkirim kembali sebagai perubahan yang tidak diminta.
+  double? hargaJualAsli;
+
   _BulkRow();
 
   _BulkRow.fromValues(List<String> values) {
@@ -499,6 +503,9 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
           if (hargaJual != null && hargaJual > 0) {
             row.hargaJual.text = hargaJual.toStringAsFixed(0);
           }
+          row.hargaJualAsli = hargaJual;
+        } else {
+          row.hargaJualAsli = (hasil['hargaJual'] as num?)?.toDouble();
         }
         _setKategoriDariProduk(row, hasil);
         row.produkBaru = row.produkId == null;
@@ -522,6 +529,9 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
             if (hargaJual > 0) {
               row.hargaJual.text = hargaJual.toStringAsFixed(0);
             }
+            row.hargaJualAsli = hargaJual;
+          } else {
+            row.hargaJualAsli = (lokal['hargaJual'] as num?)?.toDouble();
           }
           _setKategoriDariProduk(row, lokal);
           row.produkBaru = false;
@@ -992,6 +1002,11 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
           'produk_id': produkId,
           'qty': row.qtyNilai,
           'harga_beli_satuan': row.hppUnit,
+          if (!row.produkBaru &&
+              Sesi.instance.bolehUbahHargaKulakan &&
+              row.hargaJualAsli != null &&
+              (row.hargaJualNilai - row.hargaJualAsli!).abs() > 0.000001)
+            'harga_jual_baru': row.hargaJualNilai,
           if (row.batch.text.trim().isNotEmpty)
             'nomor_batch': row.batch.text.trim(),
           if (expired != null)
@@ -1013,7 +1028,8 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
         cacheKey: 'master:kulakan_faktur',
         rowLokal: {
           'nomorFaktur': _faktur.text.trim(),
-          'tanggalFaktur': DateFormat('yyyy-MM-dd HH:mm').format(_tanggalFaktur),
+          'tanggalFaktur':
+              DateFormat('yyyy-MM-dd HH:mm').format(_tanggalFaktur),
           'namaSupplier': '${_supplier?['nama'] ?? ''}',
           'supplierNama': '${_supplier?['nama'] ?? ''}',
           'jumlahItem': items.length,
@@ -1887,6 +1903,14 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
                       style: const TextStyle(fontSize: 12)),
                 ),
               ]),
+            ),
+          if (Sesi.instance.bolehUbahHargaKulakan)
+            const Padding(
+              padding: EdgeInsets.only(top: 10),
+              child: Text(
+                'Untuk produk lama, harga jual yang diubah dari harga master akan ikut diperbarui saat faktur disimpan. Harga kosong atau tidak diubah akan mempertahankan harga saat ini. Untuk produk baru, harga jual tetap wajib diisi.',
+                style: TextStyle(fontSize: 12),
+              ),
             ),
           const SizedBox(height: 16),
           _bulkTable(),
