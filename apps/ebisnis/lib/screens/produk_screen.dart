@@ -385,9 +385,7 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
       Map<String, dynamic>? statistik;
       try {
         statistik = await MasterOffline.objekDenganCache(
-            'produk_statistik',
-            const {},
-            'produk_statistik:${Sesi.instance.idTokoTerpilih ?? 'semua'}');
+            'produk_statistik', const {}, 'produk_statistik');
       } catch (_) {
         // dasbor KPI gagal muat bukan blocker -- daftar produk tetap tampil normal.
       }

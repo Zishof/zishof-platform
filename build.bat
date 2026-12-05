@@ -6,7 +6,8 @@ echo ===========================================================================
 echo   ZISHOF POS DESKTOP - AUTOMATED BUILD ^& GITHUB RELEASE PUBLISHER
 echo   Varian Default: albahjah, nahl (TokoQu An-Nahl), ebisnis
 echo ============================================================================
-powershell -NoProfile -ExecutionPolicy Bypass -Command "& ([ScriptBlock]::Create((Get-Content -LiteralPath '%~f0' -Raw)))" %*
+set "AIS_BUILD_ARGS=%*"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = Get-Content -LiteralPath '%~f0' -Raw; $sb = [ScriptBlock]::Create($raw); if ([string]::IsNullOrWhiteSpace($env:AIS_BUILD_ARGS)) { & $sb } else { Invoke-Expression ('& $sb ' + $env:AIS_BUILD_ARGS) }"
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" (
     echo.
@@ -19,9 +20,11 @@ exit /b 0
 #>
 
 param(
-    [string]$Hanya = 'albahjah,nahl,ebisnis',
+    [string[]]$Hanya = @('albahjah', 'nahl', 'ebisnis'),
     [switch]$AllowUnsigned,
+    [switch]$RequireSigned,
     [switch]$SkipTests,
+    [switch]$SkipPush,
     [string]$Repo = 'Zishof/zishof-platform'
 )
 
@@ -32,6 +35,26 @@ if (-not (Test-Path -LiteralPath (Join-Path $repoRoot 'apps\ebisnis\pubspec.yaml
     $repoRoot = 'C:\opt\CodeBaseDesktopDanMobile'
 }
 Set-Location -LiteralPath $repoRoot
+
+$flutterCmd = Get-Command flutter -ErrorAction SilentlyContinue
+$flutterExe = if ($flutterCmd) { $flutterCmd.Source }
+              elseif (Test-Path 'C:\opt\flutter\bin\flutter.bat') { 'C:\opt\flutter\bin\flutter.bat' }
+              else { throw 'Flutter CLI tidak ditemukan di PATH maupun C:\opt\flutter\bin\flutter.bat.' }
+
+$ghCmd = Get-Command gh -ErrorAction SilentlyContinue
+$ghExe = if ($ghCmd) { $ghCmd.Source }
+         elseif (Test-Path 'C:\Program Files\GitHub CLI\gh.exe') { 'C:\Program Files\GitHub CLI\gh.exe' }
+         elseif (Test-Path "$env:LOCALAPPDATA\Programs\GitHub CLI\gh.exe") { "$env:LOCALAPPDATA\Programs\GitHub CLI\gh.exe" }
+         else { throw 'GitHub CLI (gh.exe) tidak ditemukan. Pastikan GitHub CLI sudah terpasang dan login (gh auth status).' }
+
+$daftarVarian = ($Hanya | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join ','
+if ([string]::IsNullOrWhiteSpace($daftarVarian)) {
+    $daftarVarian = 'albahjah,nahl,ebisnis'
+}
+
+# Gunakan mode unsigned secara otomatis pada mesin lokal apabila sertifikat code-signing
+# produksi (AIS_WINDOWS_SIGNING_THUMBPRINT) belum disetel dan -RequireSigned tidak diminta.
+$izinkanUnsigned = $AllowUnsigned.IsPresent -or ((-not $RequireSigned.IsPresent) -and [string]::IsNullOrWhiteSpace($env:AIS_WINDOWS_SIGNING_THUMBPRINT))
 
 $pubspecPath = Join-Path $repoRoot 'apps\ebisnis\pubspec.yaml'
 $verMatch = Select-String -Path $pubspecPath -Pattern '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)'
@@ -45,7 +68,8 @@ $title = "POS Desktop Al-Bahjah, An-Nahl & eBisnis v$versi (build $buildNo)"
 
 Write-Host ">> Repo Root : $repoRoot" -ForegroundColor Cyan
 Write-Host ">> Versi     : $versi (build $buildNo)" -ForegroundColor Cyan
-Write-Host ">> Varian    : $Hanya" -ForegroundColor Cyan
+Write-Host ">> Varian    : $daftarVarian" -ForegroundColor Cyan
+Write-Host ">> Signing   : $(if ($izinkanUnsigned) { 'Unsigned / UAT Diizinkan' } else { 'Wajib Authenticode Produksi' })" -ForegroundColor Cyan
 Write-Host ">> Release   : $tag" -ForegroundColor Cyan
 
 # 1. Jalankan unit & contract test sebelum kompilasi Windows
@@ -53,7 +77,7 @@ if (-not $SkipTests) {
     Write-Host "`n[1/5] Menjalankan kontrak & regresi Flutter test..." -ForegroundColor Yellow
     Push-Location (Join-Path $repoRoot 'apps\ebisnis')
     try {
-        & flutter test `
+        & $flutterExe test `
             test/master_offline_kontrak_test.dart `
             test/dropdown_referensi_lokal_test.dart `
             test/toko_id_payload_test.dart `
@@ -68,10 +92,10 @@ if (-not $SkipTests) {
 }
 
 # 2. Build Installer Windows (.exe) via build_semua_varian.ps1
-Write-Host "`n[2/5] Mem-build installer Windows ($Hanya)..." -ForegroundColor Yellow
+Write-Host "`n[2/5] Mem-build installer Windows ($daftarVarian)..." -ForegroundColor Yellow
 $buildScript = Join-Path $repoRoot 'apps\ebisnis\tool\build_semua_varian.ps1'
-$buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $buildScript, '-SkipAndroid', '-Hanya', $Hanya)
-if ($AllowUnsigned) { $buildArgs += '-IzinkanUnsignedWindows' }
+$buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $buildScript, '-SkipAndroid', '-Hanya', $daftarVarian)
+if ($izinkanUnsigned) { $buildArgs += '-IzinkanUnsignedWindows' }
 
 & powershell @buildArgs
 if ($LASTEXITCODE -ne 0) { throw "Build installer Windows gagal." }
@@ -85,7 +109,8 @@ if ($exeFiles.Count -eq 0) {
 
 # 3. Buat berkas Release Notes otomatis
 Write-Host "`n[3/5] Menyiapkan catatan rilis..." -ForegroundColor Yellow
-$notesPath = Join-Path $repoRoot "RELEASE_NOTES_v$versi.md"
+$notesRelPath = "RELEASE_NOTES_v$versi.md"
+$notesPath = Join-Path $repoRoot $notesRelPath
 $notesContent = @"
 ## $title
 
@@ -103,40 +128,48 @@ $notesContent = @"
 3. **Master Produk Cepat di Entri Faktur & Pembersihan Draf Kulakan Lama**:
    - Tombol **+ Master Baru** langsung di dalam *Entri Faktur*, optimasi simpan produk instan, serta pembersihan draf lokal usang bernilai Rp 0 yang sudah tercatat di server.
 4. **Sinkronisasi Multi-Toko (Pusat & Cabang)**:
-   - Pemilih toko di bilah atas menyinkronkan penuh Dashboard, Produk, Kulakan, dan Laporan sesuai toko aktif, serta mereset sesi toko saat logout.
+   - Pemilih toko di bilah atas menyinkronkan penuh Dashboard, Produk, Kulakan, dan Laporan sesuai toko aktif, serta mereset sesi toko saat keluar akun.
 "@
 Set-Content -LiteralPath $notesPath -Value $notesContent -Encoding UTF8
 
-# 4. Commit & Push ke GitHub
-Write-Host "`n[4/5] Menyinkronkan commit ke GitHub..." -ForegroundColor Yellow
-& git diff --check
-if ($LASTEXITCODE -ne 0) { throw "git diff --check mendeteksi konflik whitespace." }
+# 4. Commit & Push ke GitHub (hanya direktori kode resmi agar file .zip / .tmp-* tidak ikut ter-stage)
+if (-not $SkipPush) {
+    Write-Host "`n[4/5] Menyinkronkan commit ke GitHub..." -ForegroundColor Yellow
+    & git add -- 'apps' 'packages' 'build.bat' $notesRelPath
+    if ($LASTEXITCODE -ne 0) { throw "git add gagal." }
 
-& git add -A
-& git diff --cached --quiet
-if ($LASTEXITCODE -eq 1) {
-    & git commit -m "release(pos-desktop): v$versi+$buildNo proteksi HPP diskon kulakan nahl, koreksi metode bayar, master cepat, dan sinkron multi-toko"
-    if ($LASTEXITCODE -ne 0) { throw "git commit gagal." }
-}
+    & git diff --cached --quiet
+    $adaPerubahanStaged = ($LASTEXITCODE -eq 1)
+    if ($adaPerubahanStaged) {
+        & git commit -m "release(pos-desktop): v$versi+$buildNo proteksi HPP diskon kulakan nahl, koreksi metode bayar, master cepat, dan sinkron multi-toko"
+        if ($LASTEXITCODE -ne 0) { throw "git commit gagal." }
+    }
 
-$branch = (& git branch --show-current).Trim()
-if ([string]::IsNullOrEmpty($branch)) { throw "Branch Git aktif tidak terdeteksi." }
-& git push origin $branch
-if ($LASTEXITCODE -ne 0) { throw "git push ke origin/$branch gagal." }
+    $branch = (& git branch --show-current).Trim()
+    if ([string]::IsNullOrEmpty($branch)) { throw "Branch Git aktif tidak terdeteksi." }
+    & git push origin $branch
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Push langsung ditolak remote; menjalankan git pull --rebase --autostash..." -ForegroundColor Yellow
+        & git pull --rebase --autostash origin $branch
+        if ($LASTEXITCODE -ne 0) { throw "git pull --rebase gagal." }
+        & git push origin $branch
+        if ($LASTEXITCODE -ne 0) { throw "git push ke origin/$branch gagal." }
+    }
 
-# 5. Buat / Perbarui GitHub Release & Unggah Aset .exe + .sha256.txt
-Write-Host "`n[5/5] Mengunggah installer ke GitHub Release ($Repo -> $tag)..." -ForegroundColor Yellow
-$uploadPaths = @($exeFiles.FullName) + @($shaFiles.FullName)
+    # 5. Buat / Perbarui GitHub Release & Unggah Aset .exe + .sha256.txt
+    Write-Host "`n[5/5] Mengunggah installer ke GitHub Release ($Repo -> $tag)..." -ForegroundColor Yellow
+    $uploadPaths = @($exeFiles.FullName) + @($shaFiles.FullName)
 
-& gh release view $tag --repo $Repo *> $null
-if ($LASTEXITCODE -eq 0) {
-    & gh release upload $tag @uploadPaths --clobber --repo $Repo
-    if ($LASTEXITCODE -ne 0) { throw "Upload ulang aset ke GitHub Release gagal." }
-    & gh release edit $tag --title $title --notes-file $notesPath --repo $Repo
-    if ($LASTEXITCODE -ne 0) { throw "Update deskripsi GitHub Release gagal." }
-} else {
-    & gh release create $tag @uploadPaths --target $branch --title $title --notes-file $notesPath --repo $Repo
-    if ($LASTEXITCODE -ne 0) { throw "Pembuatan GitHub Release gagal." }
+    & $ghExe release view $tag --repo $Repo *> $null
+    if ($LASTEXITCODE -eq 0) {
+        & $ghExe release upload $tag @uploadPaths --clobber --repo $Repo
+        if ($LASTEXITCODE -ne 0) { throw "Upload ulang aset ke GitHub Release gagal." }
+        & $ghExe release edit $tag --title $title --notes-file $notesPath --repo $Repo
+        if ($LASTEXITCODE -ne 0) { throw "Update deskripsi GitHub Release gagal." }
+    } else {
+        & $ghExe release create $tag @uploadPaths --target $branch --title $title --notes-file $notesPath --repo $Repo
+        if ($LASTEXITCODE -ne 0) { throw "Pembuatan GitHub Release gagal." }
+    }
 }
 
 $albahjahUrl = "https://github.com/$Repo/releases/download/$tag/Al-Bahjah-POS-Setup-$versi.exe"

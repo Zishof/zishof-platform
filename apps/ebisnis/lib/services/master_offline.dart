@@ -1009,10 +1009,15 @@ class MasterOffline {
     String cacheKey,
   ) async {
     pastikanTimer();
+    final kunciEfektif =
+        (aksi == 'produk_statistik' && cacheKey == 'produk_statistik')
+            ? 'produk_statistik:${ApiClient.susunPayload(aksi, body)['toko_id'] ?? 'semua'}'
+            : cacheKey;
     try {
       final hasil = await ApiClient.instance.aksi(aksi, body);
       try {
-        await CoreDb.instance.simpanCacheReferensi(cacheKey, jsonEncode(hasil));
+        await CoreDb.instance
+            .simpanCacheReferensi(kunciEfektif, jsonEncode(hasil));
       } catch (e) {
         if (kDebugMode) {
           debugPrint(
@@ -1024,7 +1029,7 @@ class MasterOffline {
       if (!dapatDicobaUlang(e)) rethrow;
       Map<String, dynamic>? snapshot;
       try {
-        snapshot = await ambilObjekTersimpan(cacheKey);
+        snapshot = await ambilObjekTersimpan(kunciEfektif);
       } catch (_) {
         snapshot = null;
       }

@@ -7,7 +7,6 @@ import '../app_variant.dart';
 import '../sesi.dart';
 import '../services/pesanan_poller.dart';
 import '../services/layar_pelanggan_launcher.dart';
-import '../services/master_offline.dart';
 import '../services/toko_aktif_lokal.dart';
 import 'penawaran_sinkronisasi_versi.dart';
 import '../theme/app_colors.dart';
@@ -683,15 +682,23 @@ Future<void> muatKonfigurasiSesiAwal({
             .simpanCacheReferensi('konfigurasi', jsonEncode(konfig));
       } catch (_) {}
     } else {
-      final lokal = await MasterOffline.ambilObjekTersimpan('konfigurasi');
-      if (lokal != null && lokal.isNotEmpty) {
-        konfig = lokal;
-      }
       try {
-        final terbaru = await MasterOffline.objekDenganCache(
-            'konfigurasi', const {}, 'konfigurasi');
+        final mentah = await CoreDb.instance.ambilCacheReferensi('konfigurasi');
+        if (mentah != null) {
+          final urai = jsonDecode(mentah);
+          if (urai is Map && urai.isNotEmpty) {
+            konfig = Map<String, dynamic>.from(urai);
+          }
+        }
+      } catch (_) {}
+      try {
+        final terbaru = await ApiClient.instance.aksi('konfigurasi', const {});
         if (terbaru.isNotEmpty) {
           konfig = terbaru;
+          try {
+            await CoreDb.instance
+                .simpanCacheReferensi('konfigurasi', jsonEncode(terbaru));
+          } catch (_) {}
         }
       } catch (_) {}
     }

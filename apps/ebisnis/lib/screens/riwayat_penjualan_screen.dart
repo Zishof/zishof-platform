@@ -18,6 +18,7 @@ import 'struk_screen.dart';
 import 'keranjang_screen.dart' show pilihMemberPos;
 import '../services/master_offline.dart';
 import '../services/pemulihan_member.dart';
+import '../services/pengaturan_pembayaran.dart';
 import 'riwayat_penjualan_analisis_screen.dart';
 import 'rekap_penjualan_item_dialog.dart';
 import 'riwayat_audit_screen.dart';

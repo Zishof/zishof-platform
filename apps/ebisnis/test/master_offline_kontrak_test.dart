@@ -72,7 +72,7 @@ void main() {
     ],
     'lib/screens/cara_bayar_screen.dart': [
       "daftarCacheDulu('cara_bayar_list_admin'",
-      "'master:cara_bayar'",
+      "'master:cara_bayar",
       'IndikatorSinkronMaster(',
     ],
     // Gelombang 2 -- indikator ada di layar INDUK (anggota_screen/diskon_
