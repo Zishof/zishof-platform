@@ -698,8 +698,8 @@ void main() {
       ],
       'lib/screens/stok_opname_screen.dart': [
         "objekDenganCache("
-            "'stok_dashboard', {'periode': 'month'}, 'stok_dashboard:month')",
-        "objekDenganCache('so_ringkasan', const {}, 'so_ringkasan')",
+            "'stok_dashboard', {'periode': 'month'}, 'stok_dashboard:\$tokoKey:month')",
+        "objekDenganCache('so_ringkasan', const {}, 'so_ringkasan:\$tokoKey')",
       ],
     };
     for (final entri in layarStatistik.entries) {
