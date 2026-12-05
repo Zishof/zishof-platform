@@ -70,6 +70,8 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
   final Map<String, List<Map<String, Object?>>> _saranServerPerKata = {};
   Timer? _debounceServer;
   String _kataServerTerakhir = '';
+  String _kataLokalTerakhir = '';
+  int _generasiLokal = 0;
   FocusNode? _focusNodeInternal;
 
   FocusNode get _focusNode =>
@@ -106,8 +108,8 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
 
   void _saatFokusBerubah() {
     if (_focusNode.hasFocus) {
-      _muatCache();
       final q = widget.controller.text.trim();
+      _muatCache(q);
       if (q.length >= 2) {
         _jadwalkanCariServer(q);
       }
@@ -116,7 +118,11 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
 
   void _saatMasterBerubah() {
     _saranServerPerKata.clear();
-    _muatCache();
+    _kataLokalTerakhir = '';
+    final q = widget.controller.text.trim();
+    if (q.isNotEmpty || _focusNode.hasFocus) {
+      _muatCache(q);
+    }
   }
 
   void _paksaPerbaruiOpsi() {
@@ -132,25 +138,35 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
     setStateIfMounted(() {});
   }
 
-  Future<void> _muatCache() async {
+  Future<void> _muatCache([String kataKunci = '']) async {
+    final q = kataKunci.trim();
+    final gen = ++_generasiLokal;
+    _kataLokalTerakhir = q.toLowerCase();
     try {
+      final batas = q.isEmpty ? 40 : 30;
       final master = await CoreDb.instance.produkCacheMaster(
-        limit: 10000,
+        keyword: q,
+        limit: batas,
         jenisItem: 'SEMUA',
       );
-      final jual = await CoreDb.instance.produkCache(limit: 10000);
+      final jual = await CoreDb.instance.produkCache(
+        keyword: q,
+        limit: batas,
+      );
+      if (!mounted || gen != _generasiLokal) return;
       final gabung = <String, Map<String, Object?>>{};
       for (final p in [...master, ...jual]) {
         final key = '${p['id'] ?? ''}|${p['kode'] ?? ''}|${p['barcode'] ?? ''}';
         gabung[key] = p;
       }
-      if (mounted) {
-        setStateIfMounted(() => _semuaProduk = gabung.values.toList());
-      }
+      setStateIfMounted(() => _semuaProduk = gabung.values.toList());
+      if (q.isNotEmpty) _paksaPerbaruiOpsi();
     } catch (_) {
       try {
-        final data = await CoreDb.instance.produkCache();
-        if (mounted) setStateIfMounted(() => _semuaProduk = data);
+        final data = await CoreDb.instance.produkCache(keyword: q, limit: 30);
+        if (mounted && gen == _generasiLokal) {
+          setStateIfMounted(() => _semuaProduk = data);
+        }
       } catch (_) {}
     }
   }
@@ -219,6 +235,9 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
   Iterable<Map<String, Object?>> _cariSaran(String kataKunci) {
     final q = kataKunci.trim().toLowerCase();
     if (q.isEmpty) return const Iterable<Map<String, Object?>>.empty();
+    if (q != _kataLokalTerakhir) {
+      _muatCache(kataKunci);
+    }
     final cocokLokal = _semuaProduk.where((p) {
       final nama = '${p['nama'] ?? ''}'.toLowerCase();
       final kode = '${p['kode'] ?? ''}'.toLowerCase();

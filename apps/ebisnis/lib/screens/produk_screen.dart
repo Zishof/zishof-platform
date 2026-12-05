@@ -385,7 +385,9 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
       Map<String, dynamic>? statistik;
       try {
         statistik = await MasterOffline.objekDenganCache(
-            'produk_statistik', const {}, 'produk_statistik');
+            'produk_statistik',
+            const {},
+            'produk_statistik:${Sesi.instance.idTokoTerpilih ?? 'semua'}');
       } catch (_) {
         // dasbor KPI gagal muat bukan blocker -- daftar produk tetap tampil normal.
       }
@@ -4214,9 +4216,10 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
       // PENDING), perbarui cache ini juga agar barcode/nama baru langsung bisa
       // dipakai tanpa menunggu server pulih. Create tetap menunggu id server
       // karena produk_cache memakai id sebagai primary key.
+      final idProdukCache = (hasil['id'] as num?)?.toInt() ?? idProduk;
       await CoreDb.instance.upsertProdukCache([
         Produk.baseKeCacheRow({
-          'id': idProduk,
+          'id': idProdukCache,
           'kode': _kode.text.trim(),
           'barcode': _barcode.text.trim(),
           'nama': _nama.text.trim(),

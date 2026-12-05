@@ -379,6 +379,10 @@ class MasterOffline {
         await _muatUlangHitungan();
         rethrow;
       }
+      if (aksi == 'kulakan_faktur_simpan' &&
+          (e.kode ?? '').trim().toUpperCase() == 'DUPLIKAT_KODE') {
+        await _bersihkanDrafKulakanDuplikatLokal(kunci);
+      }
       await CoreDb.instance.outboxMasterTandaiGagal(idAntrean, e.pesan);
       _tandaiBarisGagal(kunci);
       await _muatUlangHitungan();
@@ -739,12 +743,32 @@ class MasterOffline {
         // PAGAR 1: baris lokal yang masih ANTRE/GAGAL kirim (punya _kunci di
         // peta status) per definisi LEBIH BARU daripada salinan server --
         // jangan ditimpa, jangan dihitung terhapus.
+        final nomorFakturServer = <String>{
+          for (final e in data)
+            if (e is Map &&
+                e['fakturId'] != null &&
+                '${e['nomorFaktur'] ?? ''}'.trim().isNotEmpty)
+              '${e['nomorFaktur']}'.trim().toLowerCase(),
+        };
+        bool adalahDrafKulakanUsangAtauTerkirim(Map m) {
+          if (kolomKunci != 'fakturId' || m['fakturId'] != null) return false;
+          final noLokal = '${m['nomorFaktur'] ?? ''}'.trim().toLowerCase();
+          if (noLokal.isNotEmpty && nomorFakturServer.contains(noLokal)) {
+            return true;
+          }
+          final ko = m['_kunci'];
+          if (ko is! String || _statusBaris[ko] != 'PENDING') {
+            return true;
+          }
+          return false;
+        }
         final kunciDilindungi = <String>{
           for (final entri in barisLama.entries)
             if (entri.value is Map &&
                 (entri.value as Map)['_kunci'] is String &&
                 _statusBaris
-                    .containsKey((entri.value as Map)['_kunci'] as String))
+                    .containsKey((entri.value as Map)['_kunci'] as String) &&
+                !adalahDrafKulakanUsangAtauTerkirim(entri.value as Map))
               entri.key,
         };
         final idBaru = <String>{};
@@ -814,6 +838,9 @@ class MasterOffline {
           final tanpaKunciServer = <dynamic>[];
           final tanpaKunciLokal = <dynamic>[];
           for (final e in (lokal ?? const [])) {
+            if (e is Map && adalahDrafKulakanUsangAtauTerkirim(e)) {
+              continue;
+            }
             final k = _kunciDiff(e, kolomKunci);
             if (k != null) {
               petaGabung[k] = e;
@@ -1066,8 +1093,31 @@ class MasterOffline {
   /// berbeda oleh layar bila mau. [kunci] ikut disimpan sebagai `_kunci`
   /// supaya baris (terutama create tanpa id) tetap bisa menampilkan
   /// indikator per-baris (lihat kunciBarisMaster).
+  static Future<void> _bersihkanDrafKulakanDuplikatLokal(String? kunci) async {
+    if (kunci == null || kunci.isEmpty) return;
+    try {
+      for (final ck in const ['master:kulakan_faktur']) {
+        final tersimpan = await CoreDb.instance.ambilCacheReferensi(ck);
+        if (tersimpan == null) continue;
+        final daftar = List<dynamic>.from(jsonDecode(tersimpan) as List);
+        final awal = daftar.length;
+        daftar.removeWhere(
+            (e) => e is Map && e['fakturId'] == null && e['_kunci'] == kunci);
+        if (daftar.length != awal) {
+          await CoreDb.instance.simpanCacheReferensi(ck, jsonEncode(daftar));
+        }
+      }
+    } catch (_) {}
+  }
+
   static Future<void> terapkanLokal(String cacheKey, Map<String, dynamic> row,
       {bool hapus = false, String? kunci}) async {
+    if (cacheKey == 'master:produk_list') {
+      final mentah = await CoreDb.instance.ambilCacheReferensi(cacheKey);
+      if (mentah != null && mentah.length > 65536) {
+        return;
+      }
+    }
     final tersimpan = await CoreDb.instance.ambilCacheReferensi(cacheKey);
     final List daftar =
         tersimpan == null ? [] : (jsonDecode(tersimpan) as List);
@@ -1213,6 +1263,10 @@ class MasterOffline {
             // Error teknis satu payload (mis. FK server belum siap) tidak
             // boleh menghalangi CRUD lain di antrean untuk ikut dicoba.
             continue;
+          }
+          if (aksi == 'kulakan_faktur_simpan' &&
+              (e.kode ?? '').trim().toUpperCase() == 'DUPLIKAT_KODE') {
+            await _bersihkanDrafKulakanDuplikatLokal(kunci);
           }
           // Validasi bisnis eksplisit -> perlu koreksi user, payload disimpan.
           await CoreDb.instance.outboxMasterTandaiGagal(id, e.pesan);

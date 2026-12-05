@@ -46,7 +46,8 @@ Future<void> muatTabDashboard({
   // filter (tanggal acuan, toko, dan seterusnya). Tab tidak perlu memikirkan
   // kuncinya sendiri, dan tidak mungkin keliru memakai kunci yang sama untuk
   // dua rentang tanggal berbeda.
-  final kunciCache = 'dashboard:$aksi:${jsonEncode(payload)}';
+  final payloadEfektif = ApiClient.susunPayload(aksi, payload);
+  final kunciCache = 'dashboard:$aksi:${jsonEncode(payloadEfektif)}';
   var adaSalinan = false;
 
   final tersimpan = await CoreDb.instance.ambilCacheReferensi(kunciCache);

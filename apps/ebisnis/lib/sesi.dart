@@ -37,6 +37,20 @@ class Sesi {
     tenantNama = '';
   }
 
+  /// Bersihkan konteks toko aktif & filter lintas-toko saat keluar akun agar
+  /// login berikutnya tidak mewarisi pilihan toko dari sesi sebelumnya.
+  void bersihkanSesiToko() {
+    tokoNama = '';
+    tokoAlamat = '';
+    tokoTelp = '';
+    tokoId = null;
+    tokoFilter = null;
+    multiToko = false;
+    bolehSemuaToko = false;
+    daftarToko = [];
+    daftarTokoFilter = const [];
+  }
+
   String tokoNama = '';
   String tokoAlamat = '';
   String tokoTelp = '';
@@ -264,7 +278,11 @@ class Sesi {
       }
     }
     if (tokoId != null) {
-      tokoFilter ??= tokoId;
+      if (!bolehSemuaToko) {
+        tokoFilter = tokoId;
+      } else {
+        tokoFilter ??= tokoId;
+      }
     }
     shortcutMenu = ((konfig['shortcutMenu'] as List?) ?? [])
         .whereType<Map>()

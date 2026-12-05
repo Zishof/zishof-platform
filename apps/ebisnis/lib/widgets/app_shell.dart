@@ -758,6 +758,9 @@ Future<void> muatKonfigurasiSesiAwal({
 
     final idDariServer = Sesi.instance.tokoId;
     Sesi.instance.tokoId = idKlaimLokal;
+    if (!Sesi.instance.bolehSemuaToko) {
+      Sesi.instance.tokoFilter = idKlaimLokal;
+    }
     Sesi.instance.tokoNama = '${tokoKlaim.first['nama'] ?? ''}';
     if (idDariServer != idKlaimLokal) {
       try {
@@ -1747,6 +1750,19 @@ Future<void> muatDaftarTokoFilter() async {
   // Sinkronkan tokoFilter & tokoId awal: jika Admin/Supervisor baru masuk dan
   // belum memilih toko di topbar, gunakan toko aktif atau toko pertama di
   // daftar agar tidak langsung kosong ("Semua Toko") atau tertahan di toko lama.
+  final idKlaimFilter = Sesi.instance.userId.isEmpty
+      ? null
+      : await TokoAktifLokal.instance.muat(Sesi.instance.userId);
+  if (idKlaimFilter != null &&
+      Sesi.instance.daftarTokoFilter
+          .any((t) => (t['id'] as num?)?.toInt() == idKlaimFilter)) {
+    final cocok = Sesi.instance.daftarTokoFilter
+        .firstWhere((t) => (t['id'] as num?)?.toInt() == idKlaimFilter);
+    Sesi.instance.tokoFilter = idKlaimFilter;
+    Sesi.instance.tokoId = idKlaimFilter;
+    final namaCocok = '${cocok['nama'] ?? ''}'.trim();
+    if (namaCocok.isNotEmpty) Sesi.instance.tokoNama = namaCocok;
+  }
   if (Sesi.instance.tokoFilter == null) {
     if (Sesi.instance.tokoId != null) {
       Sesi.instance.tokoFilter = Sesi.instance.tokoId;
@@ -1808,6 +1824,7 @@ Future<bool> _pilihTokoGlobal(BuildContext context) async {
     await ApiClient.instance.aksi('pilih_toko_aktif', {'id_toko': dipilih});
     final konfig = await ApiClient.instance.aksi('konfigurasi');
     Sesi.instance.terapkanKonfig(konfig);
+    Sesi.instance.tokoFilter = Sesi.instance.tokoId;
     await ApiClient.instance.simpanUserIdAktif(Sesi.instance.userId);
     if (Sesi.instance.userId.isNotEmpty && Sesi.instance.tokoId != null) {
       await TokoAktifLokal.instance

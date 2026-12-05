@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:core_db/core_db.dart';
 import 'package:core_hw/core_hw.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -176,6 +177,23 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
   /// yang masih mengantre di outbox_master. MasterOffline menyusun kunci
   /// diff-nya sbg `namaKolom=nilai` (lihat MasterOffline.kunciBaris) sehingga
   /// format di sini WAJIB memakai MasterOffline.kunciBaris(f, 'fakturId').
+  String get _kunciCacheRiwayatKulakan {
+    final idToko = Sesi.instance.idTokoTerpilih;
+    return idToko == null || idToko <= 0
+        ? 'master:kulakan_faktur'
+        : 'master:kulakan_faktur:$idToko';
+  }
+
+  String _formatTanggalTabelRiwayat(Object? raw) {
+    final s = '${raw ?? ''}'.trim();
+    if (s.isEmpty) return '-';
+    if (s.contains('T')) {
+      final dt = DateTime.tryParse(s);
+      if (dt != null) return DateFormat('yyyy-MM-dd HH:mm').format(dt);
+    }
+    return s;
+  }
+
   String _kunciKilau(Map<String, dynamic> f) =>
       MasterOffline.kunciBaris(f, 'fakturId');
 
@@ -238,7 +256,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
             'page_size': _pageSize,
             if (_kataKunciRiwayat.isNotEmpty) 'keyword': _kataKunciRiwayat,
           },
-          'master:kulakan_faktur',
+          _kunciCacheRiwayatKulakan,
           kolomKunci: 'fakturId', onData: (hasil) {
         if (!mounted) return;
         _setStateEntri(() {
@@ -317,6 +335,306 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
       }
     } finally {
       if (mounted) _setStateEntri(() => _mencari = false);
+    }
+  }
+
+  Future<void> _bukaDialogMasterProdukCepat({String kodeAwal = ''}) async {
+    final teksAwal = kodeAwal.trim();
+    final adalahBarcodeAngka = RegExp(r'^[0-9]{6,}$').hasMatch(teksAwal);
+    final kodeCtrl = TextEditingController(
+      text: teksAwal.isNotEmpty
+          ? teksAwal
+          : 'PRD-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+    );
+    final barcodeCtrl =
+        TextEditingController(text: adalahBarcodeAngka ? teksAwal : '');
+    final namaCtrl =
+        TextEditingController(text: adalahBarcodeAngka ? '' : teksAwal);
+    final hargaBeliCtrl = TextEditingController();
+    final hargaJualCtrl = TextEditingController();
+    final qtyAwalCtrl = TextEditingController(text: '1');
+
+    List<Map<String, dynamic>> daftarKategori = const [];
+    int? kategoriId;
+    try {
+      final resKat = await MasterOffline.daftarDenganCache(
+        'jenis_produk_list',
+        const {'page': 1, 'page_size': 100},
+        'master:jenis_produk',
+      );
+      daftarKategori = ((resKat['data'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (daftarKategori.isNotEmpty) {
+        kategoriId = (daftarKategori.first['id'] as num?)?.toInt();
+      }
+    } catch (_) {}
+    if (!mounted) {
+      kodeCtrl.dispose();
+      barcodeCtrl.dispose();
+      namaCtrl.dispose();
+      hargaBeliCtrl.dispose();
+      hargaJualCtrl.dispose();
+      qtyAwalCtrl.dispose();
+      return;
+    }
+
+    String? galatDialog;
+    final hasilDialog = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setStateDialog) => AlertDialog(
+          title: const Text(
+            'Buat Master Produk Baru & Tambah ke Faktur',
+            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
+          ),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (galatDialog != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Text(
+                        galatDialog!,
+                        style:
+                            TextStyle(color: AppColors.danger, fontSize: 12.5),
+                      ),
+                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: kodeCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Kode Produk *',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: barcodeCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Barcode (opsional)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: namaCtrl,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama Produk *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  if (daftarKategori.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<int>(
+                      value: kategoriId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Jenis / Kategori Produk',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: daftarKategori
+                          .map((k) => DropdownMenuItem<int>(
+                                value: (k['id'] as num).toInt(),
+                                child: Text('${k['nama'] ?? ''}',
+                                    overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: (v) => setStateDialog(() => kategoriId = v),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: hargaBeliCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Harga Beli Satuan (Rp) *',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: hargaJualCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Harga Jual (Rp) *',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: qtyAwalCtrl,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                      labelText: 'Jumlah Masuk Faktur Ini (0 = hanya simpan master)',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.save_outlined, size: 18),
+              label: const Text('Simpan Master & Pakai'),
+              onPressed: () {
+                final kode = kodeCtrl.text.trim();
+                final nama = namaCtrl.text.trim();
+                final hb = parseDesimal(hargaBeliCtrl.text) ?? 0;
+                final hj = parseDesimal(hargaJualCtrl.text) ?? 0;
+                if (kode.isEmpty || nama.isEmpty) {
+                  setStateDialog(
+                      () => galatDialog = 'Kode dan Nama produk wajib diisi.');
+                  return;
+                }
+                if (hb <= 0 || hj <= 0) {
+                  setStateDialog(() => galatDialog =
+                      'Harga beli dan harga jual wajib lebih dari 0.');
+                  return;
+                }
+                Navigator.pop(ctx, {
+                  'kode': kode,
+                  'barcode': barcodeCtrl.text.trim(),
+                  'nama': nama,
+                  'kategori_id': kategoriId,
+                  'harga_beli': hb,
+                  'harga_jual': hj,
+                  'qty': parseDesimal(qtyAwalCtrl.text) ?? 0,
+                });
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+
+    kodeCtrl.dispose();
+    barcodeCtrl.dispose();
+    namaCtrl.dispose();
+    hargaBeliCtrl.dispose();
+    hargaJualCtrl.dispose();
+    qtyAwalCtrl.dispose();
+    if (hasilDialog == null || !mounted) return;
+
+    try {
+      final idSementara = MasterOffline.idSementaraBaru();
+      final simpan = await prosesSimpanMaster(
+        context,
+        aksi: 'produk_simpan',
+        kunci: 'produk:kulakan_cepat:${DateTime.now().microsecondsSinceEpoch}',
+        idLokal: idSementara,
+        entitas: 'produk',
+        batasTungguKirim: const Duration(seconds: 4),
+        body: {
+          'kode': hasilDialog['kode'],
+          'barcode': hasilDialog['barcode'],
+          'nama': hasilDialog['nama'],
+          if (hasilDialog['kategori_id'] != null)
+            'kategori_id': hasilDialog['kategori_id'],
+          if (_supplierTerpilih != null)
+            'pemasok_nama': '${_supplierTerpilih!['nama'] ?? ''}'.trim(),
+          'harga_beli': hasilDialog['harga_beli'],
+          'harga_jual': hasilDialog['harga_jual'],
+          'stok': 0,
+          'aktif': true,
+          'jenis_item': 'JUAL',
+          'bahan_baku': const [],
+          'ekstra_pilihan': const [],
+          'kemasan': const [],
+        },
+      );
+      final idProdukFinal = (simpan['id'] as num?)?.toInt() ?? idSementara;
+      await CoreDb.instance.upsertProdukCache([
+        {
+          'id': idProdukFinal,
+          'kode': hasilDialog['kode'],
+          'barcode': '${hasilDialog['barcode'] ?? ''}'.isEmpty
+              ? hasilDialog['kode']
+              : hasilDialog['barcode'],
+          'nama': hasilDialog['nama'],
+          'harga_jual': hasilDialog['harga_jual'],
+          'stok': 0.0,
+          'kategori_id': hasilDialog['kategori_id'],
+          'aktif': 1,
+          'jenis_item': 'JUAL',
+        }
+      ]);
+      if (!mounted) return;
+      final qtyInput = (hasilDialog['qty'] as double?) ?? 0;
+      final hbInput = hasilDialog['harga_beli'] as double;
+      final hjInput = hasilDialog['harga_jual'] as double;
+      _setStateEntri(() {
+        _errorForm = null;
+        _barcodeController.clear();
+        if (qtyInput > 0 && !_kelolaBatch) {
+          _itemsFaktur.add(_ItemFaktur(
+            produkId: idProdukFinal,
+            nama: '${hasilDialog['nama']}',
+            kode: '${hasilDialog['kode']}',
+            qty: qtyInput,
+            harga: hbInput,
+            hargaJualBaru: hjInput,
+          ));
+          _produkDitemukan = null;
+        } else {
+          _produkDitemukan = {
+            'produkId': idProdukFinal,
+            'kode': hasilDialog['kode'],
+            'barcode': hasilDialog['barcode'],
+            'nama': hasilDialog['nama'],
+            'stokSistem': 0,
+            'hargaBeli': hbInput,
+            'hargaJual': hjInput,
+            'faktorPembelianKeDasar': 1,
+          };
+          if (qtyInput > 0) {
+            _qtyController.text = qtyInput == qtyInput.roundToDouble()
+                ? qtyInput.toInt().toString()
+                : qtyInput.toString();
+          }
+          _hargaController.text = hbInput.toStringAsFixed(0);
+        }
+      });
+    } catch (e) {
+      if (mounted) {
+        _setStateEntri(() => _errorForm = terapkanGalat(e));
+      }
     }
   }
 
@@ -643,7 +961,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
         context,
         aksi: 'kulakan_faktur_simpan',
         kunci: kunciOutbox,
-        cacheKey: 'master:kulakan_faktur',
+        cacheKey: _kunciCacheRiwayatKulakan,
         rowLokal: {
           if (sedangEdit) 'id': idFakturEdit,
           if (sedangEdit) 'fakturId': idFakturEdit,
@@ -869,6 +1187,16 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                     onPressed: _scanKamera,
                     icon: const Icon(Icons.qr_code_scanner),
                     tooltip: 'Scan pakai kamera'),
+                if (Sesi.instance.bolehKelola ||
+                    Sesi.instance.bolehAksiPos('produk', 'create')) ...[
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => _bukaDialogMasterProdukCepat(
+                        kodeAwal: _barcodeController.text),
+                    icon: const Icon(Icons.add_box_outlined, size: 18),
+                    label: const Text('Master Baru'),
+                  ),
+                ],
               ],
             ),
             if (_mencari)
@@ -884,6 +1212,19 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                     borderRadius: BorderRadius.circular(8)),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   Text(_errorForm!, style: TextStyle(color: AppColors.danger)),
+                  if (_produkDitemukan == null &&
+                      (Sesi.instance.bolehKelola ||
+                          Sesi.instance.bolehAksiPos('produk', 'create')))
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: OutlinedButton.icon(
+                        onPressed: () => _bukaDialogMasterProdukCepat(
+                            kodeAwal: _barcodeController.text),
+                        icon: const Icon(Icons.add_box_outlined, size: 16),
+                        label: const Text(
+                            'Belum ada master? Buat Master Produk Baru Sekarang'),
+                      ),
+                    ),
                   AppDetailGalatOpsional(detail: detailUntuk(_errorForm)),
                 ]),
               ),
@@ -1200,7 +1541,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
         aksi: 'kulakan_faktur_batal',
         body: {'faktur_id': f['fakturId']},
         kunci: 'kulakan_faktur:${f['fakturId']}',
-        cacheKey: 'master:kulakan_faktur',
+        cacheKey: _kunciCacheRiwayatKulakan,
         rowLokal: {'id': f['fakturId'], 'fakturId': f['fakturId']},
         hapusLokal: true,
       );
@@ -2103,7 +2444,11 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                 final diskon = (f['diskon'] as num?) ?? 0;
                 final totalFinal = diskon > 0
                     ? ((f['totalHitung'] as num? ?? 0) - diskon)
-                    : (f['totalFakturFinal'] ?? f['totalHitung'] ?? 0);
+                    : (f['totalFakturFinal'] ??
+                        f['totalHitung'] ??
+                        f['total'] ??
+                        f['totalFaktur'] ??
+                        0);
                 final ket = '${f['keterangan'] ?? ''}'.trim();
                 final sedangAntreLokal =
                     f['fakturId'] == null && f['_kunci'] != null;
@@ -2166,7 +2511,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                       ),
                     ),
                   ),
-                  AppTableCell.text('${f['tanggalFaktur']}', flex: 2),
+                  AppTableCell.text(_formatTanggalTabelRiwayat(f['tanggalFaktur']), flex: 2),
                   AppTableCell.text(supplier, flex: 2),
                   AppTableCell.text('${f['jumlahItem'] ?? 0}',
                       flex: 1, align: TextAlign.right),

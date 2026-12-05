@@ -72,7 +72,8 @@ class ApiClient {
         if (username != null) Sesi.instance.userId = username.trim();
       }
     } else {
-      Sesi.instance.bersihkanTenant();
+      Sesi.instance.bersihkanSesiToko();
+    Sesi.instance.bersihkanTenant();
     }
   }
 

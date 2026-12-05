@@ -156,8 +156,8 @@ class _DialogProsesSimpanState extends State<_DialogProsesSimpan> {
       );
       if (!mounted) return;
       setState(() => _lokalSelesai = true);
-      // Beri mata waktu melihat centang "tersimpan lokal" sebelum lanjut.
-      await Future<void>.delayed(const Duration(milliseconds: 550));
+      // Tampilkan umpan balik centang "tersimpan lokal" secara gesit tanpa menahan form.
+      await Future<void>.delayed(const Duration(milliseconds: 120));
       if (!mounted) return;
       setState(() => _tahap = _Tahap.mengirim);
 
@@ -190,8 +190,8 @@ class _DialogProsesSimpanState extends State<_DialogProsesSimpan> {
       if (!mounted) return;
       setState(() => _tahap = offline ? _Tahap.antreOffline : _Tahap.terkirim);
       await Future<void>.delayed(offline
-          ? const Duration(milliseconds: 900)
-          : const Duration(milliseconds: 850));
+          ? const Duration(milliseconds: 240)
+          : const Duration(milliseconds: 160));
       if (!mounted) return;
       Navigator.of(context)
           .pop(_HasilProses(respons: respons, offline: offline));
