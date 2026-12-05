@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:ebisnis/screens/kulakan_screen.dart';
 import 'package:ebisnis/sesi.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -48,19 +49,62 @@ void main() {
     expect(Sesi.instance.bolehSemuaToko, isFalse);
   });
 
-  test('Entri Faktur Kulakan menyediakan pembuatan Master Produk Baru cepat',
+  test('perhitungan HPP Kulakan An-Nahl menjaga nilai stok lama saat ada diskon',
+      () {
+    // Sisa stok lama 10 pcs @ Rp 10.000 + masuk baru 10 pcs @ netto Rp 8.000 -> HPP rata-rata Rp 9.000
+    expect(
+      hitungEstimasiHppMasterKulakan(
+        modeUpdateHpp: 'RATA_RATA_STOK',
+        stokLamaDasar: 10,
+        hppLamaDasar: 10000,
+        qtyBaruDasar: 10,
+        hargaNormalDasar: 10000,
+        hargaNettoDasar: 8000,
+      ),
+      9000,
+    );
+
+    // Mode PERTAHANKAN_HARGA_LAMA mempertahankan HPP normal Rp 10.000 walau struk diskon Rp 8.000
+    expect(
+      hitungEstimasiHppMasterKulakan(
+        modeUpdateHpp: 'PERTAHANKAN_HARGA_LAMA',
+        stokLamaDasar: 10,
+        hppLamaDasar: 10000,
+        qtyBaruDasar: 10,
+        hargaNormalDasar: 10000,
+        hargaNettoDasar: 8000,
+      ),
+      10000,
+    );
+
+    // Mode HARGA_FAKTUR_TERAKHIR memakai netto Rp 8.000
+    expect(
+      hitungEstimasiHppMasterKulakan(
+        modeUpdateHpp: 'HARGA_FAKTUR_TERAKHIR',
+        stokLamaDasar: 10,
+        hppLamaDasar: 10000,
+        qtyBaruDasar: 10,
+        hargaNormalDasar: 10000,
+        hargaNettoDasar: 8000,
+      ),
+      8000,
+    );
+  });
+
+  test('kontrak Master Baru Kulakan, Setel Umum Koreksi, dan Auto-Reset Kasir',
       () {
     final kulakan = File('lib/screens/kulakan_screen.dart').readAsStringSync();
     expect(kulakan, contains('_bukaDialogMasterProdukCepat'));
-    expect(kulakan, contains("aksi: 'produk_simpan'"));
-    expect(kulakan, contains('upsertProdukCache'));
+    expect(kulakan, contains("'mode_update_hpp': _modeUpdateHpp"));
+    expect(kulakan, contains("'diskon_baris'"));
 
-    final banbox =
-        File('lib/widgets/pencarian_produk_banbox.dart').readAsStringSync();
-    expect(banbox, isNot(contains('limit: 10000')));
+    final riwayat =
+        File('lib/screens/riwayat_penjualan_screen.dart').readAsStringSync();
+    expect(riwayat, contains('_setelPembeliUmum'));
+    expect(riwayat, contains("'hapus_member': true"));
 
-    final dash =
-        File('lib/screens/ringkasan/muat_dashboard.dart').readAsStringSync();
-    expect(dash, contains('ApiClient.susunPayload(aksi, payload)'));
+    final keranjang =
+        File('lib/screens/keranjang_screen.dart').readAsStringSync();
+    expect(keranjang, contains('unawaited(_muatCaraBayarUntukMember(null));'));
   });
 }

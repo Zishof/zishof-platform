@@ -162,6 +162,7 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
   final _keterangan = TextEditingController();
   final _paste = TextEditingController();
   DateTime _tanggalFaktur = DateTime.now();
+  String _modeUpdateHpp = 'RATA_RATA_STOK';
   Map<String, dynamic>? _supplier;
   final List<_BulkRow> _rows = [_BulkRow()];
   bool _posting = false;
@@ -1002,6 +1003,8 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
           'produk_id': produkId,
           'qty': row.qtyNilai,
           'harga_beli_satuan': row.hppUnit,
+          'harga_beli_normal_satuan': row.hargaBeliNilai,
+          if (row.diskonNilai > 0) 'diskon_baris': row.diskonNilai,
           if (!row.produkBaru &&
               Sesi.instance.bolehUbahHargaKulakan &&
               row.hargaJualAsli != null &&
@@ -1046,6 +1049,7 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
           'tanggal_faktur': _tanggalFaktur.toIso8601String(),
           'supplier_id': _supplier!['id'],
           if (_totalFaktur != null) 'total_faktur_manual': _totalFaktur,
+          'mode_update_hpp': _modeUpdateHpp,
           'keterangan': _keterangan.text.trim(),
           'items': items,
         },
@@ -1821,6 +1825,42 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
                   ),
                 ),
               ]),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                value: _modeUpdateHpp,
+                isExpanded: true,
+                decoration: AppFormStyle.fieldDecoration(
+                  context,
+                  labelText: 'Penyesuaian HPP / Harga Beli Master Produk',
+                  prefixIcon: const Icon(Icons.calculate_outlined),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'RATA_RATA_STOK',
+                    child: Text(
+                      'Rata-rata Tertimbang Stok Lama + Baru (Disarankan · Anti-Rugi)',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'PERTAHANKAN_HARGA_LAMA',
+                    child: Text(
+                      'Pertahankan HPP Normal / Tanpa Diskon (Diskon Hanya di Faktur)',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'HARGA_FAKTUR_TERAKHIR',
+                    child: Text(
+                      'Ikuti Harga Beli Netto Faktur Terakhir',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+                onChanged: (v) {
+                  if (v != null) setStateIfMounted(() => _modeUpdateHpp = v);
+                },
+              ),
               const SizedBox(height: 12),
               TextField(
                 controller: _keterangan,

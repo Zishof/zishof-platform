@@ -33,6 +33,40 @@ final _formatRupiah =
 final _formatAngka = NumberFormat.decimalPattern('id_ID');
 final _formatTanggal = DateFormat('dd/MM/yyyy');
 
+/// Menghitung estimasi HPP Master per satuan dasar saat menyimpan faktur kulakan,
+/// agar ketika ada sisa stok lama dengan harga beli lebih tinggi lalu masuk stok
+/// baru yang mendapat diskon supplier (kasus TokoQu Al-Bahjah An Nahl), nilai
+/// struk kulakan tetap cocok 100% dengan nota fisik tanpa menjatuhkan HPP stok lama.
+double hitungEstimasiHppMasterKulakan({
+  required String modeUpdateHpp,
+  required double stokLamaDasar,
+  required double hppLamaDasar,
+  required double qtyBaruDasar,
+  required double hargaNormalDasar,
+  required double hargaNettoDasar,
+}) {
+  final stokAman = stokLamaDasar > 0 ? stokLamaDasar : 0.0;
+  final hppAman = hppLamaDasar > 0 ? hppLamaDasar : 0.0;
+  final mode = modeUpdateHpp.trim().toUpperCase();
+  if (mode == 'PERTAHANKAN_HARGA_LAMA') {
+    return hppAman > 0
+        ? (hppAman > hargaNormalDasar ? hppAman : hargaNormalDasar)
+        : hargaNormalDasar;
+  }
+  if (mode == 'HARGA_FAKTUR_TERAKHIR') {
+    return hargaNettoDasar;
+  }
+  // Default: RATA_RATA_STOK (Moving Weighted Average)
+  if (stokAman > 0.0001 && hppAman > 0 && qtyBaruDasar > 0) {
+    return (((stokAman * hppAman) + (qtyBaruDasar * hargaNettoDasar)) /
+                (stokAman + qtyBaruDasar) *
+            100)
+        .roundToDouble() /
+        100;
+  }
+  return hargaNettoDasar;
+}
+
 /// Item satu baris produk yang SUDAH ditambahkan ke faktur yang SEDANG disusun --
 /// murni state lokal, belum tersimpan ke server sampai "Simpan Faktur" ditekan.
 class _ItemFaktur {
@@ -41,6 +75,7 @@ class _ItemFaktur {
   final String kode;
   final double qty;
   final double harga;
+  final double diskonBaris;
 
   /// Null means that invoice entry must preserve the product's current sale price.
   final double? hargaJualBaru;
@@ -57,6 +92,7 @@ class _ItemFaktur {
       required this.kode,
       required this.qty,
       required this.harga,
+      this.diskonBaris = 0,
       this.hargaJualBaru,
       this.satuanInputId,
       this.satuanInputNama = '',
@@ -65,7 +101,10 @@ class _ItemFaktur {
       this.nomorBatch,
       this.tanggalProduksi,
       this.tanggalExpired});
-  double get total => qty * harga;
+  double get subtotalKotor => qty * harga;
+  double get total =>
+      ((qty * harga) - diskonBaris).clamp(0, double.infinity).toDouble();
+  double get hargaNettoSatuan => qty > 0 ? (total / qty) : harga;
 }
 
 /// Layar Kulakan (gap-closure 2026-08-11: restrukturisasi per-Faktur, permintaan user) --
@@ -146,8 +185,10 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
 
   // ==== Tambah baris produk (belum tersimpan -- lokal saja sampai "Simpan Faktur") ====
   final _barcodeController = TextEditingController();
+  String _modeUpdateHpp = 'RATA_RATA_STOK';
   final _qtyController = TextEditingController();
   final _hargaController = TextEditingController();
+  final _diskonBarisController = TextEditingController();
   final _hargaJualBaruController = TextEditingController();
   final _batchController = TextEditingController();
   bool _kelolaBatch = true;
@@ -234,6 +275,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
     _barcodeController.dispose();
     _qtyController.dispose();
     _hargaController.dispose();
+    _diskonBarisController.dispose();
     _hargaJualBaruController.dispose();
     _batchController.dispose();
     super.dispose();
@@ -295,6 +337,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
         _produkDitemukan = hasil;
         _qtyController.clear();
         _hargaController.clear();
+        _diskonBarisController.clear();
         _hargaJualBaruController.clear();
         if (!Sesi.instance.bolehUbahHargaKulakan) {
           // Akun ini tidak boleh mengubah harga, jadi kolomnya tampil sbg
@@ -322,6 +365,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
           _produkDitemukan = lokal;
           _qtyController.clear();
           _hargaController.clear();
+          _diskonBarisController.clear();
           _hargaJualBaruController.clear();
           _errorForm = null;
         });
@@ -662,6 +706,14 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
           () => _errorForm = 'Harga beli satuan harus lebih dari 0.');
       return;
     }
+    final diskonTeks = _diskonBarisController.text.trim();
+    final diskonBaris =
+        diskonTeks.isEmpty ? 0.0 : (parseDesimal(diskonTeks) ?? -1);
+    if (diskonBaris < 0 || diskonBaris >= (qty * harga)) {
+      _setStateEntri(() => _errorForm =
+          'Diskon baris harus >= 0 dan lebih kecil dari subtotal barang (${_formatRupiah.format(qty * harga)}).');
+      return;
+    }
     final hargaJualText = _hargaJualBaruController.text.trim();
     final hargaJualBaru =
         hargaJualText.isEmpty ? null : parseDesimal(hargaJualText);
@@ -686,6 +738,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
         kode: '${p['kode'] ?? ''}',
         qty: qty,
         harga: harga,
+        diskonBaris: diskonBaris,
         hargaJualBaru: hargaJualBaru,
         satuanInputId: (p['satuanPembelianId'] as num?)?.toInt(),
         satuanInputNama: '${p['satuanPembelianNama'] ?? ''}',
@@ -699,6 +752,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
       _barcodeController.clear();
       _qtyController.clear();
       _hargaController.clear();
+      _diskonBarisController.clear();
       _hargaJualBaruController.clear();
       _batchController.clear();
       _tanggalProduksi = null;
@@ -736,12 +790,17 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
       return;
     }
     _setStateEntri(() {
+      final propDiskon = lama.qty > 0
+          ? ((lama.diskonBaris * baruQty / lama.qty) * 100).roundToDouble() /
+              100
+          : 0.0;
       _itemsFaktur[index] = _ItemFaktur(
         produkId: lama.produkId,
         nama: lama.nama,
         kode: lama.kode,
         qty: baruQty,
         harga: lama.harga,
+        diskonBaris: propDiskon,
         hargaJualBaru: lama.hargaJualBaru,
         satuanInputId: lama.satuanInputId,
         satuanInputNama: lama.satuanInputNama,
@@ -763,6 +822,8 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
             : lama.qty.toString());
     final hargaCtrl =
         TextEditingController(text: lama.harga.toStringAsFixed(0));
+    final diskonCtrl = TextEditingController(
+        text: lama.diskonBaris > 0 ? lama.diskonBaris.toStringAsFixed(0) : '');
     final hargaJualCtrl = TextEditingController(
         text: lama.hargaJualBaru?.toStringAsFixed(0) ?? '');
     final batchCtrl = TextEditingController(text: lama.nomorBatch ?? '');
@@ -790,17 +851,31 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                 ),
               ),
               const SizedBox(height: 12),
-              if (Sesi.instance.bolehUbahHargaKulakan)
+              if (Sesi.instance.bolehUbahHargaKulakan) ...[
                 TextField(
                   controller: hargaCtrl,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
-                    labelText: 'Harga Beli Satuan (Rp) *',
+                    labelText: 'Harga Beli Normal Satuan (Rp) *',
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
                 ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: diskonCtrl,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'Total Diskon Baris Ini (Rp, opsional)',
+                    helperText:
+                        'Mengurangi nilai faktur agar sama dengan struk supplier.',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                ),
+              ],
               if (Sesi.instance.bolehUbahHargaKulakan) ...[
                 const SizedBox(height: 12),
                 TextField(
@@ -846,6 +921,11 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
     final hargaJualSimpan = hargaJualText.isEmpty
         ? lama.hargaJualBaru
         : parseDesimal(hargaJualText);
+    final diskonBaruText = diskonCtrl.text.trim();
+    final diskonBaruVal = diskonBaruText.isEmpty
+        ? 0.0
+        : (parseDesimal(diskonBaruText) ?? lama.diskonBaris);
+    diskonCtrl.dispose();
     hargaJualCtrl.dispose();
 
     if (simpan == true && mounted) {
@@ -853,6 +933,9 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
       final hBaru = Sesi.instance.bolehUbahHargaKulakan
           ? (parseDesimal(hargaCtrl.text) ?? lama.harga)
           : lama.harga;
+      final dBaru = Sesi.instance.bolehUbahHargaKulakan
+          ? diskonBaruVal.clamp(0.0, (qBaru * hBaru) - 0.01).toDouble()
+          : lama.diskonBaris;
       final hargaJualBaru = hargaJualSimpan;
       if (hargaJualText.isNotEmpty &&
           (hargaJualBaru == null || hargaJualBaru <= 0)) {
@@ -871,6 +954,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
           kode: lama.kode,
           qty: qBaru,
           harga: hBaru,
+          diskonBaris: dBaru,
           hargaJualBaru: hargaJualBaru,
           satuanInputId: lama.satuanInputId,
           satuanInputNama: lama.satuanInputNama,
@@ -984,12 +1068,15 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
           if (_supplierTerpilih != null)
             'supplier_id': _supplierTerpilih!['id'],
           if (_totalManual != null) 'total_faktur_manual': _totalManual,
+          'mode_update_hpp': _modeUpdateHpp,
           'keterangan': _keteranganController.text.trim(),
           'items': _itemsFaktur
               .map((it) => {
                     'produk_id': it.produkId,
                     'qty': it.qty,
-                    'harga_beli_satuan': it.harga,
+                    'harga_beli_satuan': it.hargaNettoSatuan,
+                    'harga_beli_normal_satuan': it.harga,
+                    if (it.diskonBaris > 0) 'diskon_baris': it.diskonBaris,
                     if (it.hargaJualBaru != null)
                       'harga_jual_baru': it.hargaJualBaru,
                     if (it.satuanInputId != null)
@@ -1156,6 +1243,56 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
               onChanged: (_) => _setStateEntri(() {}),
             ),
             const SizedBox(height: 12),
+            if (Sesi.instance.bolehUbahHargaKulakan) ...[
+              DropdownButtonFormField<String>(
+                value: _modeUpdateHpp,
+                isExpanded: true,
+                decoration: AppFormStyle.fieldDecoration(
+                  context,
+                  labelText: 'Penyesuaian HPP / Harga Beli Master Produk',
+                  prefixIcon: const Icon(Icons.calculate_outlined),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'RATA_RATA_STOK',
+                    child: Text(
+                      'Rata-rata Tertimbang Stok Lama + Baru (Disarankan · Anti-Rugi)',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'PERTAHANKAN_HARGA_LAMA',
+                    child: Text(
+                      'Pertahankan HPP Normal / Tanpa Diskon (Diskon Hanya di Faktur)',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'HARGA_FAKTUR_TERAKHIR',
+                    child: Text(
+                      'Ikuti Harga Beli Netto Faktur Terakhir',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+                onChanged: (v) {
+                  if (v != null) _setStateEntri(() => _modeUpdateHpp = v);
+                },
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  _modeUpdateHpp == 'RATA_RATA_STOK'
+                      ? 'Total faktur tetap sama persis dengan struk supplier. Jika ada diskon & masih ada stok lama, HPP produk dihitung rata-rata tertimbang agar stok lama tidak merugi.'
+                      : _modeUpdateHpp == 'PERTAHANKAN_HARGA_LAMA'
+                          ? 'Total faktur tetap dipotong diskon sesuai struk supplier, namun HPP Master barang tetap memakai harga normal sebelum diskon.'
+                          : 'HPP Master barang akan langsung diganti mengikuti harga beli bersih setelah diskon pada faktur ini.',
+                  style: TextStyle(
+                      fontSize: 11, color: AppColors.textSecondaryOf(context)),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             TextField(
               controller: _keteranganController,
               decoration: AppFormStyle.fieldDecoration(context,
@@ -1259,6 +1396,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                         Expanded(
                           child: TextField(
                             controller: _qtyController,
+                            onChanged: (_) => _setStateEntri(() {}),
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true),
                             decoration: AppFormStyle.fieldDecoration(context,
@@ -1274,6 +1412,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                           child: Sesi.instance.bolehUbahHargaKulakan
                               ? TextField(
                                   controller: _hargaController,
+                                  onChanged: (_) => _setStateEntri(() {}),
                                   keyboardType:
                                       const TextInputType.numberWithOptions(
                                           decimal: true),
@@ -1303,29 +1442,129 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                     ),
                     if (Sesi.instance.bolehUbahHargaKulakan) ...[
                       const SizedBox(height: 10),
-                      TextField(
-                        controller: _hargaJualBaruController,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        decoration: AppFormStyle.fieldDecoration(context,
-                            labelText:
-                                'Harga Jual Baru per Satuan Dasar (opsional)',
-                            hintText:
-                                'Kosongkan untuk mempertahankan harga jual saat ini',
-                            isDense: true),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: _diskonBarisController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
+                              onChanged: (_) => _setStateEntri(() {}),
+                              decoration: AppFormStyle.fieldDecoration(
+                                context,
+                                labelText:
+                                    'Total Diskon Baris Ini (Rp, opsional)',
+                                hintText:
+                                    'Isi nominal potongan struk utk item ini',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _hargaJualBaruController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
+                              decoration: AppFormStyle.fieldDecoration(
+                                context,
+                                labelText:
+                                    'Harga Jual Baru per Satuan Dasar (opsional)',
+                                hintText: 'Kosongkan agar harga jual tetap',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      // Info pembanding agar petugas bisa langsung memutuskan harga
-                      // jual baru tanpa membuka menu Produk satu per satu.
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Text(
-                          'Harga jual saat ini: ${_formatRupiah.format((_produkDitemukan!['hargaJual'] as num?) ?? 0)}'
-                          ' per ${_produkDitemukan!['satuanDasarNama'] ?? 'satuan dasar'}. '
-                          'Harga jual baru tidak boleh di bawah HPP per satuan dasar.',
-                          style: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textSecondaryOf(context)),
-                        ),
+                      Builder(
+                        builder: (context) {
+                          final stokLama = ((_produkDitemukan!['stokSistem']
+                                      as num?)
+                                  ?.toDouble() ??
+                              0.0);
+                          final hppLama =
+                              ((_produkDitemukan!['hargaBeli'] as num?)
+                                      ?.toDouble() ??
+                                  0.0);
+                          final hargaJualKini =
+                              ((_produkDitemukan!['hargaJual'] as num?)
+                                      ?.toDouble() ??
+                                  0.0);
+                          final faktor = ((_produkDitemukan![
+                                      'faktorPembelianKeDasar'] as num?)
+                                  ?.toDouble() ??
+                              1.0);
+                          final satuanDasar =
+                              '${_produkDitemukan!['satuanDasarNama'] ?? 'pcs'}'
+                                      .trim()
+                                      .isEmpty
+                                  ? 'satuan dasar'
+                                  : '${_produkDitemukan!['satuanDasarNama']}';
+                          final qIn = parseDesimal(_qtyController.text) ?? 0;
+                          final hIn = parseDesimal(_hargaController.text) ?? 0;
+                          final dIn =
+                              (parseDesimal(_diskonBarisController.text) ?? 0)
+                                  .clamp(0.0, double.infinity);
+                          final adaSimulasi = qIn > 0 && hIn > 0;
+                          final subNetto = ((qIn * hIn) - dIn)
+                              .clamp(0.0, double.infinity)
+                              .toDouble();
+                          final nettoDasar = faktor > 0 && qIn > 0
+                              ? (subNetto / qIn) / faktor
+                              : 0.0;
+                          final normalDasar = faktor > 0 ? hIn / faktor : hIn;
+                          final estHpp = adaSimulasi
+                              ? hitungEstimasiHppMasterKulakan(
+                                  modeUpdateHpp: _modeUpdateHpp,
+                                  stokLamaDasar: stokLama,
+                                  hppLamaDasar: hppLama,
+                                  qtyBaruDasar: qIn * faktor,
+                                  hargaNormalDasar: normalDasar,
+                                  hargaNettoDasar: nettoDasar,
+                                )
+                              : hppLama;
+                          return Container(
+                            width: double.infinity,
+                            margin: const EdgeInsets.only(top: 6),
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: Colors.blue.shade50,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.blue.shade200),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'HPP saat ini: ${_formatRupiah.format(hppLama)}/$satuanDasar (Stok lama: ${_formatAngka.format(stokLama)}) · '
+                                  'Harga jual saat ini: ${_formatRupiah.format(hargaJualKini)}/$satuanDasar (tetap aman & tidak turun otomatis).',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.blue.shade900),
+                                ),
+                                if (adaSimulasi) ...[
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'Subtotal struk baris ini: ${_formatRupiah.format(subNetto)} '
+                                    '(Netto ${_formatRupiah.format(nettoDasar)}/$satuanDasar) → '
+                                    'Estimasi HPP Master baru: ${_formatRupiah.format(estHpp)}/$satuanDasar.',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: (hargaJualKini > 0 &&
+                                              estHpp > hargaJualKini)
+                                          ? AppColors.danger
+                                          : Colors.blue.shade900,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          );
+                        },
                       ),
                     ],
                     CheckboxListTile(
@@ -1395,8 +1634,9 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                     title: Text(it.nama, style: const TextStyle(fontSize: 13)),
                     subtitle: Text(
                         '${_formatAngka.format(it.qty)} ${it.satuanInputNama} x @ ${_formatRupiah.format(it.harga)}'
+                        '${it.diskonBaris > 0 ? ' · Diskon -${_formatRupiah.format(it.diskonBaris)} (Netto ${_formatRupiah.format(it.hargaNettoSatuan)}/unit)' : ''}'
                         '${it.faktorKonversi == 1 || it.satuanDasarNama.isEmpty ? '' : ' = ${_formatAngka.format(it.qty * it.faktorKonversi)} ${it.satuanDasarNama} stok'}'
-                        '${it.nomorBatch == null ? '' : ' Â· Batch ${it.nomorBatch} Â· Exp ${_formatTanggal.format(it.tanggalExpired!)}'}',
+                        '${it.nomorBatch == null ? '' : ' · Batch ${it.nomorBatch} · Exp ${_formatTanggal.format(it.tanggalExpired!)}'}',
                         style: const TextStyle(fontSize: 11.5)),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,

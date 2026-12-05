@@ -2623,6 +2623,11 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
       // "Survey Kepuasan Pelanggan", lihat JavaDoc kirimSukses).
       LayarPelangganBroadcaster.instance.kirimSukses();
       setStateIfMounted(() {
+        _memberTerpilih = null;
+        _saldoMember = null;
+        _caraBayarDikunciTipe = false;
+        _izinCaraBayarMemberTidakDisetel = false;
+        _infoTipeCaraBayarMember = '';
         _langsungTerlayani = true;
         _uangDiterimaManual = false;
         _uangDiterimaController.text = '0';
@@ -2633,6 +2638,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
         _catatanPesananController.clear();
         _jenisKonsumsi = 'NORMAL';
       });
+      unawaited(_muatCaraBayarUntukMember(null));
       PesananScreen.beritahuPerubahanPesanan();
       widget.onSelesai?.call();
       if (!mounted) return;

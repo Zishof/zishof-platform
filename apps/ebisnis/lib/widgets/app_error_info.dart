@@ -143,6 +143,17 @@ PanduanResolusiGalat panduanResolusiGalat(String pesan,
     );
   }
 
+  if (aktivitas == 'edit transaksi' || lower.contains('saat koreksi')) {
+    return const PanduanResolusiGalat(
+      judul: 'Koreksi transaksi belum dapat disimpan',
+      solusi: [
+        'Periksa kesesuaian Metode Pembayaran dengan Member/Pembeli yang dipilih pada form Edit Transaksi.',
+        'Jika transaksi seharusnya Tunai untuk pembeli umum, klik tombol "Setel Umum", pilih metode Tunai, lalu klik Simpan Koreksi.',
+        'Jika nota sudah memiliki riwayat cicilan pada Pelunasan Piutang, batalkan pelunasan terkait terlebih dahulu sebelum mengalihkan member.',
+      ],
+    );
+  }
+
   if (lower.contains('sudah tercatat') ||
       lower.contains('duplicate key') ||
       lower.contains('unique constraint')) {

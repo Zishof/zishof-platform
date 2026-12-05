@@ -1300,6 +1300,7 @@ class _KasirScreenState extends State<KasirScreen> {
       _memberAwal = null;
       _waktuTransaksiAwal = null;
       _semuaCaraBayarUntukMemberAwal = false;
+      _versiTransaksi++;
     });
     unawaited(_perbaruiJumlahPending());
     // Segarkan katalog segera setelah checkout. Server sudah menghitung ulang stok dari jurnal

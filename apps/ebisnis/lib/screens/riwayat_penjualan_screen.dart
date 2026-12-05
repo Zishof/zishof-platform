@@ -291,6 +291,7 @@ class _DialogEditTransaksiState extends State<_DialogEditTransaksi> {
   bool _memuatMember = false;
   bool _metodeMemberTerkunci = false;
   bool _tampilkanSemuaMetodeSupervisor = false;
+  bool _hapusMemberKeUmum = false;
   int _versiMember = 0;
   List<Map<String, dynamic>> _daftarRakToko = [];
 
@@ -334,6 +335,28 @@ class _DialogEditTransaksiState extends State<_DialogEditTransaksi> {
     return 'Tipe Member pelanggan ini';
   }
 
+  void _setelPembeliUmum() {
+    setState(() {
+      _versiMember++;
+      _memberPemulihan = null;
+      _hapusMemberKeUmum = true;
+      _metodeMember = null;
+      _infoTipeMemberPemulihan = '';
+      _metodeMemberTerkunci = false;
+      _memuatMember = false;
+      final tunai =
+          PengaturanPembayaran.instance.pilihDefault(Sesi.instance.caraBayar);
+      if (tunai != null) {
+        _caraBayarId = tunai.id;
+        _caraBayarDiubah = true;
+        if (_splitBayar.length == 1) {
+          _splitBayar = [SlotBayar(tunai, _totalSetelahKoreksi)];
+        }
+      }
+      _pesan = null;
+    });
+  }
+
   Future<void> _pilihMemberPemulihan() async {
     final member = await pilihMemberPos(context);
     if (member == null || !mounted) return;
@@ -342,6 +365,7 @@ class _DialogEditTransaksiState extends State<_DialogEditTransaksi> {
         (_splitBayar.isNotEmpty ? _splitBayar.first.caraBayar.id : null);
     setState(() {
       _memberPemulihan = member;
+      _hapusMemberKeUmum = false;
       _metodeMember = [];
       _memuatMember = true;
       _metodeMemberTerkunci = false;
@@ -416,6 +440,9 @@ class _DialogEditTransaksiState extends State<_DialogEditTransaksi> {
     _kasirUserId = widget.kasirUserId;
     _kasirNama = widget.kasirNama;
     _memberPemulihan = widget.memberAwal;
+    if (!widget.modeBaru) {
+      _tampilkanSemuaMetodeSupervisor = true;
+    }
     _caraBayarId =
         widget.caraBayarId ?? _idCaraBayarDariNama(widget.caraBayarNama);
     _caraBayarId ??= Sesi.instance.caraBayar.isEmpty
@@ -946,6 +973,7 @@ class _DialogEditTransaksiState extends State<_DialogEditTransaksi> {
 
     Navigator.of(context).pop({
       'alasan': alasan,
+      if (_hapusMemberKeUmum && _memberPemulihan == null) 'hapus_member': true,
       if (_memberPemulihan != null)
         ...identitasMemberPemulihan(_memberPemulihan),
       if (widget.modeBaru) 'cara_bayar_nama': namaMetode,
@@ -1084,13 +1112,24 @@ class _DialogEditTransaksiState extends State<_DialogEditTransaksi> {
               title: Text(_memberPemulihan?.nama ?? 'Member/Pembeli: Umum'),
               subtitle: Text(widget.modeBaru
                   ? 'Pilih santri untuk pembayaran voucher/saldo.'
-                  : 'Pilih ulang member agar koreksi memakai limit dan izin pembayaran terbaru.'),
-              trailing: OutlinedButton.icon(
-                  onPressed: _memuatMember ? null : _pilihMemberPemulihan,
-                  icon: const Icon(Icons.person_search),
-                  label: Text(_memberPemulihan == null
-                      ? 'Pilih Member'
-                      : 'Ganti Member')),
+                  : 'Pilih ulang member agar koreksi memakai limit terbaru, atau klik Setel Umum bila pembeli umum.'),
+              trailing: Wrap(
+                spacing: 8,
+                children: [
+                  if (!widget.modeBaru && _memberPemulihan != null)
+                    OutlinedButton.icon(
+                      onPressed: _memuatMember ? null : _setelPembeliUmum,
+                      icon: const Icon(Icons.person_off_outlined, size: 18),
+                      label: const Text('Setel Umum'),
+                    ),
+                  OutlinedButton.icon(
+                      onPressed: _memuatMember ? null : _pilihMemberPemulihan,
+                      icon: const Icon(Icons.person_search),
+                      label: Text(_memberPemulihan == null
+                          ? 'Pilih Member'
+                          : 'Ganti Member')),
+                ],
+              ),
             ),
             if (widget.bolehSplitPembayaran)
               SizedBox(
@@ -3000,6 +3039,7 @@ class _RiwayatPenjualanScreenState extends State<RiwayatPenjualanScreen>
           'cara_bayar': hasilEdit['cara_bayar'],
         if (hasilEdit.containsKey('pembayaran'))
           'pembayaran': hasilEdit['pembayaran'],
+        if (hasilEdit['hapus_member'] == true) 'hapus_member': true,
         if (hasilEdit['id_member'] != null) 'id_member': hasilEdit['id_member'],
         if (hasilEdit['nama_member'] != null)
           'nama_member': hasilEdit['nama_member'],
