@@ -23,12 +23,37 @@ param(
     [string[]]$Hanya = @('albahjah', 'nahl', 'ebisnis'),
     [switch]$AllowUnsigned,
     [switch]$RequireSigned,
+    [switch]$ForceRebuild,
     [switch]$SkipTests,
     [switch]$SkipPush,
     [string]$Repo = 'Zishof/zishof-platform'
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Helper aman untuk memanggil executable native (git, gh, flutter) di Windows PowerShell 5.1
+# agar output stderr biasa (seperti progress git push atau "release not found" pada gh release view)
+# TIDAK memicu NativeCommandError palsu saat $ErrorActionPreference = 'Stop'.
+function Invoke-NativeCommand {
+    param(
+        [Parameter(Mandatory = $true)]
+        [scriptblock]$Command,
+        [string]$ErrorMessage = 'Perintah eksternal gagal dijalankan.',
+        [switch]$AllowNonZeroExit
+    )
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Command
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
+    if ((-not $AllowNonZeroExit) -and ($code -ne 0)) {
+        throw "$ErrorMessage (exit code: $code)"
+    }
+    return $code
+}
 
 $repoRoot = (Get-Location).Path
 if (-not (Test-Path -LiteralPath (Join-Path $repoRoot 'apps\ebisnis\pubspec.yaml'))) {
@@ -47,13 +72,12 @@ $ghExe = if ($ghCmd) { $ghCmd.Source }
          elseif (Test-Path "$env:LOCALAPPDATA\Programs\GitHub CLI\gh.exe") { "$env:LOCALAPPDATA\Programs\GitHub CLI\gh.exe" }
          else { throw 'GitHub CLI (gh.exe) tidak ditemukan. Pastikan GitHub CLI sudah terpasang dan login (gh auth status).' }
 
-$daftarVarian = ($Hanya | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) -join ','
-if ([string]::IsNullOrWhiteSpace($daftarVarian)) {
-    $daftarVarian = 'albahjah,nahl,ebisnis'
+$varianList = @($Hanya | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
+if ($varianList.Count -eq 0) {
+    $varianList = @('albahjah', 'nahl', 'ebisnis')
 }
+$daftarVarian = $varianList -join ','
 
-# Gunakan mode unsigned secara otomatis pada mesin lokal apabila sertifikat code-signing
-# produksi (AIS_WINDOWS_SIGNING_THUMBPRINT) belum disetel dan -RequireSigned tidak diminta.
 $izinkanUnsigned = $AllowUnsigned.IsPresent -or ((-not $RequireSigned.IsPresent) -and [string]::IsNullOrWhiteSpace($env:AIS_WINDOWS_SIGNING_THUMBPRINT))
 
 $pubspecPath = Join-Path $repoRoot 'apps\ebisnis\pubspec.yaml'
@@ -72,35 +96,98 @@ Write-Host ">> Varian    : $daftarVarian" -ForegroundColor Cyan
 Write-Host ">> Signing   : $(if ($izinkanUnsigned) { 'Unsigned / UAT Diizinkan' } else { 'Wajib Authenticode Produksi' })" -ForegroundColor Cyan
 Write-Host ">> Release   : $tag" -ForegroundColor Cyan
 
-# 1. Jalankan unit & contract test sebelum kompilasi Windows
-if (-not $SkipTests) {
-    Write-Host "`n[1/5] Menjalankan kontrak & regresi Flutter test..." -ForegroundColor Yellow
-    Push-Location (Join-Path $repoRoot 'apps\ebisnis')
-    try {
-        & $flutterExe test `
-            test/master_offline_kontrak_test.dart `
-            test/dropdown_referensi_lokal_test.dart `
-            test/toko_id_payload_test.dart `
-            test/toko_terpilih_profil_test.dart `
-            test/pengaturan_koreksi_transaksi_test.dart `
-            test/kulakan_bulk_entry_total_hpp_test.dart `
-            test/albahjah_kulakan_dan_multitoko_test.dart
-        if ($LASTEXITCODE -ne 0) { throw "Flutter test gagal! Perbaiki kegagalan tes sebelum rilis." }
-    } finally {
-        Pop-Location
+# Peta nama file Setup .exe per varian untuk deteksi reuse artefak cerdas
+$petaSetup = @{
+    'ebisnis'         = "eBisnis-Setup-$versi.exe"
+    'albahjah'        = "Al-Bahjah-POS-Setup-$versi.exe"
+    'nahl'            = "TokoQu-Al-Bahjah-An-Nahl-Setup-$versi.exe"
+    'inventory-sales' = "eBisnis-Inventory-Sales-Setup-$versi.exe"
+    'abchicken'       = "AB-Chicken-Setup-$versi.exe"
+    'apotik'          = "eBisnis-POS-Apotik-Setup-$versi.exe"
+    'emedik'          = "eBisnis-POS-eMedik-Setup-$versi.exe"
+    'petra'           = "eKantin-Petra-Setup-$versi.exe"
+}
+
+$artifactDir = Join-Path $repoRoot "apps\ebisnis\release-artifacts\semua-varian\$versi"
+$perluBuildWindows = $true
+
+if ((-not $ForceRebuild.IsPresent) -and (Test-Path -LiteralPath $artifactDir)) {
+    $semuaExeAda = $true
+    $waktuExeTertua = [DateTime]::MaxValue
+    foreach ($vk in $varianList) {
+        if ($petaSetup.ContainsKey($vk)) {
+            $jalurExe = Join-Path $artifactDir $petaSetup[$vk]
+            if (-not (Test-Path -LiteralPath $jalurExe)) {
+                $semuaExeAda = $false
+                break
+            }
+            $infoExe = Get-Item -LiteralPath $jalurExe
+            if ($infoExe.Length -lt 10MB) {
+                $semuaExeAda = $false
+                break
+            }
+            if ($infoExe.LastWriteTimeUtc -lt $waktuExeTertua) {
+                $waktuExeTertua = $infoExe.LastWriteTimeUtc
+            }
+        }
+    }
+    if ($semuaExeAda) {
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $dirtySrc = @(& git status --porcelain -- 'apps/ebisnis/lib' 'apps/ebisnis/pubspec.yaml' 'apps/ebisnis/installer' 'packages')
+            $lastSrcEpochRaw = (& git log -1 --format=%ct -- 'apps/ebisnis/lib' 'apps/ebisnis/pubspec.yaml' 'apps/ebisnis/installer' 'packages' 2>$null)
+        } finally {
+            $ErrorActionPreference = $prevEap
+        }
+        $lastSrcUtc = [DateTime]::MinValue
+        if ($lastSrcEpochRaw -match '^\d+$') {
+            $lastSrcUtc = [DateTimeOffset]::FromUnixTimeSeconds([long]$lastSrcEpochRaw).UtcDateTime
+        }
+        if (($dirtySrc.Count -eq 0) -and ($lastSrcUtc -le $waktuExeTertua)) {
+            $perluBuildWindows = $false
+        }
     }
 }
 
-# 2. Build Installer Windows (.exe) via build_semua_varian.ps1
-Write-Host "`n[2/5] Mem-build installer Windows ($daftarVarian)..." -ForegroundColor Yellow
-$buildScript = Join-Path $repoRoot 'apps\ebisnis\tool\build_semua_varian.ps1'
-$buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $buildScript, '-SkipAndroid', '-Hanya', $daftarVarian)
-if ($izinkanUnsigned) { $buildArgs += '-IzinkanUnsignedWindows' }
+# 1. Jalankan unit & contract test sebelum kompilasi Windows
+if (-not $SkipTests -and $perluBuildWindows) {
+    Write-Host "`n[1/5] Menjalankan kontrak & regresi Flutter test..." -ForegroundColor Yellow
+    Push-Location (Join-Path $repoRoot 'apps\ebisnis')
+    try {
+        Invoke-NativeCommand -ErrorMessage 'Flutter test gagal! Perbaiki kegagalan tes sebelum rilis.' -Command {
+            & $flutterExe test `
+                test/master_offline_kontrak_test.dart `
+                test/dropdown_referensi_lokal_test.dart `
+                test/toko_id_payload_test.dart `
+                test/toko_terpilih_profil_test.dart `
+                test/pengaturan_koreksi_transaksi_test.dart `
+                test/kulakan_bulk_entry_total_hpp_test.dart `
+                test/albahjah_kulakan_dan_multitoko_test.dart
+        } | Out-Null
+    } finally {
+        Pop-Location
+    }
+} elseif (-not $perluBuildWindows) {
+    Write-Host "`n[1/5] Melewati ulang Flutter test (artefak v$versi sudah teruji & mutakhir)." -ForegroundColor DarkGray
+}
 
-& powershell @buildArgs
-if ($LASTEXITCODE -ne 0) { throw "Build installer Windows gagal." }
+# 2. Build Installer Windows (.exe) via build_semua_varian.ps1 (atau pakai artefak mutakhir)
+if ($perluBuildWindows) {
+    Write-Host "`n[2/5] Mem-build installer Windows ($daftarVarian)..." -ForegroundColor Yellow
+    $buildScript = Join-Path $repoRoot 'apps\ebisnis\tool\build_semua_varian.ps1'
+    $buildArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $buildScript, '-SkipAndroid', '-Hanya', $daftarVarian)
+    if ($izinkanUnsigned) { $buildArgs += '-IzinkanUnsignedWindows' }
 
-$artifactDir = Join-Path $repoRoot "apps\ebisnis\release-artifacts\semua-varian\$versi"
+    Invoke-NativeCommand -ErrorMessage 'Build installer Windows gagal.' -Command {
+        & powershell @buildArgs
+    } | Out-Null
+} else {
+    Write-Host "`n[2/5] Installer Windows v$versi ($daftarVarian) sudah tersedia & mutakhir di:" -ForegroundColor Green
+    Write-Host "      $artifactDir" -ForegroundColor Green
+    Write-Host "      (Gunakan parameter -ForceRebuild bila ingin memaksa kompilasi ulang)." -ForegroundColor DarkGray
+}
+
 $exeFiles = @(Get-ChildItem -LiteralPath $artifactDir -Filter '*.exe' -File)
 $shaFiles = @(Get-ChildItem -LiteralPath $artifactDir -Filter '*.sha256.txt' -File)
 if ($exeFiles.Count -eq 0) {
@@ -132,43 +219,70 @@ $notesContent = @"
 "@
 Set-Content -LiteralPath $notesPath -Value $notesContent -Encoding UTF8
 
-# 4. Commit & Push ke GitHub (hanya direktori kode resmi agar file .zip / .tmp-* tidak ikut ter-stage)
+# 4. Commit & Push ke GitHub
 if (-not $SkipPush) {
     Write-Host "`n[4/5] Menyinkronkan commit ke GitHub..." -ForegroundColor Yellow
-    & git add -- 'apps' 'packages' 'build.bat' $notesRelPath
-    if ($LASTEXITCODE -ne 0) { throw "git add gagal." }
+    Invoke-NativeCommand -ErrorMessage 'git add gagal.' -Command {
+        & git -c core.safecrlf=false add -- 'apps' 'packages' 'build.bat' $notesRelPath
+    } | Out-Null
 
-    & git diff --cached --quiet
-    $adaPerubahanStaged = ($LASTEXITCODE -eq 1)
-    if ($adaPerubahanStaged) {
-        & git commit -m "release(pos-desktop): v$versi+$buildNo proteksi HPP diskon kulakan nahl, koreksi metode bayar, master cepat, dan sinkron multi-toko"
-        if ($LASTEXITCODE -ne 0) { throw "git commit gagal." }
+    $diffExit = Invoke-NativeCommand -AllowNonZeroExit -Command {
+        & git diff --cached --quiet
+    }
+    if ($diffExit -eq 1) {
+        Invoke-NativeCommand -ErrorMessage 'git commit gagal.' -Command {
+            & git commit -m "release(pos-desktop): v$versi+$buildNo proteksi HPP diskon kulakan nahl, koreksi metode bayar, master cepat, dan sinkron multi-toko"
+        } | Out-Null
+    } elseif ($diffExit -ne 0) {
+        throw "Pemeriksaan git diff --cached gagal (exit code: $diffExit)."
+    } else {
+        Write-Host "Tidak ada perubahan kode baru untuk di-commit (working tree bersih)." -ForegroundColor DarkGray
     }
 
-    $branch = (& git branch --show-current).Trim()
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $branch = (& git branch --show-current).Trim()
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
     if ([string]::IsNullOrEmpty($branch)) { throw "Branch Git aktif tidak terdeteksi." }
-    & git push origin $branch
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "Push langsung ditolak remote; menjalankan git pull --rebase --autostash..." -ForegroundColor Yellow
-        & git pull --rebase --autostash origin $branch
-        if ($LASTEXITCODE -ne 0) { throw "git pull --rebase gagal." }
+
+    $pushExit = Invoke-NativeCommand -AllowNonZeroExit -Command {
         & git push origin $branch
-        if ($LASTEXITCODE -ne 0) { throw "git push ke origin/$branch gagal." }
+    }
+    if ($pushExit -ne 0) {
+        Write-Host "Push langsung ditolak remote; menjalankan git pull --rebase --autostash..." -ForegroundColor Yellow
+        Invoke-NativeCommand -ErrorMessage 'git pull --rebase gagal.' -Command {
+            & git pull --rebase --autostash origin $branch
+        } | Out-Null
+        Invoke-NativeCommand -ErrorMessage "git push ke origin/$branch gagal." -Command {
+            & git push origin $branch
+        } | Out-Null
     }
 
     # 5. Buat / Perbarui GitHub Release & Unggah Aset .exe + .sha256.txt
-    Write-Host "`n[5/5] Mengunggah installer ke GitHub Release ($Repo -> $tag)..." -ForegroundColor Yellow
+    Write-Host "`n[5/5] Mengunggah $($exeFiles.Count) installer ke GitHub Release ($Repo -> $tag)..." -ForegroundColor Yellow
     $uploadPaths = @($exeFiles.FullName) + @($shaFiles.FullName)
 
-    & $ghExe release view $tag --repo $Repo *> $null
-    if ($LASTEXITCODE -eq 0) {
-        & $ghExe release upload $tag @uploadPaths --clobber --repo $Repo
-        if ($LASTEXITCODE -ne 0) { throw "Upload ulang aset ke GitHub Release gagal." }
-        & $ghExe release edit $tag --title $title --notes-file $notesPath --repo $Repo
-        if ($LASTEXITCODE -ne 0) { throw "Update deskripsi GitHub Release gagal." }
+    # Cek keberadaan release secara aman tanpa memicu NativeCommandError PowerShell 5.1
+    $viewExit = Invoke-NativeCommand -AllowNonZeroExit -Command {
+        & $ghExe release view $tag --repo $Repo > $null 2>&1
+    }
+
+    if ($viewExit -eq 0) {
+        Write-Host "Release $tag sudah ada -> mengunggah ulang aset (--clobber) & memperbarui catatan rilis..." -ForegroundColor Cyan
+        Invoke-NativeCommand -ErrorMessage 'Upload ulang aset ke GitHub Release gagal.' -Command {
+            & $ghExe release upload $tag @uploadPaths --clobber --repo $Repo
+        } | Out-Null
+        Invoke-NativeCommand -ErrorMessage 'Update deskripsi GitHub Release gagal.' -Command {
+            & $ghExe release edit $tag --title $title --notes-file $notesPath --repo $Repo
+        } | Out-Null
     } else {
-        & $ghExe release create $tag @uploadPaths --target $branch --title $title --notes-file $notesPath --repo $Repo
-        if ($LASTEXITCODE -ne 0) { throw "Pembuatan GitHub Release gagal." }
+        Write-Host "Membuat GitHub Release baru: $tag dan mengunggah aset (~260 MB, mohon tunggu)..." -ForegroundColor Cyan
+        Invoke-NativeCommand -ErrorMessage 'Pembuatan GitHub Release gagal.' -Command {
+            & $ghExe release create $tag @uploadPaths --target $branch --title $title --notes-file $notesPath --repo $Repo
+        } | Out-Null
     }
 }
 
