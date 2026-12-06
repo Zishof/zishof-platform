@@ -13,6 +13,7 @@ class InfoUpdate {
   final String urlRilis;
   final String? urlApk;
   final String? urlExe;
+  final String? sha256Exe;
   final String? urlPaketWindows;
   final String? sha256PaketWindows;
   const InfoUpdate({
@@ -21,6 +22,7 @@ class InfoUpdate {
     required this.urlRilis,
     this.urlApk,
     this.urlExe,
+    this.sha256Exe,
     this.urlPaketWindows,
     this.sha256PaketWindows,
   });
@@ -54,8 +56,14 @@ class UpdateChecker {
     try {
       final Map<String, dynamic>? rilis;
       final prefix = tagPrefix?.trim();
+      final keyword = assetKeyword?.trim().toLowerCase();
       if (prefix != null && prefix.isNotEmpty) {
-        rilis = await _rilisVarianTerbaru(repoOwner, repoName, prefix);
+        rilis = await _rilisVarianTerbaru(
+          repoOwner,
+          repoName,
+          prefix,
+          assetKeyword: keyword,
+        );
       } else {
         final resp = await http.get(
           Uri.parse(
@@ -75,13 +83,17 @@ class UpdateChecker {
       }
 
       final assets = (json['assets'] as List?) ?? [];
-      final keyword = assetKeyword?.trim().toLowerCase();
       final urlApk = pilihAssetSesuaiVarian(
         assets,
         ekstensi: const ['.apk'],
         keyword: keyword,
       );
       final urlExe = pilihAssetSesuaiVarian(
+        assets,
+        ekstensi: const ['.exe', '.msix'],
+        keyword: keyword,
+      );
+      final assetExeData = _pilihAssetSesuaiVarianData(
         assets,
         ekstensi: const ['.exe', '.msix'],
         keyword: keyword,
@@ -100,6 +112,8 @@ class UpdateChecker {
             'https://github.com/$repoOwner/$repoName/releases/latest',
         urlApk: urlApk,
         urlExe: urlExe,
+        sha256Exe:
+            (assetExeData?['digest'] as String?)?.replaceFirst('sha256:', ''),
         urlPaketWindows: paketWindows?['browser_download_url'] as String?,
         sha256PaketWindows:
             (paketWindows?['digest'] as String?)?.replaceFirst('sha256:', ''),
@@ -112,7 +126,8 @@ class UpdateChecker {
   /// Pindai daftar rilis, kembalikan rilis (non-draft) ber-tag `<prefix>...`
   /// dengan versi (x.y.z dari tag) TERTINGGI. `null` bila tak ada / gagal.
   static Future<Map<String, dynamic>?> _rilisVarianTerbaru(
-      String repoOwner, String repoName, String prefix) async {
+      String repoOwner, String repoName, String prefix,
+      {String? assetKeyword}) async {
     final resp = await http.get(
       Uri.parse(
           'https://api.github.com/repos/$repoOwner/$repoName/releases?per_page=50'),
@@ -121,23 +136,42 @@ class UpdateChecker {
     if (resp.statusCode != 200) return null;
     final list = jsonDecode(resp.body);
     if (list is! List) return null;
-    return pilihRilisSesuaiKanal(list, prefix);
+    return pilihRilisSesuaiKanal(list, prefix, assetKeyword: assetKeyword);
   }
 
-  /// Memilih rilis dengan versi tertinggi hanya dari kanal [prefix].
+  /// Memilih rilis dengan versi tertinggi hanya dari kanal [prefix] (atau
+  /// rilis bundel `pos-desktop-v*` yang terbukti memiliki aset milik
+  /// [assetKeyword] secara fail-closed).
   ///
   /// Dipisahkan dari akses jaringan agar isolasi kanal dapat dikunci melalui
   /// uji regresi: rilis Nahl yang lebih baru tidak boleh menjadi update untuk
   /// Al-Bahjah, dan sebaliknya.
   static Map<String, dynamic>? pilihRilisSesuaiKanal(
-      List<dynamic> list, String prefix) {
+    List<dynamic> list,
+    String prefix, {
+    String? assetKeyword,
+  }) {
     Map<String, dynamic>? terbaik;
     List<int> versiTerbaik = const [0, 0, 0];
+    final keywordBersih = assetKeyword?.trim();
     for (final e in list) {
       if (e is! Map<String, dynamic>) continue;
       if (e['draft'] == true) continue;
       final tag = (e['tag_name'] as String? ?? '').trim();
-      if (!tag.startsWith(prefix)) continue;
+      var cocokKanal = tag.startsWith(prefix);
+      if (!cocokKanal &&
+          keywordBersih != null &&
+          keywordBersih.isNotEmpty &&
+          tag.startsWith('pos-desktop-v')) {
+        final assets = (e['assets'] as List?) ?? const [];
+        cocokKanal = pilihAssetSesuaiVarian(
+              assets,
+              ekstensi: const ['.exe', '.msix', '.zip'],
+              keyword: keywordBersih,
+            ) !=
+            null;
+      }
+      if (!cocokKanal) continue;
       final v = _versiDariTag(tag);
       if (v.isEmpty) continue;
       final pv = _pecahVersi(v);
@@ -203,6 +237,30 @@ class UpdateChecker {
       return false;
     }
     return true;
+  }
+
+  static Map<String, dynamic>? _pilihAssetSesuaiVarianData(
+    List<dynamic> assets, {
+    required List<String> ekstensi,
+    String? keyword,
+  }) {
+    Map<String, dynamic>? fallback;
+    final keywordNormal = _normalisasiNamaAsset(keyword ?? '');
+    for (final ekst in ekstensi) {
+      for (final a in assets) {
+        if (a is! Map<String, dynamic>) continue;
+        final nama = (a['name'] as String? ?? '').toLowerCase();
+        final url = a['browser_download_url'] as String?;
+        if (url == null) continue;
+        if (!nama.endsWith(ekst)) continue;
+        fallback ??= a;
+        if (keywordNormal.isEmpty ||
+            _namaAssetSesuaiKanal(nama, keywordNormal)) {
+          return a;
+        }
+      }
+    }
+    return keywordNormal.isEmpty ? fallback : null;
   }
 
   static Map<String, dynamic>? _pilihAssetData(
@@ -280,6 +338,55 @@ class WindowsUpdatePackage {
       await tujuan.delete();
       throw const FormatException(
           'SHA-256 paket pembaruan tidak cocok. Instalasi dibatalkan.');
+    }
+    return tujuan;
+  }
+
+  static Future<File> unduhDanVerifikasiSetupExe({
+    required String urlExe,
+    required String? sha256Diharapkan,
+    required String versi,
+  }) async {
+    var ekspektasi = sha256Diharapkan?.trim().toLowerCase();
+    if (ekspektasi == null || ekspektasi.length != 64) {
+      try {
+        final respSha = await http
+            .get(Uri.parse('$urlExe.sha256.txt'))
+            .timeout(const Duration(seconds: 15));
+        if (respSha.statusCode == 200) {
+          final m =
+              RegExp(r'\b([a-fA-F0-9]{64})\b').firstMatch(respSha.body.trim());
+          if (m != null) ekspektasi = m.group(1)!.toLowerCase();
+        }
+      } catch (_) {}
+    }
+
+    final tujuan = File(
+        '${Directory.systemTemp.path}${Platform.pathSeparator}pos-setup-$versi.exe');
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', Uri.parse(urlExe));
+      request.headers['Accept'] = 'application/octet-stream';
+      final response =
+          await client.send(request).timeout(const Duration(minutes: 8));
+      if (response.statusCode != 200) {
+        throw HttpException(
+            'Unduhan installer gagal (${response.statusCode}).');
+      }
+      final sink = tujuan.openWrite();
+      await response.stream.pipe(sink);
+    } finally {
+      client.close();
+    }
+
+    if (ekspektasi != null && ekspektasi.length == 64) {
+      final aktual =
+          (await sha256.bind(tujuan.openRead()).first).toString().toLowerCase();
+      if (aktual != ekspektasi) {
+        await tujuan.delete();
+        throw const FormatException(
+            'SHA-256 installer tidak cocok. Pembaruan dibatalkan demi keamanan.');
+      }
     }
     return tujuan;
   }

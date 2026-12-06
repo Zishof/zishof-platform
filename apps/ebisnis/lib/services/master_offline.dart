@@ -322,6 +322,18 @@ class MasterOffline {
     return id;
   }
 
+  /// Jaring pengaman terpusat apabila penyimpanan lokal SQLite mengalami
+  /// kendala tak terduga padahal jaringan ke server aktif, sehingga pekerjaan
+  /// pengguna tetap tersimpan ke server pusat tanpa memanggil `ApiClient`
+  /// langsung dari layar UI.
+  static Future<Map<String, dynamic>> kirimDaruratKeServer(
+    String aksi,
+    Map<String, dynamic> body, {
+    Duration batasTunggu = const Duration(seconds: 25),
+  }) {
+    return ApiClient.instance.aksi(aksi, body).timeout(batasTunggu);
+  }
+
   /// LANGKAH 2 alur "simpan lokal dulu": coba kirim SATU baris antrean itu
   /// segera. Sukses -> baris ditandai SYNCED + centang per-baris, return
   /// respons server. Gangguan teknis -> percobaan dicatat, lempar ulang (baris

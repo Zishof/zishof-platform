@@ -144,16 +144,41 @@ class _DialogProsesSimpanState extends State<_DialogProsesSimpan> {
   Future<void> _jalankan() async {
     try {
       // Tahap 1: SELALU tulis lokal dulu -- inilah jaminan offline-first.
-      final idAntrean = await MasterOffline.antreLokal(
-        widget.aksi,
-        widget.body,
-        kunci: widget.kunci,
-        cacheKey: widget.cacheKey,
-        rowLokal: widget.rowLokal,
-        hapusLokal: widget.hapusLokal,
-        idLokal: widget.idLokal,
-        entitas: widget.entitas,
-      );
+      late final int idAntrean;
+      try {
+        idAntrean = await MasterOffline.antreLokal(
+          widget.aksi,
+          widget.body,
+          kunci: widget.kunci,
+          cacheKey: widget.cacheKey,
+          rowLokal: widget.rowLokal,
+          hapusLokal: widget.hapusLokal,
+          idLokal: widget.idLokal,
+          entitas: widget.entitas,
+        );
+      } catch (galatLokal) {
+        if (galatLokal is ApiException) rethrow;
+        // JARING PENGAMAN DARURAT: apabila database lokal di perangkat sedang
+        // terkunci/bermasalah tak terduga padahal koneksi internet aktif,
+        // langsung kirim mutasi ke server pusat agar pekerjaan pengguna tetap
+        // tersimpan aman tanpa terblokir dan tanpa harus menunggu update aplikasi.
+        if (!mounted) return;
+        setState(() => _tahap = _Tahap.mengirim);
+        final responsLangsung = await MasterOffline.kirimDaruratKeServer(
+          widget.aksi,
+          widget.body,
+        );
+        if (!mounted) return;
+        setState(() {
+          _lokalSelesai = true;
+          _tahap = _Tahap.terkirim;
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 160));
+        if (!mounted) return;
+        Navigator.of(context)
+            .pop(_HasilProses(respons: responsLangsung, offline: false));
+        return;
+      }
       if (!mounted) return;
       setState(() => _lokalSelesai = true);
       // Tampilkan umpan balik centang "tersimpan lokal" secara gesit tanpa menahan form.

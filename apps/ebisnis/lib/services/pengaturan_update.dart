@@ -5,10 +5,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Preferensi dan pemasang pembaruan komponen Windows.
 ///
-/// Paket ZIP berisi isi folder Release Flutter (EXE, DLL, data). Helper
-/// PowerShell berjalan di luar proses aplikasi, menunggu POS berhenti, lalu
-/// menyalin komponen baru dan membuka aplikasi kembali. Data pengguna tetap
-/// berada di AppData dan tidak ikut ditimpa.
+/// Mendukung dua jalur instalasi otomatis tanpa meninggalkan aplikasi:
+/// 1. Paket ZIP komponen (`urlPaketWindows` + SHA-256).
+/// 2. Installer InnoSetup `.exe` (`urlExe` + verifikasi SHA-256 dari digest
+///    GitHub atau berkas pendamping `.sha256.txt`) yang dijalankan dengan flag
+///    silent `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS`
+///    setelah proses POS ditutup, lalu membuka kembali aplikasi secara otomatis.
+/// Data pengguna tetap berada di AppData dan tidak pernah ditimpa.
 class PengaturanUpdate {
   PengaturanUpdate._();
   static final instance = PengaturanUpdate._();
@@ -30,30 +33,100 @@ class PengaturanUpdate {
     await sp.setBool(_kOtomatis, nilai);
   }
 
-  Future<bool> cobaPasangOtomatis(InfoUpdate info) async {
+  Future<bool> cobaPasangOtomatis(
+    InfoUpdate info, {
+    bool paksaKlikPengguna = false,
+  }) async {
     await muat();
-    if (!Platform.isWindows || !otomatis) return false;
-    final url = info.urlPaketWindows;
-    final sha256 = info.sha256PaketWindows;
-    if (url == null || sha256 == null || sha256.length != 64) return false;
+    if (!Platform.isWindows || (!otomatis && !paksaKlikPengguna)) return false;
 
     final sp = await SharedPreferences.getInstance();
-    final terakhirVersi = sp.getString(_kPercobaanVersi);
-    final terakhirMs = sp.getInt(_kPercobaanWaktu) ?? 0;
-    final baruSajaDicoba = terakhirVersi == info.versi &&
-        DateTime.now().millisecondsSinceEpoch - terakhirMs <
-            const Duration(hours: 6).inMilliseconds;
-    if (baruSajaDicoba) return false;
+    if (!paksaKlikPengguna) {
+      final terakhirVersi = sp.getString(_kPercobaanVersi);
+      final terakhirMs = sp.getInt(_kPercobaanWaktu) ?? 0;
+      final baruSajaDicoba = terakhirVersi == info.versi &&
+          DateTime.now().millisecondsSinceEpoch - terakhirMs <
+              const Duration(hours: 6).inMilliseconds;
+      if (baruSajaDicoba) return false;
+    }
 
-    await sp.setString(_kPercobaanVersi, info.versi);
-    await sp.setInt(_kPercobaanWaktu, DateTime.now().millisecondsSinceEpoch);
-    final paket = await WindowsUpdatePackage.unduhDanVerifikasi(
-      url: url,
-      sha256Diharapkan: sha256,
-      versi: info.versi,
+    final urlZip = info.urlPaketWindows;
+    final shaZip = info.sha256PaketWindows;
+    if (urlZip != null && shaZip != null && shaZip.length == 64) {
+      await sp.setString(_kPercobaanVersi, info.versi);
+      await sp.setInt(_kPercobaanWaktu, DateTime.now().millisecondsSinceEpoch);
+      final paket = await WindowsUpdatePackage.unduhDanVerifikasi(
+        url: urlZip,
+        sha256Diharapkan: shaZip,
+        versi: info.versi,
+      );
+      await _jalankanHelper(paket, info.versi);
+      return true;
+    }
+
+    final urlExe = info.urlExe;
+    if (urlExe != null && urlExe.toLowerCase().endsWith('.exe')) {
+      await sp.setString(_kPercobaanVersi, info.versi);
+      await sp.setInt(_kPercobaanWaktu, DateTime.now().millisecondsSinceEpoch);
+      final setupExe = await WindowsUpdatePackage.unduhDanVerifikasiSetupExe(
+        urlExe: urlExe,
+        sha256Diharapkan: info.sha256Exe,
+        versi: info.versi,
+      );
+      await _jalankanHelperSetupExe(setupExe);
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> _jalankanHelperSetupExe(File setupExe) async {
+    final exe = File(Platform.resolvedExecutable);
+    final direktoriInstalasi = exe.parent.path;
+    final temp = Directory.systemTemp.path;
+    final worker =
+        File('$temp${Platform.pathSeparator}pos-setup-update-worker.ps1');
+
+    await worker.writeAsString(r'''
+param(
+  [Parameter(Mandatory=$true)][string]$SetupExe,
+  [Parameter(Mandatory=$true)][string]$InstallDir,
+  [Parameter(Mandatory=$true)][string]$ExePath,
+  [Parameter(Mandatory=$true)][int]$ParentPid
+)
+$ErrorActionPreference = 'Continue'
+try {
+  Wait-Process -Id $ParentPid -Timeout 30 -ErrorAction SilentlyContinue
+  Start-Process -FilePath $SetupExe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS' -Wait
+} finally {
+  if (Test-Path -LiteralPath $ExePath) {
+    Start-Process -FilePath $ExePath -WorkingDirectory $InstallDir -ErrorAction SilentlyContinue
+  }
+  Remove-Item -LiteralPath $SetupExe -Force -ErrorAction SilentlyContinue
+}
+''');
+
+    await Process.start(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-WindowStyle',
+        'Hidden',
+        '-File',
+        worker.path,
+        '-SetupExe',
+        setupExe.path,
+        '-InstallDir',
+        direktoriInstalasi,
+        '-ExePath',
+        exe.path,
+        '-ParentPid',
+        '$pid',
+      ],
+      mode: ProcessStartMode.detached,
     );
-    await _jalankanHelper(paket, info.versi);
-    return true;
+    exit(0);
   }
 
   Future<void> _jalankanHelper(File paket, String versi) async {

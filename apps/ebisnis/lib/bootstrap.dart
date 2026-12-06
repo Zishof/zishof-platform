@@ -323,13 +323,14 @@ class _GerbangAwalState extends State<_GerbangAwal> {
     final info = _infoUpdate;
     if (info == null) return;
     if (defaultTargetPlatform == TargetPlatform.windows &&
-        info.urlPaketWindows != null) {
+        (info.urlPaketWindows != null || info.urlExe != null)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-            content: Text('Mengunduh dan menyiapkan pembaruan POS...')),
+            content: Text(
+                'Mengunduh dan memasang pembaruan otomatis. Aplikasi akan terbuka kembali sesaat lagi...')),
       );
       final dipasang = await PengaturanUpdate.instance
-          .cobaPasangOtomatis(info)
+          .cobaPasangOtomatis(info, paksaKlikPengguna: true)
           .catchError((_) => false);
       if (dipasang) return;
     }
@@ -378,8 +379,11 @@ class _GerbangAwalState extends State<_GerbangAwal> {
                     ),
                     TextButton(
                         onPressed: _bukaUnduhan,
-                        child: const Text('Unduh',
-                            style: TextStyle(
+                        child: Text(
+                            defaultTargetPlatform == TargetPlatform.windows
+                                ? 'Perbarui Otomatis'
+                                : 'Unduh',
+                            style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.bold))),
                     IconButton(

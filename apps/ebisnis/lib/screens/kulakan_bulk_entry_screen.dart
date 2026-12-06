@@ -1,9 +1,14 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import '../app_variant.dart';
 import '../sesi.dart';
 import 'package:intl/intl.dart';
 
@@ -71,6 +76,33 @@ class _BulkRow {
   /// hasil scan tidak terkirim kembali sebagai perubahan yang tidak diminta.
   double? hargaJualAsli;
 
+  VoidCallback? _listenerPerubahan;
+
+  List<TextEditingController> get _semuaController => [
+        kode,
+        nama,
+        qty,
+        hargaBeli,
+        diskon,
+        ppn,
+        batch,
+        expired,
+        hargaJual,
+      ];
+
+  void pasangListenerPerubahan(VoidCallback callback) {
+    final lama = _listenerPerubahan;
+    if (lama != null) {
+      for (final c in _semuaController) {
+        c.removeListener(lama);
+      }
+    }
+    _listenerPerubahan = callback;
+    for (final c in _semuaController) {
+      c.addListener(callback);
+    }
+  }
+
   _BulkRow();
 
   _BulkRow.fromValues(List<String> values) {
@@ -86,6 +118,50 @@ class _BulkRow {
     hargaJual.text = cols[8];
     kategoriNama = cols[9];
   }
+
+  factory _BulkRow.fromJson(Map<String, dynamic> m) {
+    final r = _BulkRow();
+    r.kode.text = '${m['kode'] ?? ''}';
+    r.nama.text = '${m['nama'] ?? ''}';
+    r.qty.text = '${m['qty'] ?? '1'}';
+    r.hargaBeli.text = '${m['hargaBeli'] ?? ''}';
+    r.sumberHarga = m['sumberHarga'] as String?;
+    r.diskon.text = '${m['diskon'] ?? '0'}';
+    r.ppn.text = '${m['ppn'] ?? '0'}';
+    r.batch.text = '${m['batch'] ?? ''}';
+    r.expired.text = '${m['expired'] ?? ''}';
+    r.hargaJual.text = '${m['hargaJual'] ?? ''}';
+    r.produkId = (m['produkId'] as num?)?.toInt();
+    r.namaMaster = m['namaMaster'] as String?;
+    r.pesan = m['pesan'] as String?;
+    r.produkBaru = m['produkBaru'] != false;
+    r.verifikasiGagal = m['verifikasiGagal'] == true;
+    r.kategoriId = (m['kategoriId'] as num?)?.toInt();
+    r.kategoriNama = '${m['kategoriNama'] ?? ''}';
+    r.hargaJualAsli = (m['hargaJualAsli'] as num?)?.toDouble();
+    return r;
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'kode': kode.text,
+        'nama': nama.text,
+        'qty': qty.text,
+        'hargaBeli': hargaBeli.text,
+        if (sumberHarga != null) 'sumberHarga': sumberHarga,
+        'diskon': diskon.text,
+        'ppn': ppn.text,
+        'batch': batch.text,
+        'expired': expired.text,
+        'hargaJual': hargaJual.text,
+        if (produkId != null) 'produkId': produkId,
+        if (namaMaster != null) 'namaMaster': namaMaster,
+        if (pesan != null) 'pesan': pesan,
+        'produkBaru': produkBaru,
+        'verifikasiGagal': verifikasiGagal,
+        if (kategoriId != null) 'kategoriId': kategoriId,
+        'kategoriNama': kategoriNama,
+        if (hargaJualAsli != null) 'hargaJualAsli': hargaJualAsli,
+      };
 
   static List<String> _normalisasiKolom(List<String> values) {
     final cols = List<String>.generate(
@@ -112,6 +188,13 @@ class _BulkRow {
   }
 
   void dispose() {
+    final lama = _listenerPerubahan;
+    if (lama != null) {
+      for (final c in _semuaController) {
+        c.removeListener(lama);
+      }
+      _listenerPerubahan = null;
+    }
     kode.dispose();
     nama.dispose();
     qty.dispose();
@@ -170,9 +253,162 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
   bool _memuatKategori = false;
   List<Kategori> _kategori = [];
   String? _error;
+  Timer? _timerSimpanDraft;
+  DateTime? _waktuDraftTersimpan;
+  bool _sedangMemulihkanDraft = false;
+
+  _BulkRow _buatBarisTerpantau([_BulkRow? baris]) {
+    final r = baris ?? _BulkRow();
+    r.pasangListenerPerubahan(_jadwalkanSimpanDraft);
+    return r;
+  }
+
+  Future<File> _berkasDraftLokal() async {
+    final dir = await getApplicationSupportDirectory();
+    final idToko = Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId ?? 0;
+    return File(p.join(
+      dir.path,
+      'draft_bulk_kulakan_${AppVariant.storageNamespace}_toko_$idToko.json',
+    ));
+  }
+
+  void _jadwalkanSimpanDraft() {
+    if (_sedangMemulihkanDraft || _posting) return;
+    _timerSimpanDraft?.cancel();
+    _timerSimpanDraft = Timer(const Duration(milliseconds: 350), () {
+      unawaited(_simpanDraftLokalSekarang());
+    });
+  }
+
+  Future<void> _simpanDraftLokalSekarang() async {
+    if (_sedangMemulihkanDraft) return;
+    try {
+      final adaIsiHeader = _faktur.text.trim().isNotEmpty ||
+          _supplier != null ||
+          _totalManual.text.trim().isNotEmpty ||
+          _keterangan.text.trim().isNotEmpty;
+      final barisAktif = _activeRows;
+      final file = await _berkasDraftLokal();
+      if (!adaIsiHeader && barisAktif.isEmpty) {
+        if (await file.exists()) await file.delete();
+        if (mounted) setStateIfMounted(() => _waktuDraftTersimpan = null);
+        return;
+      }
+      final payload = <String, dynamic>{
+        'versi': 1,
+        'disimpanPada': DateTime.now().toIso8601String(),
+        'faktur': _faktur.text,
+        'tanggalFaktur': _tanggalFaktur.toIso8601String(),
+        'supplier': _supplier,
+        'totalManual': _totalManual.text,
+        'modeUpdateHpp': _modeUpdateHpp,
+        'keterangan': _keterangan.text,
+        'rows': _rows.map((r) => r.toJson()).toList(),
+      };
+      await file.parent.create(recursive: true);
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(jsonEncode(payload), flush: true);
+      await tmp.rename(file.path);
+      if (mounted) {
+        setStateIfMounted(() => _waktuDraftTersimpan = DateTime.now());
+      }
+    } catch (_) {
+      // Penyimpanan draft otomatis bersifat best-effort dan tak pernah menghalangi input.
+    }
+  }
+
+  Future<void> _hapusBerkasDraftLokal() async {
+    _timerSimpanDraft?.cancel();
+    try {
+      final file = await _berkasDraftLokal();
+      if (await file.exists()) await file.delete();
+      final tmp = File('${file.path}.tmp');
+      if (await tmp.exists()) await tmp.delete();
+    } catch (_) {}
+    if (mounted) setStateIfMounted(() => _waktuDraftTersimpan = null);
+  }
+
+  Future<void> _pulihkanDraftOtomatis() async {
+    try {
+      final file = await _berkasDraftLokal();
+      if (!await file.exists()) return;
+      final raw = await file.readAsString();
+      if (raw.trim().isEmpty) return;
+      final map = jsonDecode(raw);
+      if (map is! Map<String, dynamic>) return;
+      final rowsJson = map['rows'];
+      final dipulihkan = <_BulkRow>[];
+      if (rowsJson is List) {
+        for (final item in rowsJson) {
+          if (item is Map) {
+            dipulihkan.add(_buatBarisTerpantau(
+                _BulkRow.fromJson(Map<String, dynamic>.from(item))));
+          }
+        }
+      }
+      if (dipulihkan.isEmpty) {
+        dipulihkan.add(_buatBarisTerpantau());
+      }
+      if (!mounted) {
+        for (final r in dipulihkan) {
+          r.dispose();
+        }
+        return;
+      }
+      _sedangMemulihkanDraft = true;
+      try {
+        setStateIfMounted(() {
+          _faktur.text = '${map['faktur'] ?? ''}';
+          final tgl = DateTime.tryParse('${map['tanggalFaktur'] ?? ''}');
+          if (tgl != null) _tanggalFaktur = tgl;
+          final sup = map['supplier'];
+          if (sup is Map) _supplier = Map<String, dynamic>.from(sup);
+          _totalManual.text = '${map['totalManual'] ?? ''}';
+          final mode = '${map['modeUpdateHpp'] ?? ''}'.trim();
+          if (mode.isNotEmpty) _modeUpdateHpp = mode;
+          _keterangan.text = '${map['keterangan'] ?? ''}';
+          for (final lama in _rows) {
+            lama.dispose();
+          }
+          _rows
+            ..clear()
+            ..addAll(dipulihkan);
+          for (final r in _rows) {
+            _resolveKategoriDariNama(r);
+          }
+          _waktuDraftTersimpan =
+              DateTime.tryParse('${map['disimpanPada'] ?? ''}') ??
+                  DateTime.now();
+        });
+      } finally {
+        _sedangMemulihkanDraft = false;
+      }
+      final jmlAktif = _activeRows.length;
+      if (mounted && (jmlAktif > 0 || _faktur.text.trim().isNotEmpty)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Draft terakhir dipulihkan otomatis ($jmlAktif baris). '
+              'Klik Reset Draft jika ingin memulai faktur kosong.',
+            ),
+          ),
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _keluarDenganSimpanDraft() async {
+    _timerSimpanDraft?.cancel();
+    await _simpanDraftLokalSekarang();
+    if (mounted) Navigator.of(context).pop(false);
+  }
 
   @override
   void dispose() {
+    _timerSimpanDraft?.cancel();
+    _faktur.removeListener(_jadwalkanSimpanDraft);
+    _totalManual.removeListener(_jadwalkanSimpanDraft);
+    _keterangan.removeListener(_jadwalkanSimpanDraft);
     _faktur.dispose();
     _totalManual.dispose();
     _keterangan.dispose();
@@ -187,7 +423,14 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
   @override
   void initState() {
     super.initState();
+    _faktur.addListener(_jadwalkanSimpanDraft);
+    _totalManual.addListener(_jadwalkanSimpanDraft);
+    _keterangan.addListener(_jadwalkanSimpanDraft);
+    for (final row in _rows) {
+      row.pasangListenerPerubahan(_jadwalkanSimpanDraft);
+    }
     _muatKategori();
+    unawaited(_pulihkanDraftOtomatis());
   }
 
   Future<void> _muatKategori() async {
@@ -311,7 +554,10 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
       isScrollControlled: true,
       builder: (_) => const _BulkSupplierSheet(),
     );
-    if (dipilih != null) setStateIfMounted(() => _supplier = dipilih);
+    if (dipilih != null) {
+      setStateIfMounted(() => _supplier = dipilih);
+      _jadwalkanSimpanDraft();
+    }
   }
 
   Future<void> _pilihTanggal() async {
@@ -321,7 +567,10 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
       firstDate: DateTime(2020),
       lastDate: DateTime.now().add(const Duration(days: 1)),
     );
-    if (hasil != null) setStateIfMounted(() => _tanggalFaktur = hasil);
+    if (hasil != null) {
+      setStateIfMounted(() => _tanggalFaktur = hasil);
+      _jadwalkanSimpanDraft();
+    }
   }
 
   Future<void> _pilihExpired(_BulkRow row) async {
@@ -336,11 +585,13 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
     if (hasil != null) {
       setStateIfMounted(
           () => row.expired.text = DateFormat('yyyy-MM-dd').format(hasil));
+      _jadwalkanSimpanDraft();
     }
   }
 
   void _tambahBaris() {
-    setStateIfMounted(() => _rows.add(_BulkRow()));
+    setStateIfMounted(() => _rows.add(_buatBarisTerpantau()));
+    _jadwalkanSimpanDraft();
   }
 
   void _tandaiBarisProdukBaru(_BulkRow row, String kataKunci) {
@@ -586,7 +837,7 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
           _rows.first.namaBersih.isEmpty) {
         row = _rows.first;
       } else {
-        row = _BulkRow();
+        row = _buatBarisTerpantau();
         _rows.add(row);
       }
       row.kode.text = '${hasil['kode']}';
@@ -613,6 +864,7 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
       row.verifikasiGagal = false;
       row.pesan = 'Produk baru siap dibuat otomatis saat Posting Penerimaan.';
     });
+    _jadwalkanSimpanDraft();
   }
 
   void _hapusBaris(_BulkRow row) {
@@ -635,10 +887,12 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
         row.kategoriNama = '';
         row.pesan = null;
       });
+      _jadwalkanSimpanDraft();
       return;
     }
     setStateIfMounted(() => _rows.remove(row));
     row.dispose();
+    _jadwalkanSimpanDraft();
   }
 
   void _resetDraft({bool tampilkanInfo = true}) {
@@ -648,10 +902,15 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
       }
       _rows
         ..clear()
-        ..add(_BulkRow());
+        ..add(_buatBarisTerpantau());
+      _faktur.clear();
+      _totalManual.clear();
+      _keterangan.clear();
+      _supplier = null;
       _paste.clear();
       _error = null;
     });
+    unawaited(_hapusBerkasDraftLokal());
     if (tampilkanInfo && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Draft bulk entry sudah direset.')));
@@ -728,10 +987,12 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
           _rows.first.namaBersih.isEmpty) {
         _rows.removeAt(0).dispose();
       }
-      _rows.addAll(parsed.map(_BulkRow.fromValues));
+      _rows.addAll(
+          parsed.map((cols) => _buatBarisTerpantau(_BulkRow.fromValues(cols))));
       _paste.clear();
       _error = null;
     });
+    _jadwalkanSimpanDraft();
   }
 
   Future<void> _cariProduk(
@@ -838,6 +1099,7 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
       });
     } finally {
       if (mounted) setStateIfMounted(() => row.mencari = false);
+      _jadwalkanSimpanDraft();
     }
   }
 
@@ -1248,32 +1510,47 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
             'bahan_baku': const [],
             'ekstra_pilihan': const [],
           };
-          final idAntrean = await MasterOffline.antreLokal(
-            'produk_simpan',
-            bodyProduk,
-            kunci: kunci,
-            idLokal: idLokal,
-            entitas: 'produk',
-          );
+          int? idAntrean;
           try {
-            final hasil = await MasterOffline.kirimSatuAntrean(
-                    idAntrean, 'produk_simpan',
-                    kunci: kunci)
-                .timeout(const Duration(seconds: 6));
-            produkId = (hasil['id'] as num?)?.toInt();
+            idAntrean = await MasterOffline.antreLokal(
+              'produk_simpan',
+              bodyProduk,
+              kunci: kunci,
+              idLokal: idLokal,
+              entitas: 'produk',
+            );
+          } catch (galatLokal) {
+            if (galatLokal is ApiException) rethrow;
+            final hasilLangsung = await MasterOffline.kirimDaruratKeServer(
+              'produk_simpan',
+              bodyProduk,
+            );
+            produkId = (hasilLangsung['id'] as num?)?.toInt();
             if (produkId == null) {
-              // Sukses tanpa id tidak boleh jatuh ke id sementara: barisnya
-              // sudah ditandai terkirim sehingga pemetaan id tak akan pernah
-              // tercatat dan faktur tertahan selamanya.
               throw 'Produk baru ${row.namaBersih} gagal mendapat ID dari server.';
             }
-          } on TimeoutException {
-            produkId = idLokal; // tetap antre -- flush latar melanjutkan.
-          } on ApiException catch (e) {
-            if (!MasterOffline.dapatDicobaUlang(e)) {
-              rethrow; // penolakan bisnis: posting berhenti.
+          }
+          if (idAntrean != null) {
+            try {
+              final hasil = await MasterOffline.kirimSatuAntrean(
+                      idAntrean, 'produk_simpan',
+                      kunci: kunci)
+                  .timeout(const Duration(seconds: 6));
+              produkId = (hasil['id'] as num?)?.toInt();
+              if (produkId == null) {
+                // Sukses tanpa id tidak boleh jatuh ke id sementara: barisnya
+                // sudah ditandai terkirim sehingga pemetaan id tak akan pernah
+                // tercatat dan faktur tertahan selamanya.
+                throw 'Produk baru ${row.namaBersih} gagal mendapat ID dari server.';
+              }
+            } on TimeoutException {
+              produkId = idLokal; // tetap antre -- flush latar melanjutkan.
+            } on ApiException catch (e) {
+              if (!MasterOffline.dapatDicobaUlang(e)) {
+                rethrow; // penolakan bisnis: posting berhenti.
+              }
+              produkId = idLokal;
             }
-            produkId = idLokal;
           }
         }
         final expired = _parseTanggal(row.expired.text);
@@ -1336,6 +1613,7 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
           'items': items,
         },
       );
+      await _hapusBerkasDraftLokal();
       if (!mounted) return;
       final pesan = hasil['offline'] == true
           ? 'Faktur ${_faktur.text.trim()} tersimpan di antrean perangkat (${items.length} item) dan akan dikirim otomatis saat sinkronisasi. Stok baru bertambah setelah terkirim.'
@@ -1348,6 +1626,115 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
       setStateIfMounted(() => _error = terapkanGalat(e));
     } finally {
       if (mounted) setStateIfMounted(() => _posting = false);
+    }
+  }
+
+  Future<void> _exportDraftExcel() async {
+    final barisAktif = _activeRows;
+    if (barisAktif.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Belum ada baris barang untuk di-export.')),
+      );
+      return;
+    }
+    try {
+      final bytes = buildSimpleXlsx(
+        sheetName: 'Draft Bulk Kulakan',
+        headers: const [
+          'kode_barcode [WAJIB]',
+          'nama_produk [WAJIB utk barang baru]',
+          'qty [WAJIB]',
+          'harga_beli [WAJIB]',
+          'diskon [OPSIONAL]',
+          'ppn [OPSIONAL]',
+          'batch [OPSIONAL]',
+          'expired [OPSIONAL yyyy-MM-dd]',
+          'harga_jual [WAJIB utk barang baru]',
+          'jenis_produk [OPSIONAL utk barang baru]',
+          'catatan',
+        ],
+        rows: barisAktif
+            .map((r) => <Object?>[
+                  r.kodeBersih,
+                  r.namaEfektif,
+                  r.qtyNilai,
+                  r.hargaBeliNilai,
+                  r.diskonNilai,
+                  r.ppnNilai,
+                  r.batch.text.trim(),
+                  r.expired.text.trim(),
+                  r.hargaJual.text.trim().isEmpty ? '' : r.hargaJualNilai,
+                  r.kategoriNama.trim(),
+                  _faktur.text.trim().isEmpty
+                      ? ''
+                      : 'Faktur: ${_faktur.text.trim()} | ${_supplier?['nama'] ?? ''}',
+                ])
+            .toList(),
+      );
+      final noFakturAman = _faktur.text
+          .trim()
+          .replaceAll(RegExp(r'[^a-zA-Z0-9._-]+'), '_')
+          .replaceAll(RegExp(r'_+'), '_');
+      final prefixNama =
+          noFakturAman.isEmpty ? 'Draft_Bulk_Kulakan' : 'Draft_$noFakturAman';
+      final fileName =
+          '${prefixNama}_${DateFormat('yyyyMMdd_HHmm').format(DateTime.now())}.xlsx';
+      final path = await SimpanBerkasHelper.simpanBytes(
+        dialogTitle: 'Export Draft Bulk Kulakan ke Excel',
+        fileName: fileName,
+        allowedExtensions: const ['xlsx'],
+        bytes: bytes,
+      );
+      if (path != null) {
+        await File(path).writeAsBytes(bytes);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                  'Draft (${barisAktif.length} baris) berhasil di-export ke Excel.'),
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal export draft ke Excel: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _salinDraftClipboard() async {
+    final barisAktif = _activeRows;
+    if (barisAktif.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Belum ada baris barang untuk disalin.')),
+      );
+      return;
+    }
+    final barisTsv = barisAktif
+        .map((r) => [
+              r.kodeBersih,
+              r.namaEfektif,
+              r.qty.text.trim(),
+              r.hargaBeli.text.trim(),
+              r.diskon.text.trim(),
+              r.ppn.text.trim(),
+              r.batch.text.trim(),
+              r.expired.text.trim(),
+              r.hargaJual.text.trim(),
+              r.kategoriNama.trim(),
+            ].join('\t'))
+        .join('\n');
+    await Clipboard.setData(ClipboardData(text: barisTsv));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+              '${barisAktif.length} baris berhasil disalin ke Clipboard (siap Paste ke Excel / Bulk Entry).'),
+        ),
+      );
     }
   }
 
@@ -1465,7 +1852,7 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
         final nama = cols[1].trim();
         if (kode.isEmpty && nama.isEmpty) continue;
         if (kode.toUpperCase() == 'PANDUAN') continue;
-        parsed.add(_BulkRow.fromValues(cols));
+        parsed.add(_buatBarisTerpantau(_BulkRow.fromValues(cols)));
       }
       if (parsed.isEmpty) {
         throw 'Tidak ada baris barang yang bisa diproses dari Excel.';
@@ -1491,6 +1878,7 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
         _rows.addAll(parsed);
       });
       await _cekProdukUntuk(parsed);
+      _jadwalkanSimpanDraft();
       if (mounted) {
         final mode = gantiDraft ? 'mengganti draft' : 'ditambahkan ke draft';
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1630,6 +2018,7 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
                         .firstWhere((kategori) => kategori.id == value)
                         .nama;
               });
+              _jadwalkanSimpanDraft();
             },
     );
   }
@@ -2040,14 +2429,14 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
       judul: 'Bulk Entry Faktur Kulakan',
       subjudul: 'Draft penerimaan barang massal berdasarkan faktur supplier',
       aksiHeader: OutlinedButton.icon(
-        onPressed: _posting ? null : () => Navigator.of(context).pop(false),
+        onPressed: _posting ? null : _keluarDenganSimpanDraft,
         icon: const Icon(Icons.arrow_back, size: 18),
         label: const Text('Kembali'),
       ),
       actionsAppBar: [
         IconButton(
           tooltip: 'Kembali',
-          onPressed: _posting ? null : () => Navigator.of(context).pop(false),
+          onPressed: _posting ? null : _keluarDenganSimpanDraft,
           icon: const Icon(Icons.arrow_back),
         ),
       ],
@@ -2056,8 +2445,9 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
         children: [
           AppFormSection(
             judul: 'Header Faktur',
-            deskripsi:
-                'Data belum menambah stok sampai user menekan Posting Penerimaan.',
+            deskripsi: _waktuDraftTersimpan != null
+                ? 'Draft tersimpan otomatis di perangkat (${DateFormat('HH:mm:ss').format(_waktuDraftTersimpan!)}) — aman walau aplikasi ditutup atau di-update.'
+                : 'Data belum menambah stok sampai user menekan Posting Penerimaan (draft otomatis tersimpan saat diketik).',
             children: [
               Row(children: [
                 Expanded(
@@ -2146,7 +2536,10 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
                   ),
                 ],
                 onChanged: (v) {
-                  if (v != null) setStateIfMounted(() => _modeUpdateHpp = v);
+                  if (v != null) {
+                    setStateIfMounted(() => _modeUpdateHpp = v);
+                    _jadwalkanSimpanDraft();
+                  }
                 },
               ),
               const SizedBox(height: 12),
@@ -2174,6 +2567,18 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
               ),
               const SizedBox(height: 10),
               Wrap(spacing: 8, runSpacing: 8, children: [
+                FilledButton.tonalIcon(
+                  onPressed: _activeRows.isEmpty ? null : _exportDraftExcel,
+                  icon: const Icon(Icons.save_alt_outlined, size: 18),
+                  label: Text(_activeRows.isEmpty
+                      ? 'Export Draft ke Excel'
+                      : 'Export Draft ke Excel (${_activeRows.length})'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _activeRows.isEmpty ? null : _salinDraftClipboard,
+                  icon: const Icon(Icons.copy_all_outlined, size: 18),
+                  label: const Text('Salin Draft'),
+                ),
                 OutlinedButton.icon(
                   onPressed: _downloadTemplateExcel,
                   icon: const Icon(Icons.download_outlined, size: 18),

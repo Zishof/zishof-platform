@@ -217,8 +217,10 @@ $notesContent = @"
    - Pembersihan draf lokal usang bernilai Rp 0 yang sudah tercatat di server.
 4. **Sinkronisasi Multi-Toko (Pusat & Cabang)**:
    - Pemilih toko di bilah atas menyinkronkan penuh Dashboard, Produk, Kulakan, dan Laporan sesuai toko aktif, serta mereset sesi toko saat keluar akun.
-5. **Stabilitas Database Lokal & Bulk Entry Faktur Kulakan (Windows SQLite FFI)**:
-   - Mencegah kerusakan pegangan koneksi lintas-engine (`SQLITE_MISUSE / code 21` pada `BEGIN IMMEDIATE`), mengisolasi koneksi snapshot `VACUUM INTO`, serta memulihkan koneksi FFI otomatis tanpa kehilangan data saat Posting Bulk Entry Faktur puluhan baris.
+5. **Stabilitas Database Lokal, Auto-Save Draft & Pembaruan 1-Klik (Windows Desktop)**:
+   - **Auto-Save Draft Otomatis & Export Draft ke Excel** pada *Bulk Entry Faktur Kulakan*: setiap ketikan baris tersimpan otomatis ke perangkat (di luar SQLite) sehingga draf tidak pernah hilang walau aplikasi ditutup, laptop restart, atau selesai update, dilengkapi tombol **Export Draft ke Excel** dan **Salin Draft**.
+   - **Jalur Cadangan Langsung ke Server (`Direct-to-Server Fallback`)** & pemulihan koneksi SQLite FFI (`SQLITE_MISUSE / code 21` pada `BEGIN IMMEDIATE`), sehingga penyimpanan faktur maupun master tetap sukses ke server tanpa terblokir kendala database lokal.
+   - **Perbarui Otomatis 1-Klik dari Dalam Aplikasi**: aplikasi mengenali rilis `pos-desktop-v*` sesuai varian secara *fail-closed*, memverifikasi SHA-256, memasang pembaruan secara senyap, dan membuka kembali POS otomatis.
 "@
 Set-Content -LiteralPath $notesPath -Value $notesContent -Encoding UTF8
 

@@ -127,6 +127,46 @@ void main() {
         isNull);
   });
 
+  test('rilis bundel pos-desktop-v* dipilih hanya bila memiliki aset varian',
+      () {
+    final releases = <dynamic>[
+      {
+        'tag_name': 'pos-desktop-v1.34.144-build307',
+        'draft': false,
+        'assets': [
+          {
+            'name': 'Al-Bahjah-POS-Setup-1.34.144.exe',
+            'browser_download_url': 'https://example.test/albahjah-144.exe',
+          },
+          {
+            'name': 'TokoQu-Al-Bahjah-An-Nahl-Setup-1.34.144.exe',
+            'browser_download_url': 'https://example.test/nahl-144.exe',
+          },
+        ],
+      },
+      {
+        'tag_name': 'albahjah-v1.34.29-uat',
+        'draft': false,
+      },
+    ];
+    expect(
+      UpdateChecker.pilihRilisSesuaiKanal(
+        releases,
+        'albahjah-',
+        assetKeyword: 'albahjah',
+      )!['tag_name'],
+      'pos-desktop-v1.34.144-build307',
+    );
+    expect(
+      UpdateChecker.pilihRilisSesuaiKanal(
+        releases,
+        'apotik-',
+        assetKeyword: 'apotik',
+      ),
+      isNull,
+    );
+  });
+
   test('cekTerbaru mengembalikan null jika repo tak terjangkau', () async {
     final info = await UpdateChecker.cekTerbaru(
       repoOwner: 'tidak-ada-user-seperti-ini-xyz',
