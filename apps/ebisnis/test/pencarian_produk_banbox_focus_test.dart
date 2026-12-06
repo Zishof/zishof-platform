@@ -30,4 +30,41 @@ void main() {
       same(focusNode),
     );
   });
+
+  testWidgets(
+      'menampilkan opsi + Tambah Produk Baru di dropdown saat produk belum tersedia',
+      (tester) async {
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    String? kataDipilih;
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.all(16),
+          child: PencarianProdukBanbox(
+            controller: controller,
+            autofocus: true,
+            label: 'Kode / Barcode / Nama Produk',
+            icon: Icons.search,
+            onPilih: (_) {},
+            onTambahProdukBaru: (kata) => kataDipilih = kata,
+            labelTambahProdukBaru: 'Tambah Produk Baru',
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+
+    await tester.enterText(find.byType(TextField), 'SARUNG ALBAHJAH');
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.textContaining('+ Tambah Produk Baru "SARUNG ALBAHJAH"'),
+        findsOneWidget);
+    await tester
+        .tap(find.textContaining('+ Tambah Produk Baru "SARUNG ALBAHJAH"'));
+    await tester.pump();
+
+    expect(kataDipilih, 'SARUNG ALBAHJAH');
+  });
 }

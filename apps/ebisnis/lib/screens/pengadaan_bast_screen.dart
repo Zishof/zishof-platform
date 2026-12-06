@@ -1055,6 +1055,159 @@ class _FormBastDialogState extends State<_FormBastDialog> {
     });
   }
 
+  Future<Map<String, dynamic>?> _buatProdukBaruBast(String kataAwal) async {
+    final teks = kataAwal.trim();
+    final angkaBc = RegExp(r'^[0-9]{6,}$').hasMatch(teks);
+    final kodeCtrl = TextEditingController(
+      text: angkaBc
+          ? teks
+          : 'PRD-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+    );
+    final bcCtrl = TextEditingController(text: angkaBc ? teks : '');
+    final namaCtrl = TextEditingController(text: angkaBc ? '' : teks);
+    final hbCtrl = TextEditingController();
+    final hjCtrl = TextEditingController();
+    String? galat;
+
+    final isian = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Tambah Produk Baru'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (galat != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(galat!,
+                          style: const TextStyle(
+                              color: Colors.red, fontSize: 12)),
+                    ),
+                  TextField(
+                    controller: kodeCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Kode Produk *',
+                        border: OutlineInputBorder(),
+                        isDense: true),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: bcCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Barcode (opsional)',
+                        border: OutlineInputBorder(),
+                        isDense: true),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: namaCtrl,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                        labelText: 'Nama Produk *',
+                        border: OutlineInputBorder(),
+                        isDense: true),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(
+                      child: TextField(
+                        controller: hbCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                            labelText: 'Harga Beli *',
+                            border: OutlineInputBorder(),
+                            isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: hjCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                            labelText: 'Harga Jual *',
+                            border: OutlineInputBorder(),
+                            isDense: true),
+                      ),
+                    ),
+                  ]),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Batal')),
+            FilledButton.icon(
+              icon: const Icon(Icons.save_outlined, size: 18),
+              label: const Text('Simpan & Pilih'),
+              onPressed: () {
+                final kd = kodeCtrl.text.trim();
+                final nm = namaCtrl.text.trim();
+                final hb = _angka(hbCtrl.text);
+                final hj = _angka(hjCtrl.text);
+                if (kd.isEmpty || nm.isEmpty) {
+                  setD(() => galat = 'Kode dan Nama produk wajib diisi.');
+                  return;
+                }
+                if (hb <= 0 || hj <= 0) {
+                  setD(() =>
+                      galat = 'Harga Beli dan Harga Jual wajib lebih dari 0.');
+                  return;
+                }
+                Navigator.pop(ctx, {
+                  'kode': kd,
+                  'barcode': bcCtrl.text.trim(),
+                  'nama': nm,
+                  'harga_beli': hb,
+                  'harga_jual': hj,
+                });
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    kodeCtrl.dispose();
+    bcCtrl.dispose();
+    namaCtrl.dispose();
+    hbCtrl.dispose();
+    hjCtrl.dispose();
+    if (isian == null || !mounted) return null;
+
+    final idSementara = MasterOffline.idSementaraBaru();
+    final res = await prosesSimpanMaster(
+      context,
+      aksi: 'produk_simpan',
+      kunci: 'produk:bast_cepat:${DateTime.now().microsecondsSinceEpoch}',
+      idLokal: idSementara,
+      entitas: 'produk',
+      body: {
+        'kode': isian['kode'],
+        'barcode': isian['barcode'],
+        'nama': isian['nama'],
+        'harga_beli': isian['harga_beli'],
+        'harga_jual': isian['harga_jual'],
+        'stok': 0,
+        'aktif': true,
+        'jenis_item': 'JUAL',
+        'satuan_nama': 'Pcs',
+      },
+    );
+    final pid = (res['id'] as num?)?.toInt() ?? idSementara;
+    return {
+      'id': pid,
+      'kode': isian['kode'],
+      'nama': isian['nama'],
+      'hargaBeli': isian['harga_beli'],
+    };
+  }
+
   Future<void> _tambahBaris() async {
     final q = TextEditingController();
     List<Map<String, dynamic>> hasil = [];
@@ -1090,20 +1243,51 @@ class _FormBastDialogState extends State<_FormBastDialog> {
               ),
               const SizedBox(height: 8),
               Expanded(
-                child: ListView.builder(
-                  itemCount: hasil.length,
-                  itemBuilder: (_, i) => ListTile(
-                    dense: true,
-                    title: Text('${hasil[i]['nama'] ?? '-'}'),
-                    subtitle: Text(
-                        '${hasil[i]['kode'] ?? ''}  ·  ${hasil[i]['satuan'] ?? ''}'),
-                    onTap: () => Navigator.pop(dctx, hasil[i]),
-                  ),
-                ),
+                child: hasil.isEmpty
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('Produk belum ditemukan di daftar.'),
+                            const SizedBox(height: 8),
+                            FilledButton.tonalIcon(
+                              icon: const Icon(Icons.add_box_outlined, size: 18),
+                              label: const Text('+ Tambah Produk Baru'),
+                              onPressed: () async {
+                                final prd =
+                                    await _buatProdukBaruBast(q.text.trim());
+                                if (prd != null && dctx.mounted) {
+                                  Navigator.pop(dctx, prd);
+                                }
+                              },
+                            ),
+                          ],
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: hasil.length,
+                        itemBuilder: (_, i) => ListTile(
+                          dense: true,
+                          title: Text('${hasil[i]['nama'] ?? '-'}'),
+                          subtitle: Text(
+                              '${hasil[i]['kode'] ?? ''}  ·  ${hasil[i]['satuan'] ?? ''}'),
+                          onTap: () => Navigator.pop(dctx, hasil[i]),
+                        ),
+                      ),
               ),
             ]),
           ),
           actions: [
+            TextButton.icon(
+              icon: const Icon(Icons.add_box_outlined, size: 18),
+              label: const Text('+ Tambah Produk Baru'),
+              onPressed: () async {
+                final prd = await _buatProdukBaruBast(q.text.trim());
+                if (prd != null && dctx.mounted) {
+                  Navigator.pop(dctx, prd);
+                }
+              },
+            ),
             TextButton(
                 onPressed: () => Navigator.pop(dctx),
                 child: const Text('Tutup'))

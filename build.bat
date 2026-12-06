@@ -212,8 +212,9 @@ $notesContent = @"
 2. **Kasir & Riwayat Penjualan (Auto-Reset & Koreksi Pembayaran)**:
    - Seusai pembayaran selesai, Kasir otomatis mengembalikan pelanggan ke **Umum** dan metode pembayaran ke **Tunai**.
    - Supervisor kini dapat membuka kunci metode pembayaran dan menekan **Setel Umum** / **Ganti Member** pada *Edit Transaksi* (misal mengoreksi *Kasbon Divisi* menjadi *Tunai*).
-3. **Master Produk Cepat di Entri Faktur & Pembersihan Draf Kulakan Lama**:
-   - Tombol **+ Master Baru** langsung di dalam *Entri Faktur*, optimasi simpan produk instan, serta pembersihan draf lokal usang bernilai Rp 0 yang sudah tercatat di server.
+3. **Tambah Produk Cepat di Input Faktur & Pembersihan Draf Kulakan Lama**:
+   - Tombol **+ Tambah Produk**, tautan cepat di bawah kolom cari, serta pilihan langsung **+ Tambah Produk Baru "..."** di dalam dropdown pencarian pada *Entri Faktur*, *Bulk Entry Faktur*, dan *Penerimaan BAST*, sehingga produk yang belum tersedia dapat langsung dibuat dan dimasukkan ke faktur tanpa pindah menu (< 1 detik).
+   - Pembersihan draf lokal usang bernilai Rp 0 yang sudah tercatat di server.
 4. **Sinkronisasi Multi-Toko (Pusat & Cabang)**:
    - Pemilih toko di bilah atas menyinkronkan penuh Dashboard, Produk, Kulakan, dan Laporan sesuai toko aktif, serta mereset sesi toko saat keluar akun.
 "@

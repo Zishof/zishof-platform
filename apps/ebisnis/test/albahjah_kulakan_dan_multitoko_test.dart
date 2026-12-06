@@ -95,8 +95,21 @@ void main() {
       () {
     final kulakan = File('lib/screens/kulakan_screen.dart').readAsStringSync();
     expect(kulakan, contains('_bukaDialogMasterProdukCepat'));
+    expect(kulakan, contains('Tambah Produk'));
+    expect(kulakan, contains('+ Tambah Produk Baru Cepat'));
+    expect(kulakan, contains('onTambahProdukBaru:'));
     expect(kulakan, contains("'mode_update_hpp': _modeUpdateHpp"));
     expect(kulakan, contains("'diskon_baris'"));
+
+    final bulk =
+        File('lib/screens/kulakan_bulk_entry_screen.dart').readAsStringSync();
+    expect(bulk, contains('_bukaDialogTambahProdukBaruBulk'));
+    expect(bulk, contains('+ Tambah Produk Baru'));
+
+    final banbox =
+        File('lib/widgets/pencarian_produk_banbox.dart').readAsStringSync();
+    expect(banbox, contains('onTambahProdukBaru'));
+    expect(banbox, contains('Produk belum tersedia'));
 
     final riwayat =
         File('lib/screens/riwayat_penjualan_screen.dart').readAsStringSync();

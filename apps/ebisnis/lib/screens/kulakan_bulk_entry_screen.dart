@@ -343,6 +343,278 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
     setStateIfMounted(() => _rows.add(_BulkRow()));
   }
 
+  void _tandaiBarisProdukBaru(_BulkRow row, String kataKunci) {
+    final teks = kataKunci.trim();
+    final angkaBarcode = RegExp(r'^[0-9]{6,}$').hasMatch(teks);
+    setStateIfMounted(() {
+      row.produkId = null;
+      row.namaMaster = null;
+      row.produkBaru = true;
+      row.verifikasiGagal = false;
+      if (angkaBarcode) {
+        if (row.kode.text.trim().isEmpty) row.kode.text = teks;
+      } else {
+        if (teks.isNotEmpty && row.nama.text.trim().isEmpty) {
+          row.nama.text = teks;
+        }
+        if (row.kode.text.trim().isEmpty ||
+            row.kode.text.trim().toLowerCase() == teks.toLowerCase()) {
+          row.kode.text =
+              'PRD-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+        }
+      }
+      if (row.kategoriId == null && _kategori.isNotEmpty) {
+        row.kategoriId = _kategori.first.id;
+        row.kategoriNama = _kategori.first.nama;
+      }
+      row.pesan =
+          'Produk baru siap dibuat otomatis saat Posting. Isi Qty, Harga Beli, dan Harga Jual.';
+    });
+  }
+
+  Future<void> _bukaDialogTambahProdukBaruBulk({_BulkRow? targetRow}) async {
+    final kodeCtrl = TextEditingController(
+      text: targetRow != null && targetRow.kodeBersih.isNotEmpty
+          ? targetRow.kodeBersih
+          : 'PRD-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+    );
+    final namaCtrl = TextEditingController(
+      text: targetRow != null ? targetRow.namaBersih : '',
+    );
+    final qtyCtrl = TextEditingController(
+      text: targetRow != null && targetRow.qty.text.trim().isNotEmpty
+          ? targetRow.qty.text.trim()
+          : '1',
+    );
+    final hbCtrl = TextEditingController(
+      text: targetRow != null ? targetRow.hargaBeli.text.trim() : '',
+    );
+    final diskonCtrl = TextEditingController(
+      text: targetRow != null && targetRow.diskonNilai > 0
+          ? targetRow.diskon.text.trim()
+          : '',
+    );
+    final hjCtrl = TextEditingController(
+      text: targetRow != null ? targetRow.hargaJual.text.trim() : '',
+    );
+    int? katId = targetRow?.kategoriId ??
+        (_kategori.isNotEmpty ? _kategori.first.id : null);
+    String? galat;
+
+    final hasil = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text(
+            'Tambah Produk Baru ke Draft Faktur',
+            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
+          ),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (galat != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(galat!,
+                          style: TextStyle(
+                              color: AppColors.danger, fontSize: 12.5)),
+                    ),
+                  TextField(
+                    controller: kodeCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Kode / Barcode Produk *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: namaCtrl,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Nama Produk *',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  if (_kategori.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    DropdownButtonFormField<int>(
+                      value: katId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Jenis / Kategori Produk',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: _kategori
+                          .map((k) => DropdownMenuItem<int>(
+                                value: k.id,
+                                child: Text(k.nama,
+                                    overflow: TextOverflow.ellipsis),
+                              ))
+                          .toList(),
+                      onChanged: (v) => setLocal(() => katId = v),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: qtyCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Qty Masuk *',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: diskonCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Diskon Baris (Rp)',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: hbCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Harga Beli Satuan *',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: hjCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: const InputDecoration(
+                            labelText: 'Harga Jual Awal *',
+                            border: OutlineInputBorder(),
+                            isDense: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Batal'),
+            ),
+            FilledButton.icon(
+              icon: const Icon(Icons.add_task_outlined, size: 18),
+              label: const Text('Tambahkan ke Draft'),
+              onPressed: () {
+                final kd = kodeCtrl.text.trim();
+                final nm = namaCtrl.text.trim();
+                final q = parseDesimalAtau(qtyCtrl.text);
+                final hb = parseDesimalAtau(hbCtrl.text);
+                final d = parseDesimalAtau(diskonCtrl.text);
+                final hj = parseDesimalAtau(hjCtrl.text);
+                if (kd.isEmpty || nm.isEmpty) {
+                  setLocal(() => galat = 'Kode dan Nama produk wajib diisi.');
+                  return;
+                }
+                if (q <= 0 || hb <= 0 || hj <= 0) {
+                  setLocal(() => galat =
+                      'Qty, Harga Beli, dan Harga Jual wajib lebih dari 0.');
+                  return;
+                }
+                if (d >= (q * hb)) {
+                  setLocal(() => galat =
+                      'Diskon baris harus lebih kecil dari subtotal barang.');
+                  return;
+                }
+                Navigator.pop(ctx, {
+                  'kode': kd,
+                  'nama': nm,
+                  'kategoriId': katId,
+                  'qty': q,
+                  'hargaBeli': hb,
+                  'diskon': d,
+                  'hargaJual': hj,
+                });
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    kodeCtrl.dispose();
+    namaCtrl.dispose();
+    qtyCtrl.dispose();
+    hbCtrl.dispose();
+    diskonCtrl.dispose();
+    hjCtrl.dispose();
+    if (hasil == null || !mounted) return;
+
+    setStateIfMounted(() {
+      late _BulkRow row;
+      if (targetRow != null) {
+        row = targetRow;
+      } else if (_rows.length == 1 &&
+          _rows.first.kodeBersih.isEmpty &&
+          _rows.first.namaBersih.isEmpty) {
+        row = _rows.first;
+      } else {
+        row = _BulkRow();
+        _rows.add(row);
+      }
+      row.kode.text = '${hasil['kode']}';
+      row.nama.text = '${hasil['nama']}';
+      final q = hasil['qty'] as double;
+      row.qty.text =
+          q == q.roundToDouble() ? q.toInt().toString() : q.toString();
+      row.hargaBeli.text = (hasil['hargaBeli'] as double).toStringAsFixed(0);
+      final d = hasil['diskon'] as double;
+      row.diskon.text = d > 0 ? d.toStringAsFixed(0) : '0';
+      row.hargaJual.text = (hasil['hargaJual'] as double).toStringAsFixed(0);
+      row.kategoriId = hasil['kategoriId'] as int?;
+      if (row.kategoriId != null) {
+        for (final k in _kategori) {
+          if (k.id == row.kategoriId) {
+            row.kategoriNama = k.nama;
+            break;
+          }
+        }
+      }
+      row.produkId = null;
+      row.namaMaster = null;
+      row.produkBaru = true;
+      row.verifikasiGagal = false;
+      row.pesan = 'Produk baru siap dibuat otomatis saat Posting Penerimaan.';
+    });
+  }
+
   void _hapusBaris(_BulkRow row) {
     if (_rows.length == 1) {
       setStateIfMounted(() {
@@ -951,12 +1223,18 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
           // produk yang belum terkirim DITAHAN flush, bukan dikirim rusak.
           final idLokal = MasterOffline.idSementaraBaru();
           final kunci = 'produk:baru:${DateTime.now().microsecondsSinceEpoch}';
+          final hppMasterAwal =
+              (_modeUpdateHpp == 'PERTAHANKAN_HARGA_LAMA' &&
+                      row.hargaBeliNilai > 0)
+                  ? row.hargaBeliNilai
+                  : row.hppUnit;
           final bodyProduk = <String, dynamic>{
             'kode': row.kodeBersih,
             'nama': row.namaBersih,
             'barcode': row.kodeBersih,
-            'harga_beli': row.hppUnit,
+            'harga_beli': hppMasterAwal,
             'harga_jual': row.hargaJualNilai,
+            'satuan_nama': 'Pcs',
             if (izinHargaModalTinggi) 'izin_harga_modal_tinggi': true,
             'stok': 0,
             'keterangan':
@@ -1509,6 +1787,9 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
                                     onChanged: (_) => setStateIfMounted(() {}),
                                     onPilih: (kode) =>
                                         _pilihProdukDariKode(row, kode),
+                                    onTambahProdukBaru: (kata) =>
+                                        _tandaiBarisProdukBaru(row, kata),
+                                    labelTambahProdukBaru: 'Jadikan Produk Baru',
                                     decorationBuilder: (context) =>
                                         const InputDecoration(
                                       hintText: 'scan/ketik kode',
@@ -1545,6 +1826,9 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
                                 icon: Icons.search,
                                 onPilih: (kode) =>
                                     _pilihProdukDariNama(row, kode),
+                                onTambahProdukBaru: (kata) =>
+                                    _tandaiBarisProdukBaru(row, kata),
+                                labelTambahProdukBaru: 'Jadikan Produk Baru',
                                 decorationBuilder: (context) =>
                                     const InputDecoration(
                                   hintText: 'cari / ketik nama',
@@ -1915,6 +2199,12 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
                   onPressed: _tambahBaris,
                   icon: const Icon(Icons.add, size: 18),
                   label: const Text('Tambah Baris Kosong'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed:
+                      _posting ? null : () => _bukaDialogTambahProdukBaruBulk(),
+                  icon: const Icon(Icons.add_box_outlined, size: 18),
+                  label: const Text('+ Tambah Produk Baru'),
                 ),
                 OutlinedButton.icon(
                   onPressed: _posting ? null : _konfirmasiResetDraft,

@@ -46,6 +46,11 @@ class PencarianProdukBanbox extends StatefulWidget {
   /// null, dipakai decoration polos bawaan (OutlineInputBorder biasa).
   final InputDecoration Function(BuildContext context)? decorationBuilder;
 
+  /// Callback opsional untuk langsung membuat produk baru dari dropdown
+  /// pencarian ketika produk belum tersedia (mis. saat Input Faktur Kulakan).
+  final ValueChanged<String>? onTambahProdukBaru;
+  final String labelTambahProdukBaru;
+
   const PencarianProdukBanbox({
     super.key,
     required this.controller,
@@ -59,6 +64,8 @@ class PencarianProdukBanbox extends StatefulWidget {
     this.tampilkanScanner = true,
     this.textStyle,
     this.decorationBuilder,
+    this.onTambahProdukBaru,
+    this.labelTambahProdukBaru = 'Tambah Produk Baru',
   });
 
   @override
@@ -227,13 +234,16 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
           mapAda[k] = p;
         }
         _semuaProduk = mapAda.values.toList();
-        _paksaPerbaruiOpsi();
       }
+      _paksaPerbaruiOpsi();
     });
   }
 
+  static const String _kunciSentinelTambahProduk = '__TAMBAH_PRODUK_BARU__';
+
   Iterable<Map<String, Object?>> _cariSaran(String kataKunci) {
-    final q = kataKunci.trim().toLowerCase();
+    final qAsli = kataKunci.trim();
+    final q = qAsli.toLowerCase();
     if (q.isEmpty) return const Iterable<Map<String, Object?>>.empty();
     if (q != _kataLokalTerakhir) {
       _muatCache(kataKunci);
@@ -246,6 +256,13 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
     }).take(15).toList();
     if (cocokLokal.length < 5 && q.length >= 2) {
       _jadwalkanCariServer(kataKunci);
+    }
+    if (widget.onTambahProdukBaru != null) {
+      cocokLokal.add({
+        '_aksi_tambah_produk': _kunciSentinelTambahProduk,
+        'kata_kunci': qAsli,
+        'belum_ada_hasil': cocokLokal.isEmpty,
+      });
     }
     return cocokLokal;
   }
@@ -269,8 +286,17 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
       textEditingController: widget.controller,
       focusNode: _focusNode,
       optionsBuilder: (value) => _cariSaran(value.text),
-      displayStringForOption: (p) => '${p['kode'] ?? p['barcode'] ?? ''}',
+      displayStringForOption: (p) =>
+          p['_aksi_tambah_produk'] == _kunciSentinelTambahProduk
+              ? '${p['kata_kunci'] ?? widget.controller.text}'
+              : '${p['kode'] ?? p['barcode'] ?? ''}',
       onSelected: (p) {
+        if (p['_aksi_tambah_produk'] == _kunciSentinelTambahProduk) {
+          final kata = '${p['kata_kunci'] ?? widget.controller.text}'.trim();
+          _focusNode.unfocus();
+          widget.onTambahProdukBaru?.call(kata);
+          return;
+        }
         final kode = '${p['kode'] ?? p['barcode'] ?? ''}'.trim();
         if (kode.isNotEmpty) widget.onPilih(kode);
       },
@@ -316,6 +342,44 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
                 itemCount: options.length,
                 itemBuilder: (context, i) {
                   final p = options.elementAt(i);
+                  if (p['_aksi_tambah_produk'] == _kunciSentinelTambahProduk) {
+                    final kata = '${p['kata_kunci'] ?? ''}'.trim();
+                    final belumAda = p['belum_ada_hasil'] == true;
+                    final warnaAksen = Theme.of(context).colorScheme.primary;
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!belumAda) const Divider(height: 1),
+                        ListTile(
+                          dense: true,
+                          tileColor: warnaAksen.withValues(alpha: 0.06),
+                          leading: Icon(Icons.add_box_outlined,
+                              size: 20, color: warnaAksen),
+                          title: Text(
+                            kata.isEmpty
+                                ? '+ ${widget.labelTambahProdukBaru}'
+                                : '+ ${widget.labelTambahProdukBaru} "$kata"',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: warnaAksen,
+                            ),
+                          ),
+                          subtitle: Text(
+                            belumAda
+                                ? 'Produk belum tersedia — klik untuk buat cepat & langsung pakai'
+                                : 'Buat produk baru jika belum ada di daftar di atas',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          onTap: () => onSelected(p),
+                        ),
+                      ],
+                    );
+                  }
                   final barcode = '${p['barcode'] ?? ''}';
                   return ListTile(
                     dense: true,

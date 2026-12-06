@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 
 import '../widgets/app_components.dart';
 import '../api_client.dart';
+import '../services/master_offline.dart';
 import '../services/simple_xlsx.dart';
 import '../widgets/proses_simpan_master.dart';
 import '../widgets/safe_state.dart';
@@ -726,6 +727,164 @@ class _PengadaanBulkEntryScreenState extends State<PengadaanBulkEntryScreen> {
     );
   }
 
+  Future<void> _buatProdukBaruUntukBaris(_BarisBulk b) async {
+    final kodeAwal = b.kode.text.trim();
+    final kodeCtrl = TextEditingController(
+      text: kodeAwal.isNotEmpty
+          ? kodeAwal
+          : 'PRD-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}',
+    );
+    final namaCtrl = TextEditingController(text: b.nama.text.trim());
+    final hbCtrl = TextEditingController(
+      text: _angka(b.harga.text) > 0 ? b.harga.text.trim() : '',
+    );
+    final hjCtrl = TextEditingController();
+    String? galat;
+
+    final isian = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: const Text('Tambah Produk Baru'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (galat != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(galat!,
+                          style: const TextStyle(
+                              color: Colors.red, fontSize: 12)),
+                    ),
+                  TextField(
+                    controller: kodeCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Kode / Barcode *',
+                        border: OutlineInputBorder(),
+                        isDense: true),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: namaCtrl,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                        labelText: 'Nama Produk *',
+                        border: OutlineInputBorder(),
+                        isDense: true),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(
+                      child: TextField(
+                        controller: hbCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                            labelText: 'Harga Beli *',
+                            border: OutlineInputBorder(),
+                            isDense: true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: hjCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                            labelText: 'Harga Jual *',
+                            border: OutlineInputBorder(),
+                            isDense: true),
+                      ),
+                    ),
+                  ]),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Batal')),
+            FilledButton.icon(
+              icon: const Icon(Icons.save_outlined, size: 18),
+              label: const Text('Simpan & Cocokkan'),
+              onPressed: () {
+                final kd = kodeCtrl.text.trim();
+                final nm = namaCtrl.text.trim();
+                final hb = _angka(hbCtrl.text);
+                final hj = _angka(hjCtrl.text);
+                if (kd.isEmpty || nm.isEmpty) {
+                  setD(() => galat = 'Kode dan Nama produk wajib diisi.');
+                  return;
+                }
+                if (hb <= 0 || hj <= 0) {
+                  setD(() =>
+                      galat = 'Harga Beli dan Harga Jual wajib lebih dari 0.');
+                  return;
+                }
+                Navigator.pop(ctx, {
+                  'kode': kd,
+                  'nama': nm,
+                  'harga_beli': hb,
+                  'harga_jual': hj,
+                });
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+    kodeCtrl.dispose();
+    namaCtrl.dispose();
+    hbCtrl.dispose();
+    hjCtrl.dispose();
+    if (isian == null || !mounted) return;
+
+    try {
+      final idLokal = MasterOffline.idSementaraBaru();
+      final res = await prosesSimpanMaster(
+        context,
+        aksi: 'produk_simpan',
+        kunci: 'produk:pengadaan_bulk:${DateTime.now().microsecondsSinceEpoch}',
+        idLokal: idLokal,
+        entitas: 'produk',
+        body: {
+          'kode': isian['kode'],
+          'barcode': isian['kode'],
+          'nama': isian['nama'],
+          'harga_beli': isian['harga_beli'],
+          'harga_jual': isian['harga_jual'],
+          'stok': 0,
+          'aktif': true,
+          'jenis_item': 'JUAL',
+          'satuan_nama': 'Pcs',
+        },
+      );
+      if (!mounted) return;
+      final pid = (res['id'] as num?)?.toInt();
+      if (pid == null || pid <= 0) {
+        _pesan('Produk tersimpan di antrean perangkat; tekan Sinkronkan lalu Cek Produk kembali.',
+            sukses: false);
+        return;
+      }
+      setState(() {
+        b.produkId = pid;
+        b.kode.text = '${isian['kode']}';
+        b.nama.text = '${isian['nama']}';
+        if (_angka(b.harga.text) <= 0) {
+          b.harga.text = (isian['harga_beli'] as double).toStringAsFixed(0);
+        }
+        b.statusCocok = 'COCOK';
+        b.catatan = 'Produk baru berhasil dibuat';
+      });
+      _pesan('Produk "${isian['nama']}" berhasil dibuat & dicocokkan.');
+    } catch (e) {
+      _pesan('Gagal membuat produk baru: $e', sukses: false);
+    }
+  }
+
   Widget _barisItem(int i, _BarisBulk b) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -799,6 +958,13 @@ class _PengadaanBulkEntryScreenState extends State<PengadaanBulkEntryScreen> {
             ),
           ),
         ),
+        if (b.produkId == null)
+          IconButton(
+            tooltip: 'Produk belum tersedia? Tambah Produk Baru',
+            onPressed: _sibuk ? null : () => _buatProdukBaruUntukBaris(b),
+            icon: const Icon(Icons.add_box_outlined,
+                size: 18, color: Color(0xFF1565C0)),
+          ),
         IconButton(
             onPressed: () {
               setState(() => _baris.remove(b));
