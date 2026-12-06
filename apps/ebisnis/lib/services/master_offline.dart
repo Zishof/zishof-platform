@@ -305,10 +305,20 @@ class MasterOffline {
     final id = await CoreDb.instance
         .outboxMasterTambah(aksi, kunci, jsonEncode(antreBody));
     if (cacheKey != null && rowLokal != null) {
-      await terapkanLokal(cacheKey, rowLokal, hapus: hapusLokal, kunci: kunci);
+      try {
+        await terapkanLokal(cacheKey, rowLokal,
+            hapus: hapusLokal, kunci: kunci);
+      } catch (e) {
+        // Mutasi utama SUDAH aman tercatat di `outbox_master`. Kegagalan
+        // memperbarui snapshot daftar tampilan tidak boleh menggagalkan
+        // langkah pengiriman ke server.
+        if (kDebugMode) {
+          debugPrint('MasterOffline.antreLokal terapkanLokal dilewati: $e');
+        }
+      }
     }
     _tandaiBarisMenunggu(kunci);
-    await _muatUlangHitungan();
+    await _muatUlangHitunganAman();
     return id;
   }
 

@@ -43,6 +43,7 @@ import 'widgets/safe_state.dart';
 /// `arguments == ''`, jendela kedua mendapat JSON yg dikirim
 /// `kasir_screen.dart._bukaLayarPelanggan`/`layar_kedua.dart`.
 void main() {
+  var adalahJendelaKedua = false;
   runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
     CoreDb.configureStorage(AppVariant.storageNamespace);
@@ -58,16 +59,6 @@ void main() {
     // default TANPA teks), terlihat spt menu "tidak muncul". Panggil SEKALI
     // di sini, sebelum layar mana pun dibangun.
     await initializeDateFormatting('id_ID', null);
-    FlutterError.onError = (details) {
-      FlutterError.presentError(details);
-      unawaited(ApiClient.instance.catatError(details.exception,
-          stack: details.stack, sumber: 'flutter'));
-    };
-    PlatformDispatcher.instance.onError = (error, stack) {
-      unawaited(ApiClient.instance
-          .catatError(error, stack: stack, sumber: 'platform'));
-      return true;
-    };
 
     String argumenJendela = '';
     if (defaultTargetPlatform == TargetPlatform.windows) {
@@ -94,15 +85,44 @@ void main() {
       }
     }
 
-    if (argumenJendela.isNotEmpty) {
+    adalahJendelaKedua = argumenJendela.isNotEmpty;
+    if (adalahJendelaKedua) {
+      // Engine kedua (`desktop_multi_window` Layar Pelanggan) berjalan di dalam
+      // proses `.exe` yang sama dengan jendela utama POS. Jangan pernah membuka
+      // atau menjadwalkan `VACUUM INTO` pada SQLite utama dari jendela kedua.
+      CoreDb.nonaktifkanCadanganOtomatis = true;
+      FlutterError.onError = FlutterError.presentError;
+      PlatformDispatcher.instance.onError = (error, stack) {
+        if (kDebugMode) {
+          debugPrint('LayarPelanggan error: $error\n$stack');
+        }
+        return true;
+      };
       final argumen = jsonDecode(argumenJendela) as Map<String, dynamic>;
       runApp(_LayarPelangganWindowApp(argumen: argumen));
       return;
     }
 
+    FlutterError.onError = (details) {
+      FlutterError.presentError(details);
+      unawaited(ApiClient.instance.catatError(details.exception,
+          stack: details.stack, sumber: 'flutter'));
+    };
+    PlatformDispatcher.instance.onError = (error, stack) {
+      unawaited(ApiClient.instance
+          .catatError(error, stack: stack, sumber: 'platform'));
+      return true;
+    };
+
     await AppThemeController.instance.muat();
     runApp(const EBisnisApp());
   }, (error, stack) {
+    if (adalahJendelaKedua) {
+      if (kDebugMode) {
+        debugPrint('LayarPelanggan zone error: $error\n$stack');
+      }
+      return;
+    }
     unawaited(
         ApiClient.instance.catatError(error, stack: stack, sumber: 'zone'));
   });
@@ -141,13 +161,11 @@ class _LayarPelangganWindowAppState extends State<_LayarPelangganWindowApp> {
       await IdentitasMesin.instance.muat();
     } catch (e, stack) {
       // Jangan biarkan jendela ini macet selamanya di spinner kalau ada apa
-      // pun yg gagal (mis. token lokal korup) -- lanjut tanpa data, layar
-      // Layar Pelanggan cukup tampil kosong drpd macet total.
-      unawaited(CoreDb.instance.catatErrorLog(
-          sumber: 'startup',
-          tingkat: 'ERROR',
-          pesan: 'Gagal muat konfigurasi jendela kedua: $e',
-          detail: stack.toString()));
+      // pun yg gagal (mis. token lokal korup) -- lanjut tanpa menyentuh CoreDb
+      // jendela utama agar tidak membuka koneksi SQLite kedua di proses yang sama.
+      if (kDebugMode) {
+        debugPrint('Gagal muat konfigurasi jendela kedua: $e\n$stack');
+      }
     } finally {
       if (mounted) setStateIfMounted(() => _siap = true);
     }

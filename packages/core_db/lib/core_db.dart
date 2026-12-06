@@ -64,6 +64,11 @@ class CoreDb {
         RegExp(r'sqliteexception\(21[),:]|sqlite_error:\s*21\b').hasMatch(teks);
   }
 
+  /// Bila true (misalnya pada engine jendela kedua Layar Pelanggan di proses
+  /// `desktop_multi_window` yang sama), penjadwalan `VACUUM INTO` otomatis
+  /// tidak dijalankan supaya tidak bersaing dengan jendela utama POS.
+  static bool nonaktifkanCadanganOtomatis = false;
+
   /// Naik setiap status sesi kas lokal berubah. UI seperti topbar memakai ini
   /// untuk refresh chip "Kas Terbuka/Tertutup" tanpa menunggu rebuild layar.
   final ValueNotifier<int> sesiKasVersi = ValueNotifier<int>(0);
@@ -71,9 +76,11 @@ class CoreDb {
   Database? _db;
   String? _pathDb;
   Future<Database>? _openingDb;
+  Future<Database>? _pemulihanMisuse;
   Future<List<Map<String, Object?>>>? _sesiKasPendingRead;
   Future<Map<String, Object?>?>? _sesiKasAktifRead;
   Future<void> _errorLogTail = Future.value();
+  Timer? _timerCadanganAwal;
   Timer? _timerCadanganDatabase;
   Future<List<String>>? _cadanganDatabaseBerjalan;
   DateTime? _cadanganDatabaseTerakhir;
@@ -144,12 +151,109 @@ class CoreDb {
         teks.contains('file is not a database');
   }
 
+  @visibleForTesting
+  void pasangDatabasePengujianDenganPath(Database database, String? path) {
+    _db = database;
+    _pathDb = path;
+  }
+
+  /// Memulihkan pegangan koneksi SQLite FFI ketika driver melempar
+  /// `SQLITE_MISUSE (code 21)` (misalnya handle C `sqlite3*` menjadi zombie
+  /// atau status transaksi internal tidak sinkron), TANPA menyentuh, menghapus,
+  /// atau memindahkan berkas `.db` / `-wal` pengguna.
+  ///
+  /// Tidak dijalankan apabila `_pathDb == null` (mis. `CoreDb.untukPengujian`
+  /// dengan mock `Database` di unit test).
+  Future<Database> _pulihkanKoneksiMisuse(
+    Database gagalDb, {
+    required Object errorAsal,
+  }) {
+    final path = _pathDb;
+    if (path == null) throw errorAsal;
+    final sedangPulih = _pemulihanMisuse;
+    if (sedangPulih != null) return sedangPulih;
+
+    late final Future<Database> proses;
+    proses = () async {
+      final teksError = errorAsal.toString().toLowerCase();
+      final paksaBukaUlang = teksError.contains('begin immediate') ||
+          teksError.contains('begin exclusive');
+      if (!paksaBukaUlang && gagalDb.isOpen) {
+        try {
+          await gagalDb.execute('ROLLBACK');
+        } catch (_) {}
+        try {
+          await gagalDb.rawQuery('SELECT 1');
+          return gagalDb;
+        } catch (_) {}
+      }
+      if (identical(_db, gagalDb)) {
+        _db = null;
+        _openingDb = null;
+      }
+      try {
+        if (gagalDb.isOpen) {
+          await gagalDb.close();
+        }
+      } catch (_) {
+        // Handle C yang sudah zombie wajar melempar code 21 saat ditutup.
+      }
+      return await db;
+    }().whenComplete(() {
+      if (identical(_pemulihanMisuse, proses)) {
+        _pemulihanMisuse = null;
+      }
+    });
+    _pemulihanMisuse = proses;
+    return proses;
+  }
+
+  /// Menjalankan operasi terhadap `Database` dengan pemulihan satu kali apabila
+  /// pegangan koneksi FFI mengalami `SQLITE_MISUSE (21)` pada berkas database
+  /// nyata (`_pathDb != null`).
+  Future<T> _jalankanDenganPemulihanMisuse<T>(
+    Future<T> Function(Database database) operasi,
+  ) async {
+    final database = await db;
+    try {
+      return await operasi(database);
+    } catch (e) {
+      if (!kesalahanPemakaianSqlite(e) || _pathDb == null) rethrow;
+      final pulih = await _pulihkanKoneksiMisuse(database, errorAsal: e);
+      return await operasi(pulih);
+    }
+  }
+
+  /// Pembungkus `database.transaction(...)` yang otomatis memulihkan pegangan
+  /// koneksi FFI bila `BEGIN IMMEDIATE` gagal akibat `SQLITE_MISUSE (21)`.
+  Future<T> _transaksiAman<T>(
+    Future<T> Function(Transaction txn) action, {
+    bool? exclusive,
+  }) {
+    return _jalankanDenganPemulihanMisuse<T>(
+      (database) => database.transaction<T>(action, exclusive: exclusive),
+    );
+  }
+
   Future<Database> _bukaDanVerifikasi(
       DatabaseFactory factory, String path) async {
+    final isDesktopFfi = !kIsWeb &&
+        (Platform.isWindows || Platform.isLinux || Platform.isMacOS);
     final database = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
         version: 21,
+        // PENTING (Desktop FFI): CoreDb.instance sudah menjaga satu koneksi per
+        // isolate melalui `_db` dan `_openingDb`. Memakai `singleInstance: true`
+        // pada `sqflite_common_ffi` mengaktifkan `DatabaseTracker` yang mencatat
+        // pointer C `sqlite3*` mentah di tabel shared-memory lintas-engine
+        // (`file:sqflite_database_tracker?mode=memory&cache=shared`). Ketika
+        // engine kedua pada proses `.exe` yang sama (mis. `desktop_multi_window`
+        // Layar Pelanggan) mengakses tracker, `_closeExisting()` memanggil
+        // `sqlite3_close_v2` langsung ke pointer milik jendela utama sehingga
+        // handle `id: 1` berubah menjadi zombie dan setiap `BEGIN IMMEDIATE`
+        // melempar `SqliteException(21): bad parameter or other API misuse`.
+        singleInstance: !isDesktopFfi,
         onConfigure: _konfigurasiDb,
         onCreate: _buatSkema,
         onUpgrade: _upgradeSkema,
@@ -213,10 +317,18 @@ class CoreDb {
   static const int _jumlahCadanganDatabase = 7;
 
   void _mulaiCadanganDatabaseOtomatis() {
-    if (!Platform.isWindows || _timerCadanganDatabase != null) return;
-    // Cadangan pertama dibuat setelah skema dan pemulihan arsip transaksi
-    // selesai. Kegagalan tidak menghentikan kasir; dicatat dan dicoba ulang.
-    unawaited(_cadanganDatabaseOtomatis());
+    if (!Platform.isWindows ||
+        nonaktifkanCadanganOtomatis ||
+        _timerCadanganDatabase != null ||
+        _timerCadanganAwal != null) {
+      return;
+    }
+    // Tunda snapshot otomatis pertama 45 detik agar `VACUUM INTO` tidak
+    // berbenturan dengan hidrasi katalog/anggota/sesi kas tepat saat start.
+    _timerCadanganAwal = Timer(const Duration(seconds: 45), () {
+      _timerCadanganAwal = null;
+      unawaited(_cadanganDatabaseOtomatis());
+    });
     _timerCadanganDatabase = Timer.periodic(_jedaCadanganDatabase, (_) {
       unawaited(_cadanganDatabaseOtomatis());
     });
@@ -286,8 +398,31 @@ class CoreDb {
     final tujuanPertama = File(p.join(folderPertama.path, nama));
     final sementaraKedua = File(p.join(folderKedua.path, '.$nama.partial'));
     final tujuanKedua = File(p.join(folderKedua.path, nama));
+    Database? koneksiCadangan;
     try {
-      await database.execute('VACUUM INTO ?', <Object?>[sementaraPertama.path]);
+      final sumberPath = _pathDb;
+      if (sumberPath != null && sumberPath.isNotEmpty) {
+        // Jalankan `VACUUM INTO` melalui koneksi pendek terpisah (`singleInstance: false`)
+        // agar tidak pernah berbenturan dengan `BEGIN IMMEDIATE` atau mengubah
+        // state autocommit pada koneksi utama `_db`.
+        koneksiCadangan = await factory.openDatabase(
+          sumberPath,
+          options: OpenDatabaseOptions(
+            readOnly: false,
+            singleInstance: false,
+            onConfigure: (d) async {
+              await d.rawQuery('PRAGMA busy_timeout = 5000');
+            },
+          ),
+        );
+        await koneksiCadangan
+            .execute('VACUUM INTO ?', <Object?>[sementaraPertama.path]);
+        await koneksiCadangan.close();
+        koneksiCadangan = null;
+      } else {
+        await database
+            .execute('VACUUM INTO ?', <Object?>[sementaraPertama.path]);
+      }
       await _verifikasiSnapshot(factory, sementaraPertama.path);
       final tersimpanPertama =
           await sementaraPertama.rename(tujuanPertama.path);
@@ -299,6 +434,11 @@ class CoreDb {
       await _hapusCadanganLama(folderKedua, pertahankan: tersimpanKedua.path);
       return <String>[tersimpanPertama.path, tersimpanKedua.path];
     } catch (_) {
+      if (koneksiCadangan != null) {
+        try {
+          await koneksiCadangan.close();
+        } catch (_) {}
+      }
       // Hanya berkas sementara yang dibuat proses ini yang boleh dibersihkan.
       for (final file in <File>[sementaraPertama, sementaraKedua]) {
         try {
@@ -1054,6 +1194,8 @@ class CoreDb {
   ///
   /// Pembukaan berikutnya terjadi dengan sendirinya pada akses pertama.
   Future<void> tutup() async {
+    _timerCadanganAwal?.cancel();
+    _timerCadanganAwal = null;
     _timerCadanganDatabase?.cancel();
     _timerCadanganDatabase = null;
     final terbuka = _db;
@@ -1076,6 +1218,8 @@ class CoreDb {
   /// ternyata ada yang salah, datanya masih dapat diperiksa. Mengembalikan
   /// jalur arsipnya, atau null bila tidak ada yang perlu diarsipkan.
   Future<String?> lepaskanDanArsipkan() async {
+    _timerCadanganAwal?.cancel();
+    _timerCadanganAwal = null;
     _timerCadanganDatabase?.cancel();
     _timerCadanganDatabase = null;
     final path = _pathDb;
@@ -1111,51 +1255,54 @@ class CoreDb {
 
   Future<int> outboxIsTambah(
       String aksi, String kodeUnik, String payloadJson) async {
-    final database = await db;
-    return database.insert(
-      'outbox_is',
-      {
-        'aksi': aksi,
-        'kode_unik': kodeUnik,
-        'payload_json': payloadJson,
-        'status': 'PENDING',
-        'dibuat_pada': DateTime.now().toIso8601String(),
-      },
-      // Pemanggilan ulang kejadian yang sama memakai kode unik yang sama.
-      // Ganti jurnal lokalnya secara atomik lalu kirim ulang; server melakukan
-      // dedup berdasarkan kode ini sehingga tidak membentuk transaksi kedua.
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    return _jalankanDenganPemulihanMisuse<int>((database) => database.insert(
+          'outbox_is',
+          {
+            'aksi': aksi,
+            'kode_unik': kodeUnik,
+            'payload_json': payloadJson,
+            'status': 'PENDING',
+            'dibuat_pada': DateTime.now().toIso8601String(),
+          },
+          // Pemanggilan ulang kejadian yang sama memakai kode unik yang sama.
+          // Ganti jurnal lokalnya secara atomik lalu kirim ulang; server melakukan
+          // dedup berdasarkan kode ini sehingga tidak membentuk transaksi kedua.
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        ));
   }
 
   Future<List<Map<String, Object?>>> outboxIsPending() async {
-    final database = await db;
-    return database.query('outbox_is',
-        where: "status = 'PENDING'", orderBy: 'id ASC');
+    return _jalankanDenganPemulihanMisuse(
+      (database) => database.query('outbox_is',
+          where: "status = 'PENDING'", orderBy: 'id ASC'),
+    );
   }
 
   Future<void> outboxIsTandaiSukses(int id) async {
-    final database = await db;
-    await database.update(
-        'outbox_is', {'status': 'SYNCED', 'pesan_error': null},
-        where: 'id = ?', whereArgs: [id]);
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.update(
+          'outbox_is', {'status': 'SYNCED', 'pesan_error': null},
+          where: 'id = ?', whereArgs: [id]),
+    );
   }
 
   /// Penolakan bisnis server (bukan offline): status GAGAL permanen + pesan --
   /// tidak ikut retry berikutnya, tetap terlihat utk ditindak manual.
   Future<void> outboxIsTandaiGagal(int id, String pesan) async {
-    final database = await db;
-    await database.update(
-        'outbox_is', {'status': 'GAGAL', 'pesan_error': pesan},
-        where: 'id = ?', whereArgs: [id]);
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.update(
+          'outbox_is', {'status': 'GAGAL', 'pesan_error': pesan},
+          where: 'id = ?', whereArgs: [id]),
+    );
   }
 
   Future<void> outboxIsCatatPercobaan(int id, String pesan) async {
-    final database = await db;
-    await database.rawUpdate(
-        'UPDATE outbox_is SET percobaan = COALESCE(percobaan,0) + 1,'
-        ' pesan_error = ? WHERE id = ?',
-        [pesan, id]);
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.rawUpdate(
+          'UPDATE outbox_is SET percobaan = COALESCE(percobaan,0) + 1,'
+          ' pesan_error = ? WHERE id = ?',
+          [pesan, id]),
+    );
   }
 
   Future<int> jumlahOutboxIsPending() async {
@@ -1176,8 +1323,7 @@ class CoreDb {
   /// dulu" utk mencoba mengirim baris ITU saja segera setelah antre.
   Future<int> outboxMasterTambah(
       String aksi, String? kunci, String payloadJson) async {
-    final database = await db;
-    return database.transaction<int>((txn) async {
+    return _transaksiAman<int>((txn) async {
       if (kunci != null && kunci.isNotEmpty) {
         await txn.delete('outbox_master',
             // Koreksi user atas validasi GAGAL menggantikan payload lama juga;
@@ -1203,20 +1349,24 @@ class CoreDb {
   /// mengantre TIDAK boleh ikut terkirim -- kalau tetap terkirim, datanya
   /// lenyap di server justru setelah pengguna membatalkan penghapusannya.
   Future<int> outboxMasterHapusKunci(String kunci) async {
-    final database = await db;
-    return database.delete('outbox_master',
-        where: "status = 'PENDING' AND kunci = ?", whereArgs: [kunci]);
+    return _jalankanDenganPemulihanMisuse(
+      (database) => database.delete('outbox_master',
+          where: "status = 'PENDING' AND kunci = ?", whereArgs: [kunci]),
+    );
   }
 
   Future<void> outboxMasterHapus(int id) async {
-    final database = await db;
-    await database.delete('outbox_master', where: 'id = ?', whereArgs: [id]);
+    await _jalankanDenganPemulihanMisuse(
+      (database) =>
+          database.delete('outbox_master', where: 'id = ?', whereArgs: [id]),
+    );
   }
 
   Future<List<Map<String, Object?>>> outboxMasterPending() async {
-    final database = await db;
-    return database.query('outbox_master',
-        where: "status = 'PENDING'", orderBy: 'id ASC');
+    return _jalankanDenganPemulihanMisuse(
+      (database) => database.query('outbox_master',
+          where: "status = 'PENDING'", orderBy: 'id ASC'),
+    );
   }
 
   /// Ambil tepat satu mutasi berdasarkan id jurnal lokalnya.
@@ -1227,12 +1377,13 @@ class CoreDb {
   /// retry setelah restart; tanpa ini respons server yang hilang dapat membuat
   /// create terkirim dua kali dengan identitas mutasi berbeda.
   Future<Map<String, Object?>?> outboxMasterDenganId(int id) async {
-    final database = await db;
-    final hasil = await database.query(
-      'outbox_master',
-      where: 'id = ?',
-      whereArgs: [id],
-      limit: 1,
+    final hasil = await _jalankanDenganPemulihanMisuse(
+      (database) => database.query(
+        'outbox_master',
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      ),
     );
     return hasil.isEmpty ? null : hasil.first;
   }
@@ -1248,12 +1399,13 @@ class CoreDb {
     required String aksi,
     required String awalanKunci,
   }) async {
-    final database = await db;
-    return database.query(
-      'outbox_master',
-      where: "status IN ('PENDING','GAGAL') AND aksi = ? AND kunci LIKE ?",
-      whereArgs: [aksi, '$awalanKunci%'],
-      orderBy: 'id ASC',
+    return _jalankanDenganPemulihanMisuse(
+      (database) => database.query(
+        'outbox_master',
+        where: "status IN ('PENDING','GAGAL') AND aksi = ? AND kunci LIKE ?",
+        whereArgs: [aksi, '$awalanKunci%'],
+        orderBy: 'id ASC',
+      ),
     );
   }
 
@@ -1264,13 +1416,14 @@ class CoreDb {
     required String aksi,
     required String awalanKunci,
   }) async {
-    final database = await db;
-    return database.query(
-      'outbox_master',
-      where:
-          "status IN ('PENDING','GAGAL','SYNCED') AND aksi = ? AND kunci LIKE ?",
-      whereArgs: [aksi, '$awalanKunci%'],
-      orderBy: 'id ASC',
+    return _jalankanDenganPemulihanMisuse(
+      (database) => database.query(
+        'outbox_master',
+        where:
+            "status IN ('PENDING','GAGAL','SYNCED') AND aksi = ? AND kunci LIKE ?",
+        whereArgs: [aksi, '$awalanKunci%'],
+        orderBy: 'id ASC',
+      ),
     );
   }
 
@@ -1278,44 +1431,51 @@ class CoreDb {
   /// pasangan id server dengan bytes lokal sebagai fallback preview.
   Future<void> outboxMasterSimpanHasilServer(
       int id, Map<String, Object?> hasilServer) async {
-    final database = await db;
-    final baris = await database.query('outbox_master',
-        columns: ['payload_json'], where: 'id = ?', whereArgs: [id], limit: 1);
-    if (baris.isEmpty) return;
-    try {
-      final payload = Map<String, dynamic>.from(
-          jsonDecode('${baris.first['payload_json'] ?? '{}'}') as Map);
-      payload['_hasil_server'] = hasilServer;
-      await database.update(
-          'outbox_master', {'payload_json': jsonEncode(payload)},
-          where: 'id = ?', whereArgs: [id]);
-    } catch (_) {
-      // Payload lama/rusak dipertahankan untuk diagnosis.
-    }
+    await _jalankanDenganPemulihanMisuse((database) async {
+      final baris = await database.query('outbox_master',
+          columns: ['payload_json'],
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1);
+      if (baris.isEmpty) return;
+      try {
+        final payload = Map<String, dynamic>.from(
+            jsonDecode('${baris.first['payload_json'] ?? '{}'}') as Map);
+        payload['_hasil_server'] = hasilServer;
+        await database.update(
+            'outbox_master', {'payload_json': jsonEncode(payload)},
+            where: 'id = ?', whereArgs: [id]);
+      } catch (_) {
+        // Payload lama/rusak dipertahankan untuk diagnosis.
+      }
+    });
   }
 
   Future<void> outboxMasterTandaiSukses(int id) async {
-    final database = await db;
-    await database.update(
-        'outbox_master', {'status': 'SYNCED', 'pesan_error': null},
-        where: 'id = ?', whereArgs: [id]);
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.update(
+          'outbox_master', {'status': 'SYNCED', 'pesan_error': null},
+          where: 'id = ?', whereArgs: [id]),
+    );
   }
 
   /// Penolakan bisnis server (bukan offline): GAGAL permanen + pesan --
   /// tidak ikut retry berikutnya, tetap terlihat utk ditindak manual.
   Future<void> outboxMasterTandaiGagal(int id, String pesan) async {
-    final database = await db;
-    await database.update(
-        'outbox_master', {'status': 'GAGAL', 'pesan_error': pesan},
-        where: 'id = ?', whereArgs: [id]);
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.update(
+          'outbox_master', {'status': 'GAGAL', 'pesan_error': pesan},
+          where: 'id = ?', whereArgs: [id]),
+    );
   }
 
   Future<void> outboxMasterCatatPercobaan(int id, String pesan) async {
-    final database = await db;
-    await database.rawUpdate(
-        'UPDATE outbox_master SET percobaan = COALESCE(percobaan,0) + 1,'
-        ' pesan_error = ? WHERE id = ?',
-        [pesan, id]);
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.rawUpdate(
+          'UPDATE outbox_master SET percobaan = COALESCE(percobaan,0) + 1,'
+          ' pesan_error = ? WHERE id = ?',
+          [pesan, id]),
+    );
   }
 
   // ======================== ID SEMENTARA (OFFLINE) ========================
@@ -1325,50 +1485,54 @@ class CoreDb {
 
   /// Catat id sementara yang baru dipakai satu baris master offline.
   Future<void> idSementaraCatat(int idLokal, String entitas) async {
-    final database = await db;
-    await database.insert(
-      'id_sementara',
-      {
-        'id_lokal': idLokal,
-        'entitas': entitas,
-        'dibuat_pada': DateTime.now().toIso8601String(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.ignore,
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.insert(
+        'id_sementara',
+        {
+          'id_lokal': idLokal,
+          'entitas': entitas,
+          'dibuat_pada': DateTime.now().toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      ),
     );
   }
 
   /// Simpan hasil penukaran setelah baris pembuatnya berhasil terkirim.
   Future<void> idSementaraPetakan(int idLokal, int idServer) async {
-    final database = await db;
-    await database.update(
-      'id_sementara',
-      {
-        'id_server': idServer,
-        'dipetakan_pada': DateTime.now().toIso8601String(),
-      },
-      where: 'id_lokal = ?',
-      whereArgs: [idLokal],
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.update(
+        'id_sementara',
+        {
+          'id_server': idServer,
+          'dipetakan_pada': DateTime.now().toIso8601String(),
+        },
+        where: 'id_lokal = ?',
+        whereArgs: [idLokal],
+      ),
     );
   }
 
   /// Id server untuk satu id sementara, atau null bila baris pembuatnya belum
   /// terkirim (rujukan yang memakainya HARUS ditahan dulu).
   Future<int?> idSementaraCari(int idLokal) async {
-    final database = await db;
-    final hasil = await database.query('id_sementara',
-        columns: ['id_server'],
-        where: 'id_lokal = ?',
-        whereArgs: [idLokal],
-        limit: 1);
+    final hasil = await _jalankanDenganPemulihanMisuse(
+      (database) => database.query('id_sementara',
+          columns: ['id_server'],
+          where: 'id_lokal = ?',
+          whereArgs: [idLokal],
+          limit: 1),
+    );
     if (hasil.isEmpty) return null;
     return (hasil.first['id_server'] as num?)?.toInt();
   }
 
   /// Seluruh pemetaan yang sudah selesai -- dipakai menukar rujukan secara borongan.
   Future<Map<int, int>> idSementaraTerpetakan() async {
-    final database = await db;
-    final hasil = await database.query('id_sementara',
-        columns: ['id_lokal', 'id_server'], where: 'id_server IS NOT NULL');
+    final hasil = await _jalankanDenganPemulihanMisuse(
+      (database) => database.query('id_sementara',
+          columns: ['id_lokal', 'id_server'], where: 'id_server IS NOT NULL'),
+    );
     return {
       for (final r in hasil)
         (r['id_lokal'] as num).toInt(): (r['id_server'] as num).toInt(),
@@ -1377,41 +1541,44 @@ class CoreDb {
 
   /// Berapa baris yang masih menunggu id server (indikator + pagar pengiriman).
   Future<int> jumlahIdSementaraTertunda() async {
-    final database = await db;
-    final hasil = await database.rawQuery(
-        'SELECT COUNT(*) AS n FROM id_sementara WHERE id_server IS NULL');
+    final hasil = await _jalankanDenganPemulihanMisuse(
+      (database) => database.rawQuery(
+          'SELECT COUNT(*) AS n FROM id_sementara WHERE id_server IS NULL'),
+    );
     return (hasil.first['n'] as int?) ?? 0;
   }
 
   /// Bersihkan pemetaan lama yang sudah tidak dirujuk siapa pun.
   Future<void> idSementaraBersihkan({int simpanHari = 30}) async {
-    final database = await db;
     final batas =
         DateTime.now().subtract(Duration(days: simpanHari)).toIso8601String();
-    await database.delete('id_sementara',
-        where: 'id_server IS NOT NULL AND dipetakan_pada < ?',
-        whereArgs: [batas]);
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.delete('id_sementara',
+          where: 'id_server IS NOT NULL AND dipetakan_pada < ?',
+          whereArgs: [batas]),
+    );
   }
 
   Future<int> jumlahOutboxMasterPending() async {
-    final database = await db;
-    final hasil = await database.rawQuery(
-        "SELECT COUNT(*) AS n FROM outbox_master WHERE status = 'PENDING'");
+    final hasil = await _jalankanDenganPemulihanMisuse(
+      (database) => database.rawQuery(
+          "SELECT COUNT(*) AS n FROM outbox_master WHERE status = 'PENDING'"),
+    );
     return (hasil.first['n'] as int?) ?? 0;
   }
 
   /// Baris GAGAL permanen terakhir -- bahan tampilan "perlu perhatian" di UI.
   Future<List<Map<String, Object?>>> outboxMasterGagal({int batas = 20}) async {
-    final database = await db;
-    return database.query('outbox_master',
-        where: "status = 'GAGAL'", orderBy: 'id DESC', limit: batas);
+    return _jalankanDenganPemulihanMisuse(
+      (database) => database.query('outbox_master',
+          where: "status = 'GAGAL'", orderBy: 'id DESC', limit: batas),
+    );
   }
 
   // ============================== PRODUK CACHE ==============================
 
   Future<void> replaceProdukCache(List<Map<String, Object?>> baris) async {
-    final database = await db;
-    await database.transaction((txn) async {
+    await _transaksiAman((txn) async {
       await txn.delete('produk_cache');
       final batch = txn.batch();
       for (final b in baris) {
@@ -1512,13 +1679,14 @@ class CoreDb {
   /// Jalur ini dipakai POS yang memuat katalog per halaman/kata kunci.
   Future<void> upsertProdukCache(List<Map<String, Object?>> baris) async {
     if (baris.isEmpty) return;
-    final database = await db;
-    final batch = database.batch();
-    for (final b in baris) {
-      batch.insert('produk_cache', b,
-          conflictAlgorithm: ConflictAlgorithm.replace);
-    }
-    await batch.commit(noResult: true);
+    await _jalankanDenganPemulihanMisuse((database) async {
+      final batch = database.batch();
+      for (final b in baris) {
+        batch.insert('produk_cache', b,
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      await batch.commit(noResult: true);
+    });
   }
 
   /// Dipakai semua konteks JUAL/penjualan (Kasir, Pesanan, picker pencarian
@@ -1536,7 +1704,6 @@ class CoreDb {
     int? limit,
     int offset = 0,
   }) async {
-    final database = await db;
     final kata = keyword.trim().toLowerCase();
     var where =
         "aktif = 1 AND (jenis_item IS NULL OR jenis_item NOT IN ('BAHAN','EKSTRA'))";
@@ -1547,16 +1714,18 @@ class CoreDb {
       final pola = '%$kata%';
       whereArgs.addAll([pola, pola, pola]);
     }
-    return database.query(
-      'produk_cache',
-      where: where,
-      whereArgs: whereArgs,
-      // Pembukaan POS tanpa kata kunci memakai primary key sehingga SQLite
-      // dapat berhenti segera sesudah [limit] baris, tanpa menyortir seluruh
-      // cache katalog yang dapat berisi puluhan ribu produk.
-      orderBy: kata.isEmpty ? 'id ASC' : 'nama ASC',
-      limit: limit,
-      offset: offset,
+    return _jalankanDenganPemulihanMisuse(
+      (database) => database.query(
+        'produk_cache',
+        where: where,
+        whereArgs: whereArgs,
+        // Pembukaan POS tanpa kata kunci memakai primary key sehingga SQLite
+        // dapat berhenti segera sesudah [limit] baris, tanpa menyortir seluruh
+        // cache katalog yang dapat berisi puluhan ribu produk.
+        orderBy: kata.isEmpty ? 'id ASC' : 'nama ASC',
+        limit: limit,
+        offset: offset,
+      ),
     );
   }
 
@@ -1573,7 +1742,6 @@ class CoreDb {
     int limit = 15,
     int offset = 0,
   }) async {
-    final database = await db;
     final syarat = <String>[];
     final argumen = <Object?>[];
     final kata = keyword.trim().toLowerCase();
@@ -1606,23 +1774,27 @@ class CoreDb {
       argumen.add(pem.toLowerCase());
     }
     try {
-      return await database.query(
-        'produk_cache',
-        where: syarat.isEmpty ? null : syarat.join(' AND '),
-        whereArgs: argumen.isEmpty ? null : argumen,
-        orderBy: 'nama COLLATE NOCASE ASC, id ASC',
-        limit: limit,
-        offset: offset,
-      );
-    } catch (_) {
-      try {
-        return await database.query(
+      return await _jalankanDenganPemulihanMisuse(
+        (database) => database.query(
           'produk_cache',
           where: syarat.isEmpty ? null : syarat.join(' AND '),
           whereArgs: argumen.isEmpty ? null : argumen,
-          orderBy: 'id ASC',
+          orderBy: 'nama COLLATE NOCASE ASC, id ASC',
           limit: limit,
           offset: offset,
+        ),
+      );
+    } catch (_) {
+      try {
+        return await _jalankanDenganPemulihanMisuse(
+          (database) => database.query(
+            'produk_cache',
+            where: syarat.isEmpty ? null : syarat.join(' AND '),
+            whereArgs: argumen.isEmpty ? null : argumen,
+            orderBy: 'id ASC',
+            limit: limit,
+            offset: offset,
+          ),
         );
       } catch (e) {
         if (kDebugMode) {
@@ -1763,12 +1935,13 @@ class CoreDb {
   /// Dipakai sesaat sesudah Stok Opname dan oleh polling perubahan stok dari
   /// kasir lain, sehingga semua layar local-first membaca angka yang sama.
   Future<int> produkCachePerbaruiStok(int produkId, num stok) async {
-    final database = await db;
-    return database.update(
-      'produk_cache',
-      <String, Object?>{'stok': stok.toDouble()},
-      where: 'id = ?',
-      whereArgs: <Object?>[produkId],
+    return _jalankanDenganPemulihanMisuse(
+      (database) => database.update(
+        'produk_cache',
+        <String, Object?>{'stok': stok.toDouble()},
+        where: 'id = ?',
+        whereArgs: <Object?>[produkId],
+      ),
     );
   }
 
@@ -1778,8 +1951,7 @@ class CoreDb {
   /// diunduh. Baris yang sudah hilang/nonaktif di server ikut dibersihkan,
   /// sementara kegagalan unduh tidak menyentuh cache lama.
   Future<void> replaceAnggotaCache(List<Map<String, Object?>> baris) async {
-    final database = await db;
-    await database.transaction((txn) async {
+    await _transaksiAman((txn) async {
       await txn.delete('anggota_cache');
       final batch = txn.batch();
       for (final b in baris) {
@@ -1791,13 +1963,14 @@ class CoreDb {
   }
 
   Future<void> upsertAnggotaCache(List<Map<String, Object?>> baris) async {
-    final database = await db;
-    final batch = database.batch();
-    for (final b in baris) {
-      batch.insert('anggota_cache', b,
-          conflictAlgorithm: ConflictAlgorithm.replace);
-    }
-    await batch.commit(noResult: true);
+    await _jalankanDenganPemulihanMisuse((database) async {
+      final batch = database.batch();
+      for (final b in baris) {
+        batch.insert('anggota_cache', b,
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+      await batch.commit(noResult: true);
+    });
   }
 
   /// Jumlah member di cache offline (opsional berfilter kata kunci, filter
@@ -1871,7 +2044,6 @@ class CoreDb {
 
   Future<int> simpanTransaksiPending(String kodeUnik, String payloadJson,
       {String? akunKunci, int? tokoId, String? idPerangkat}) async {
-    final database = await db;
     // `kode_unik` juga menjadi idempotency key server. Saat kasir memuat
     // kembali pesanan tertahan, kode draft yang sama memang WAJIB dipakai
     // kembali agar server memperbarui draft, bukan membuat transaksi baru.
@@ -1881,23 +2053,25 @@ class CoreDb {
     // request sempat dikirim. REPLACE aman di sini karena satu kode hanya boleh
     // mempunyai satu payload/status outbox terbaru.
     final sekarang = DateTime.now().toIso8601String();
-    final id = await database.insert(
-      'transaksi_pending',
-      {
-        'kode_unik': kodeUnik,
-        'payload_json': payloadJson,
-        'status': 'PENDING',
-        'pesan_error': null,
-        'dibuat_pada': sekarang,
-        'akun_kunci': akunKunci,
-        'toko_id': tokoId,
-        'id_perangkat': idPerangkat,
-        'percobaan': 0,
-        'terakhir_dicoba': null,
-        'disinkronkan_pada': null,
-        'diperbarui_pada': sekarang,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
+    final id = await _jalankanDenganPemulihanMisuse(
+      (database) => database.insert(
+        'transaksi_pending',
+        {
+          'kode_unik': kodeUnik,
+          'payload_json': payloadJson,
+          'status': 'PENDING',
+          'pesan_error': null,
+          'dibuat_pada': sekarang,
+          'akun_kunci': akunKunci,
+          'toko_id': tokoId,
+          'id_perangkat': idPerangkat,
+          'percobaan': 0,
+          'terakhir_dicoba': null,
+          'disinkronkan_pada': null,
+          'diperbarui_pada': sekarang,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      ),
     );
     // DB utama sudah committed. Buat salinan kedua sebelum request server.
     await _cadangkanBarisTransaksi(kodeUnik);
@@ -1915,30 +2089,32 @@ class CoreDb {
   /// SEBELUM dicetak, dan memperingatkan kasir bila ternyata berbeda.
   Future<void> simpanHasilServerTransaksi(
       String kodeUnik, Map<String, dynamic> hasil) async {
-    final database = await db;
-    await database.update(
-        'transaksi_pending',
-        {
-          'hasil_server_json': jsonEncode(hasil),
-          'diperbarui_pada': DateTime.now().toIso8601String(),
-        },
-        where: 'kode_unik = ?',
-        whereArgs: [kodeUnik]);
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.update(
+          'transaksi_pending',
+          {
+            'hasil_server_json': jsonEncode(hasil),
+            'diperbarui_pada': DateTime.now().toIso8601String(),
+          },
+          where: 'kode_unik = ?',
+          whereArgs: [kodeUnik]),
+    );
   }
 
   Future<void> tandaiTransaksiSinkron(String kodeUnik) async {
-    final database = await db;
     final sekarang = DateTime.now().toIso8601String();
-    await database.update(
-        'transaksi_pending',
-        {
-          'status': 'SYNCED',
-          'pesan_error': null,
-          'disinkronkan_pada': sekarang,
-          'diperbarui_pada': sekarang,
-        },
-        where: 'kode_unik = ?',
-        whereArgs: [kodeUnik]);
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.update(
+          'transaksi_pending',
+          {
+            'status': 'SYNCED',
+            'pesan_error': null,
+            'disinkronkan_pada': sekarang,
+            'diperbarui_pada': sekarang,
+          },
+          where: 'kode_unik = ?',
+          whereArgs: [kodeUnik]),
+    );
     await _cadangkanBarisTransaksi(kodeUnik);
   }
 
@@ -2254,9 +2430,8 @@ class CoreDb {
     String kodeUnik, {
     required String pelaku,
   }) async {
-    final database = await db;
     final sekarang = DateTime.now().toIso8601String();
-    final terhapus = await database.transaction((txn) async {
+    final terhapus = await _transaksiAman<bool>((txn) async {
       final rows = await txn.query(
         'transaksi_pending',
         columns: const ['kode_unik'],
@@ -2297,9 +2472,8 @@ class CoreDb {
         .toList();
     if (kode.isEmpty) return 0;
 
-    final database = await db;
     final tanda = List.filled(kode.length, '?').join(',');
-    final terhapus = await database.transaction((txn) async {
+    final terhapus = await _transaksiAman<List<String>>((txn) async {
       final rows = await txn.query(
         'transaksi_pending',
         columns: const ['kode_unik'],
@@ -2450,9 +2624,8 @@ class CoreDb {
   }
 
   Future<void> simpanCacheReferensi(String kunci, String nilaiJson) async {
-    final database = await db;
     final daftar = await _uraiDaftarReferensi(nilaiJson);
-    await database.transaction((txn) async {
+    await _transaksiAman((txn) async {
       await txn.insert(
         'cache_referensi',
         {
@@ -2468,9 +2641,10 @@ class CoreDb {
 
   Future<String?> ambilCacheReferensi(String kunci) async {
     try {
-      final database = await db;
-      final hasil = await database
-          .query('cache_referensi', where: 'kunci = ?', whereArgs: [kunci]);
+      final hasil = await _jalankanDenganPemulihanMisuse(
+        (database) => database
+            .query('cache_referensi', where: 'kunci = ?', whereArgs: [kunci]),
+      );
       if (hasil.isEmpty) return null;
       return hasil.first['nilai_json'] as String?;
     } catch (_) {
@@ -2488,10 +2662,15 @@ class CoreDb {
   }) async {
     if (limit <= 0 || offset < 0) return null;
     try {
-      final database = await db;
-      final hitungIndeks = await database.rawQuery(
-          'SELECT COUNT(*) AS jumlah FROM cache_referensi_baris WHERE kunci = ?',
-          [kunci]);
+      var database = await db;
+      final hitungIndeks = await _jalankanDenganPemulihanMisuse(
+        (dbAktif) async {
+          database = dbAktif;
+          return dbAktif.rawQuery(
+              'SELECT COUNT(*) AS jumlah FROM cache_referensi_baris WHERE kunci = ?',
+              [kunci]);
+        },
+      );
       final jumlah = hitungIndeks.isEmpty
           ? 0
           : (hitungIndeks.first['jumlah'] as num).toInt();
@@ -2500,8 +2679,9 @@ class CoreDb {
         if (nilai == null) return null;
         final daftar = await _uraiDaftarReferensi(nilai);
         if (daftar == null) return null;
-        await database
-            .transaction((txn) => _indeksDaftarReferensi(txn, kunci, daftar));
+        await _transaksiAman(
+            (txn) => _indeksDaftarReferensi(txn, kunci, daftar));
+        database = await db;
       }
       final hitungAktif = await database.rawQuery('''
             SELECT COUNT(*) AS jumlah FROM cache_referensi_baris
@@ -2810,9 +2990,10 @@ class CoreDb {
   Future<Map<String, Object?>?> _bacaSesiKasAktif() async {
     for (int coba = 0; coba < 3; coba++) {
       try {
-        final database = await db;
-        final hasil = await database.query('sesi_kas_lokal',
-            where: "status = 'BUKA'", orderBy: 'dibuka_pada DESC', limit: 1);
+        final hasil = await _jalankanDenganPemulihanMisuse(
+          (database) => database.query('sesi_kas_lokal',
+              where: "status = 'BUKA'", orderBy: 'dibuka_pada DESC', limit: 1),
+        );
         return hasil.isEmpty ? null : hasil.first;
       } catch (e) {
         if (kesalahanPemakaianSqlite(e) && coba < 2) {
@@ -2834,17 +3015,18 @@ class CoreDb {
   /// (kolom `disinkronkan` sudah ada di skema sejak awal tapi sebelumnya tidak pernah dipakai).
   Future<void> bukaSesiKasLokal(String kode, double modalAwal,
       {bool disinkronkan = false}) async {
-    final database = await db;
-    await database.insert(
-      'sesi_kas_lokal',
-      {
-        'kode': kode,
-        'status': 'BUKA',
-        'modal_awal': modalAwal,
-        'dibuka_pada': DateTime.now().toIso8601String(),
-        'disinkronkan': disinkronkan ? 1 : 0,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.insert(
+        'sesi_kas_lokal',
+        {
+          'kode': kode,
+          'status': 'BUKA',
+          'modal_awal': modalAwal,
+          'dibuka_pada': DateTime.now().toIso8601String(),
+          'disinkronkan': disinkronkan ? 1 : 0,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      ),
     );
     sesiKasVersi.value++;
   }
@@ -2872,21 +3054,23 @@ class CoreDb {
 
   Future<List<Map<String, Object?>>> _bacaSesiKasLokalBelumSinkron() async {
     try {
-      final database = await db;
-      return await database.query(
-        'sesi_kas_lokal',
-        where: 'status = ? AND disinkronkan = ?',
-        whereArgs: const ['BUKA', 0],
+      return await _jalankanDenganPemulihanMisuse(
+        (database) => database.query(
+          'sesi_kas_lokal',
+          where: 'status = ? AND disinkronkan = ?',
+          whereArgs: const ['BUKA', 0],
+        ),
       );
     } catch (e) {
       if (kesalahanPemakaianSqlite(e)) {
         await Future<void>.delayed(const Duration(milliseconds: 150));
         try {
-          final database = await db;
-          return await database.query(
-            'sesi_kas_lokal',
-            where: 'status = ? AND disinkronkan = ?',
-            whereArgs: const ['BUKA', 0],
+          return await _jalankanDenganPemulihanMisuse(
+            (database) => database.query(
+              'sesi_kas_lokal',
+              where: 'status = ? AND disinkronkan = ?',
+              whereArgs: const ['BUKA', 0],
+            ),
           );
         } catch (_) {
           return const [];
@@ -2897,28 +3081,31 @@ class CoreDb {
   }
 
   Future<void> tandaiSesiKasTersinkron(String kode) async {
-    final database = await db;
-    await database.update('sesi_kas_lokal', {'disinkronkan': 1},
-        where: 'kode = ?', whereArgs: [kode]);
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.update('sesi_kas_lokal', {'disinkronkan': 1},
+          where: 'kode = ?', whereArgs: [kode]),
+    );
   }
 
   Future<void> tutupSesiKasLokal(String kode) async {
-    final database = await db;
-    await database.update(
-      'sesi_kas_lokal',
-      {'status': 'TUTUP', 'ditutup_pada': DateTime.now().toIso8601String()},
-      where: 'kode = ?',
-      whereArgs: [kode],
+    await _jalankanDenganPemulihanMisuse(
+      (database) => database.update(
+        'sesi_kas_lokal',
+        {'status': 'TUTUP', 'ditutup_pada': DateTime.now().toIso8601String()},
+        where: 'kode = ?',
+        whereArgs: [kode],
+      ),
     );
     sesiKasVersi.value++;
   }
 
   Future<void> tutupSemuaSesiKasLokal() async {
-    final database = await db;
-    final jumlah = await database.update(
-      'sesi_kas_lokal',
-      {'status': 'TUTUP', 'ditutup_pada': DateTime.now().toIso8601String()},
-      where: "status = 'BUKA'",
+    final jumlah = await _jalankanDenganPemulihanMisuse(
+      (database) => database.update(
+        'sesi_kas_lokal',
+        {'status': 'TUTUP', 'ditutup_pada': DateTime.now().toIso8601String()},
+        where: "status = 'BUKA'",
+      ),
     );
     if (jumlah > 0) sesiKasVersi.value++;
   }

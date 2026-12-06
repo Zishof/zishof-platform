@@ -1301,12 +1301,16 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
       // ditulis ke perangkat lalu dikirim, sehingga entri massal tidak hilang
       // ketika sinyal putus di tengah pekerjaan. Aman diantre karena id balasan
       // server TIDAK dipakai di sini -- layarnya hanya menutup diri.
+      final idTokoRiwayat = Sesi.instance.idTokoTerpilih;
+      final kunciCacheRiwayat = idTokoRiwayat == null || idTokoRiwayat <= 0
+          ? 'master:kulakan_faktur'
+          : 'master:kulakan_faktur:$idTokoRiwayat';
       final hasil = await prosesSimpanMaster(
         context,
         aksi: 'kulakan_faktur_simpan',
         kunci:
-            'kulakan_faktur:bulk:${Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId ?? 0}:${_faktur.text.trim().toLowerCase()}',
-        cacheKey: 'master:kulakan_faktur',
+            'kulakan_faktur:bulk:${idTokoRiwayat ?? Sesi.instance.tokoId ?? 0}:${_faktur.text.trim().toLowerCase()}',
+        cacheKey: kunciCacheRiwayat,
         rowLokal: {
           'nomorFaktur': _faktur.text.trim(),
           'tanggalFaktur':

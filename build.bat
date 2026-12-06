@@ -217,6 +217,8 @@ $notesContent = @"
    - Pembersihan draf lokal usang bernilai Rp 0 yang sudah tercatat di server.
 4. **Sinkronisasi Multi-Toko (Pusat & Cabang)**:
    - Pemilih toko di bilah atas menyinkronkan penuh Dashboard, Produk, Kulakan, dan Laporan sesuai toko aktif, serta mereset sesi toko saat keluar akun.
+5. **Stabilitas Database Lokal & Bulk Entry Faktur Kulakan (Windows SQLite FFI)**:
+   - Mencegah kerusakan pegangan koneksi lintas-engine (`SQLITE_MISUSE / code 21` pada `BEGIN IMMEDIATE`), mengisolasi koneksi snapshot `VACUUM INTO`, serta memulihkan koneksi FFI otomatis tanpa kehilangan data saat Posting Bulk Entry Faktur puluhan baris.
 "@
 Set-Content -LiteralPath $notesPath -Value $notesContent -Encoding UTF8
 
