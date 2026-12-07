@@ -1120,16 +1120,66 @@ class MasterOffline {
   /// berbeda oleh layar bila mau. [kunci] ikut disimpan sebagai `_kunci`
   /// supaya baris (terutama create tanpa id) tetap bisa menampilkan
   /// indikator per-baris (lihat kunciBarisMaster).
-  static Future<void> _bersihkanDrafKulakanDuplikatLokal(String? kunci) async {
-    if (kunci == null || kunci.isEmpty) return;
+  /// Hapus satu draf faktur kulakan lokal yang belum tercatat di server
+  /// (berstatus PENDING atau GAGAL) atas permintaan eksplisit pengguna, beserta
+  /// baris optimistisnya pada seluruh variasi cache `master:kulakan_faktur*`.
+  static Future<void> hapusDrafKulakanLokal({
+    int? outboxId,
+    String? kunci,
+    String? nomorFaktur,
+  }) async {
+    if (outboxId != null) {
+      await CoreDb.instance.outboxMasterHapus(outboxId);
+    }
+    if (kunci != null && kunci.isNotEmpty) {
+      await CoreDb.instance.outboxMasterHapusKunci(kunci);
+      try {
+        final aktif = await CoreDb.instance.outboxMasterAktif(
+          aksi: 'kulakan_faktur_simpan',
+          awalanKunci: kunci,
+        );
+        for (final r in aktif) {
+          final id = (r['id'] as num?)?.toInt();
+          if (id != null && '${r['kunci'] ?? ''}' == kunci) {
+            await CoreDb.instance.outboxMasterHapus(id);
+          }
+        }
+      } catch (_) {}
+    }
+    await _bersihkanDrafKulakanDuplikatLokal(kunci, nomorFaktur: nomorFaktur);
+    await _muatUlangHitunganAman();
+  }
+
+  static Future<void> _bersihkanDrafKulakanDuplikatLokal(
+    String? kunci, {
+    String? nomorFaktur,
+  }) async {
+    final noTarget = (nomorFaktur ?? '').trim().toLowerCase();
+    if ((kunci == null || kunci.isEmpty) && noTarget.isEmpty) return;
     try {
-      for (final ck in const ['master:kulakan_faktur']) {
+      final semuaCache = await CoreDb.instance.listCacheReferensi();
+      final kandidat = <String>{
+        'master:kulakan_faktur',
+        for (final r in semuaCache)
+          if ('${r['kunci'] ?? ''}'.startsWith('master:kulakan_faktur'))
+            '${r['kunci']}',
+      };
+      for (final ck in kandidat) {
         final tersimpan = await CoreDb.instance.ambilCacheReferensi(ck);
         if (tersimpan == null) continue;
         final daftar = List<dynamic>.from(jsonDecode(tersimpan) as List);
         final awal = daftar.length;
-        daftar.removeWhere(
-            (e) => e is Map && e['fakturId'] == null && e['_kunci'] == kunci);
+        daftar.removeWhere((e) {
+          if (e is! Map || e['fakturId'] != null) return false;
+          if (kunci != null && kunci.isNotEmpty && e['_kunci'] == kunci) {
+            return true;
+          }
+          if (noTarget.isNotEmpty &&
+              '${e['nomorFaktur'] ?? ''}'.trim().toLowerCase() == noTarget) {
+            return true;
+          }
+          return false;
+        });
         if (daftar.length != awal) {
           await CoreDb.instance.simpanCacheReferensi(ck, jsonEncode(daftar));
         }
@@ -1372,9 +1422,16 @@ class MasterOffline {
         }
       }
       if (fakturId != null || nomorFaktur.isNotEmpty) {
-        final tersimpan = await CoreDb.instance
-            .ambilCacheReferensi('master:kulakan_faktur');
-        if (tersimpan != null) {
+        final semuaCache = await CoreDb.instance.listCacheReferensi();
+        final kandidat = <String>{
+          'master:kulakan_faktur',
+          for (final r in semuaCache)
+            if ('${r['kunci'] ?? ''}'.startsWith('master:kulakan_faktur'))
+              '${r['kunci']}',
+        };
+        for (final ck in kandidat) {
+          final tersimpan = await CoreDb.instance.ambilCacheReferensi(ck);
+          if (tersimpan == null) continue;
           try {
             final daftar =
                 List<dynamic>.from(jsonDecode(tersimpan) as List);
@@ -1401,8 +1458,8 @@ class MasterOffline {
               }
             }
             if (berubah) {
-              await CoreDb.instance.simpanCacheReferensi(
-                  'master:kulakan_faktur', jsonEncode(daftar));
+              await CoreDb.instance
+                  .simpanCacheReferensi(ck, jsonEncode(daftar));
             }
           } catch (_) {}
         }

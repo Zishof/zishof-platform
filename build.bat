@@ -221,6 +221,10 @@ $notesContent = @"
    - **Auto-Save Draft Otomatis & Export Draft ke Excel** pada *Bulk Entry Faktur Kulakan*: setiap ketikan baris tersimpan otomatis ke perangkat (di luar SQLite) sehingga draf tidak pernah hilang walau aplikasi ditutup, laptop restart, atau selesai update, dilengkapi tombol **Export Draft ke Excel** dan **Salin Draft**.
    - **Jalur Cadangan Langsung ke Server (`Direct-to-Server Fallback`)** & pemulihan koneksi SQLite FFI (`SQLITE_MISUSE / code 21` pada `BEGIN IMMEDIATE`), sehingga penyimpanan faktur maupun master tetap sukses ke server tanpa terblokir kendala database lokal.
    - **Perbarui Otomatis 1-Klik dari Dalam Aplikasi**: aplikasi mengenali rilis `pos-desktop-v*` sesuai varian secara *fail-closed*, memverifikasi SHA-256, memasang pembaruan secara senyap, dan membuka kembali POS otomatis.
+6. **Pemulihan Draf Faktur Kulakan Lokal & Penyempurnaan Popup Asal Angka Laporan**:
+   - Faktur kulakan lokal yang tertahan validasi server kini menampilkan **alasan penolakan secara spesifik**, **seluruh rincian item draf lokal**, serta tombol **Buka & Perbaiki di Bulk Entry** (tanpa ketik ulang) dan **Hapus Draf Lokal**.
+   - Validasi pra-posting pada *Bulk Entry* mencegah perubahan `Harga Jual` di bawah `HPP unit` serta menjaga nilai `Diskon Baris` pada barang multi-qty tidak bergeser ke `Harga Jual`.
+   - Popup **Asal Angka** laporan menampilkan **scrollbar horizontal** penuh agar kolom `Qty`, `Harga`, dan `Total Produk` selalu terlihat utuh serta menyembunyikan tombol *Buka Voucher Jurnal* pada laporan non-akuntansi.
 "@
 Set-Content -LiteralPath $notesPath -Value $notesContent -Encoding UTF8
 
@@ -236,7 +240,7 @@ if (-not $SkipPush) {
     }
     if ($diffExit -eq 1) {
         Invoke-NativeCommand -ErrorMessage 'git commit gagal.' -Command {
-            & git commit -m "release(pos-desktop): v$versi+$buildNo proteksi HPP diskon kulakan nahl, koreksi metode bayar, master cepat, dan sinkron multi-toko"
+            & git commit -m "release(pos-desktop): v$versi+$buildNo pemulihan draf kulakan lokal, validasi HPP bulk entry, dan perbaikan tampilan Asal Angka"
         } | Out-Null
     } elseif ($diffExit -ne 0) {
         throw "Pemeriksaan git diff --cached gagal (exit code: $diffExit)."

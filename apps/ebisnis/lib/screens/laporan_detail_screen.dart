@@ -1224,13 +1224,19 @@ class _TabelLaporanState extends State<_TabelLaporan> {
       final dimensi = (adaRentang && !apakahKolomPenyesuaian)
           ? _dimensiBaris(kolom, baris, widget.idLaporan, kolomKe)
           : const <String, dynamic>{};
-      // Deteksi nomor jurnal atau bukti transaksi
+      // Deteksi nomor jurnal atau bukti transaksi (HANYA kolom teks nomor jurnal/bukti,
+      // jangan pernah mencocokkan kolom angka hitungan seperti "Total Transaksi Penerimaan").
       String noJurnalDitemukan = '';
       for (var ci = 0; ci < kolom.length; ci++) {
-        final labelCol = '${kolom[ci]['l'] ?? ''}'.toLowerCase();
-        if (labelCol.contains('jurnal') ||
-            labelCol.contains('bukti') ||
-            labelCol.contains('transaksi')) {
+        final tipeCol = '${kolom[ci]['t'] ?? 'text'}'.toLowerCase();
+        if (tipeCol != 'text') continue;
+        final labelCol = '${kolom[ci]['l'] ?? ''}'.toLowerCase().trim();
+        final adalahKolomJurnal = labelCol.contains('jurnal') ||
+            labelCol.contains('no. bukti') ||
+            labelCol.contains('nomor bukti') ||
+            labelCol.contains('kode bukti') ||
+            labelCol == 'bukti';
+        if (adalahKolomJurnal) {
           if (ci < baris.length &&
               baris[ci] != null &&
               '${baris[ci]}'.trim().isNotEmpty &&
@@ -1264,8 +1270,8 @@ class _TabelLaporanState extends State<_TabelLaporan> {
         builder: (c) => AlertDialog(
           title: Text('Asal Angka: $judul'),
           content: SizedBox(
-            width: dimensi.isEmpty ? 500 : 860,
-            height: dimensi.isEmpty ? null : 460,
+            width: dimensi.isEmpty ? 500 : 980,
+            height: dimensi.isEmpty ? null : 500,
             child: SingleChildScrollView(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 for (var i = 0; i < kolom.length; i++)
@@ -3235,22 +3241,55 @@ Map<String, dynamic> _dimensiBaris(List<Map<String, dynamic>> kolom,
 }
 
 /// Daftar transaksi penyusun satu angka laporan.
-class _RincianTransaksi extends StatelessWidget {
+class _RincianTransaksi extends StatefulWidget {
   final Map<String, dynamic> payloadFilter;
   final Map<String, dynamic> dimensi;
 
   const _RincianTransaksi({required this.payloadFilter, required this.dimensi});
 
   @override
-  Widget build(BuildContext context) {
+  State<_RincianTransaksi> createState() => _RincianTransaksiState();
+}
+
+class _RincianTransaksiState extends State<_RincianTransaksi> {
+  final ScrollController _scrollHorizontal = ScrollController();
+  late Future<Map<String, dynamic>> _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _muat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _RincianTransaksi oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.payloadFilter != widget.payloadFilter ||
+        oldWidget.dimensi != widget.dimensi) {
+      _future = _muat();
+    }
+  }
+
+  Future<Map<String, dynamic>> _muat() {
     final payload = <String, dynamic>{
-      'tglMulai': payloadFilter['tglMulai'],
-      'tglSampai': payloadFilter['tglSampai'],
-      'tokoId': payloadFilter['tokoId'],
-      ...dimensi,
+      'tglMulai': widget.payloadFilter['tglMulai'],
+      'tglSampai': widget.payloadFilter['tglSampai'],
+      'tokoId': widget.payloadFilter['tokoId'],
+      ...widget.dimensi,
     };
+    return ApiClient.instance.aksi('laporan_rincian_transaksi', payload);
+  }
+
+  @override
+  void dispose() {
+    _scrollHorizontal.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return FutureBuilder<Map<String, dynamic>>(
-      future: ApiClient.instance.aksi('laporan_rincian_transaksi', payload),
+      future: _future,
       builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
           return const Padding(
@@ -3278,53 +3317,97 @@ class _RincianTransaksi extends StatelessWidget {
         }
         final rp = NumberFormat.currency(
             locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
-        final rincianPiutang = dimensi['hanyaPiutang'] == true;
+        final fmtQty = NumberFormat('#,##0.##', 'id_ID');
+        final rincianPiutang = widget.dimensi['hanyaPiutang'] == true;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: AppPagedDataTable(
-                columnSpacing: 18,
-                headingRowHeight: 34,
-                dataRowMinHeight: 30,
-                dataRowMaxHeight: 40,
-                columns: [
-                  const DataColumn(label: Text('Waktu')),
-                  const DataColumn(label: Text('No. Nota')),
-                  const DataColumn(label: Text('Kasir')),
-                  const DataColumn(label: Text('Pelanggan')),
-                  const DataColumn(label: Text('Produk')),
-                  if (rincianPiutang) ...const [
-                    DataColumn(label: Text('Metode Pembayaran')),
-                    DataColumn(label: Text('Jenis Piutang')),
-                    DataColumn(label: Text('Piutang Faktur'), numeric: true),
-                  ],
-                  const DataColumn(label: Text('Qty'), numeric: true),
-                  const DataColumn(label: Text('Harga'), numeric: true),
-                  const DataColumn(label: Text('Total Produk'), numeric: true),
-                ],
-                rows: [
-                  for (final r in data)
-                    DataRow(cells: [
-                      DataCell(Text('${r['waktu'] ?? ''}'.split('.').first)),
-                      DataCell(Text('${r['nota'] ?? ''}')),
-                      DataCell(Text('${r['kasir'] ?? ''}')),
-                      DataCell(Text('${r['pelanggan'] ?? ''}')),
-                      DataCell(Text('${r['produk'] ?? ''}')),
-                      if (rincianPiutang) ...[
-                        DataCell(Text('${r['metode'] ?? ''}')),
-                        DataCell(Text('${r['jenisPiutang'] ?? ''}')),
-                        DataCell(Text(rp.format(
-                            (r['nilaiPiutang'] as num?)?.toDouble() ?? 0))),
+            Scrollbar(
+              controller: _scrollHorizontal,
+              thumbVisibility: true,
+              trackVisibility: true,
+              child: SingleChildScrollView(
+                controller: _scrollHorizontal,
+                scrollDirection: Axis.horizontal,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: AppPagedDataTable(
+                    columnSpacing: 14,
+                    headingRowHeight: 34,
+                    dataRowMinHeight: 30,
+                    dataRowMaxHeight: 44,
+                    columns: [
+                      const DataColumn(label: Text('Waktu')),
+                      const DataColumn(label: Text('No. Nota')),
+                      const DataColumn(label: Text('Kasir')),
+                      const DataColumn(label: Text('Pelanggan')),
+                      const DataColumn(label: Text('Produk')),
+                      if (rincianPiutang) ...const [
+                        DataColumn(label: Text('Metode Pembayaran')),
+                        DataColumn(label: Text('Jenis Piutang')),
+                        DataColumn(label: Text('Piutang Faktur'), numeric: true),
                       ],
-                      DataCell(Text('${(r['qty'] as num?)?.toDouble() ?? 0}')),
-                      DataCell(Text(
-                          rp.format((r['harga'] as num?)?.toDouble() ?? 0))),
-                      DataCell(Text(
-                          rp.format((r['total'] as num?)?.toDouble() ?? 0))),
-                    ]),
-                ],
+                      const DataColumn(label: Text('Qty'), numeric: true),
+                      const DataColumn(label: Text('Harga'), numeric: true),
+                      const DataColumn(
+                          label: Text('Total Produk'), numeric: true),
+                    ],
+                    rows: [
+                      for (final r in data)
+                        DataRow(cells: [
+                          DataCell(Text('${r['waktu'] ?? ''}'.split('.').first,
+                              style: const TextStyle(fontSize: 12))),
+                          DataCell(Text('${r['nota'] ?? ''}',
+                              style: const TextStyle(fontSize: 12))),
+                          DataCell(Text('${r['kasir'] ?? ''}',
+                              style: const TextStyle(fontSize: 12))),
+                          DataCell(ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 120),
+                            child: Text(
+                              '${r['pelanggan'] ?? ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          )),
+                          DataCell(Tooltip(
+                            message: '${r['produk'] ?? ''}',
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 230),
+                              child: Text(
+                                '${r['produk'] ?? ''}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          )),
+                          if (rincianPiutang) ...[
+                            DataCell(Text('${r['metode'] ?? ''}',
+                                style: const TextStyle(fontSize: 12))),
+                            DataCell(Text('${r['jenisPiutang'] ?? ''}',
+                                style: const TextStyle(fontSize: 12))),
+                            DataCell(Text(
+                                rp.format((r['nilaiPiutang'] as num?)
+                                        ?.toDouble() ??
+                                    0),
+                                style: const TextStyle(fontSize: 12))),
+                          ],
+                          DataCell(Text(
+                              fmtQty.format(
+                                  (r['qty'] as num?)?.toDouble() ?? 0),
+                              style: const TextStyle(fontSize: 12))),
+                          DataCell(Text(
+                              rp.format((r['harga'] as num?)?.toDouble() ?? 0),
+                              style: const TextStyle(fontSize: 12))),
+                          DataCell(Text(
+                              rp.format((r['total'] as num?)?.toDouble() ?? 0),
+                              style: const TextStyle(
+                                  fontSize: 12, fontWeight: FontWeight.w600))),
+                        ]),
+                    ],
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 6),

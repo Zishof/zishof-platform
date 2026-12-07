@@ -1,0 +1,26 @@
+﻿## POS Desktop Al-Bahjah, An-Nahl & eBisnis v1.34.145 (build 308)
+
+### Pembaruan & Perbaikan Utama
+1. **Kulakan & Perlindungan HPP Saat Ada Diskon Supplier (TokoQu Al-Bahjah An Nahl & Seluruh Varian)**:
+   - Menambahkan input **Diskon Baris (Rp)** langsung pada *Entri Faktur* agar nominal total faktur selalu sama persis dengan struk fisik supplier tanpa harus memalsukan harga beli dasar.
+   - Menambahkan pilihan **Penyesuaian HPP / Harga Beli Master**:
+     - **Rata-rata Tertimbang Stok Lama + Baru (Default Â· Anti-Rugi)**: Menghitung HPP proporsional antara sisa stok lama dan stok baru berdiskon.
+     - **Pertahankan HPP Normal / Tanpa Diskon**: Diskon dicatat mengurangi nilai faktur sesuai struk, namun HPP Master barang tetap memakai harga normal sebelum diskon.
+     - **Ikuti Harga Beli Netto Faktur Terakhir**.
+   - Dilengkapi kotak simulasi HPP langsung di layar serta jaminan **Harga Jual tidak pernah turun otomatis**.
+2. **Kasir & Riwayat Penjualan (Auto-Reset & Koreksi Pembayaran)**:
+   - Seusai pembayaran selesai, Kasir otomatis mengembalikan pelanggan ke **Umum** dan metode pembayaran ke **Tunai**.
+   - Supervisor kini dapat membuka kunci metode pembayaran dan menekan **Setel Umum** / **Ganti Member** pada *Edit Transaksi* (misal mengoreksi *Kasbon Divisi* menjadi *Tunai*).
+3. **Tambah Produk Cepat di Input Faktur & Pembersihan Draf Kulakan Lama**:
+   - Tombol **+ Tambah Produk**, tautan cepat di bawah kolom cari, serta pilihan langsung **+ Tambah Produk Baru "..."** di dalam dropdown pencarian pada *Entri Faktur*, *Bulk Entry Faktur*, dan *Penerimaan BAST*, sehingga produk yang belum tersedia dapat langsung dibuat dan dimasukkan ke faktur tanpa pindah menu (< 1 detik).
+   - Pembersihan draf lokal usang bernilai Rp 0 yang sudah tercatat di server.
+4. **Sinkronisasi Multi-Toko (Pusat & Cabang)**:
+   - Pemilih toko di bilah atas menyinkronkan penuh Dashboard, Produk, Kulakan, dan Laporan sesuai toko aktif, serta mereset sesi toko saat keluar akun.
+5. **Stabilitas Database Lokal, Auto-Save Draft & Pembaruan 1-Klik (Windows Desktop)**:
+   - **Auto-Save Draft Otomatis & Export Draft ke Excel** pada *Bulk Entry Faktur Kulakan*: setiap ketikan baris tersimpan otomatis ke perangkat (di luar SQLite) sehingga draf tidak pernah hilang walau aplikasi ditutup, laptop restart, atau selesai update, dilengkapi tombol **Export Draft ke Excel** dan **Salin Draft**.
+   - **Jalur Cadangan Langsung ke Server (Direct-to-Server Fallback)** & pemulihan koneksi SQLite FFI (SQLITE_MISUSE / code 21 pada BEGIN IMMEDIATE), sehingga penyimpanan faktur maupun master tetap sukses ke server tanpa terblokir kendala database lokal.
+   - **Perbarui Otomatis 1-Klik dari Dalam Aplikasi**: aplikasi mengenali rilis pos-desktop-v* sesuai varian secara *fail-closed*, memverifikasi SHA-256, memasang pembaruan secara senyap, dan membuka kembali POS otomatis.
+6. **Pemulihan Draf Faktur Kulakan Lokal & Penyempurnaan Popup Asal Angka Laporan**:
+   - Faktur kulakan lokal yang tertahan validasi server kini menampilkan **alasan penolakan secara spesifik**, **seluruh rincian item draf lokal**, serta tombol **Buka & Perbaiki di Bulk Entry** (tanpa ketik ulang) dan **Hapus Draf Lokal**.
+   - Validasi pra-posting pada *Bulk Entry* mencegah perubahan Harga Jual di bawah HPP unit serta menjaga nilai Diskon Baris pada barang multi-qty tidak bergeser ke Harga Jual.
+   - Popup **Asal Angka** laporan menampilkan **scrollbar horizontal** penuh agar kolom Qty, Harga, dan Total Produk selalu terlihat utuh serta menyembunyikan tombol *Buka Voucher Jurnal* pada laporan non-akuntansi.

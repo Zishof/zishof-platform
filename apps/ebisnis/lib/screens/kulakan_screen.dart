@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -250,7 +251,12 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
     super.initState();
     _faseSinkronTerakhir = MasterOffline.status.value.fase;
     MasterOffline.status.addListener(_saatStatusSinkronBerubah);
+    MasterOffline.revisiBaris.addListener(_saatRevisiBarisBerubah);
     _muatRiwayat();
+  }
+
+  void _saatRevisiBarisBerubah() {
+    if (mounted) _setStateEntri(() {});
   }
 
   void _saatStatusSinkronBerubah() {
@@ -269,6 +275,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
   @override
   void dispose() {
     MasterOffline.status.removeListener(_saatStatusSinkronBerubah);
+    MasterOffline.revisiBaris.removeListener(_saatRevisiBarisBerubah);
     _fakturController.dispose();
     _totalManualController.dispose();
     _keteranganController.dispose();
@@ -2134,10 +2141,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
 
   Future<void> _lihatDetailFaktur(Map<String, dynamic> f) async {
     if (f['fakturId'] == null) {
-      await _bukaRingkasanDetailTerbatas(
-        f,
-        'Faktur ini sudah tersimpan aman di antrean perangkat lokal dan sedang menunggu sinkronisasi ke server pusat. Tekan tombol "Sinkronkan" di pojok kanan atas untuk mengirimkannya sekarang.',
-      );
+      await _lihatDetailFakturLokal(f);
       return;
     }
     Map<String, dynamic>? detail;
@@ -2285,6 +2289,262 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                     _formatRupiah.format(header['totalFakturFinal'] ?? 0),
                     tebal: true),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _lihatDetailFakturLokal(Map<String, dynamic> faktur) async {
+    final kunci = '${faktur['_kunci'] ?? ''}'.trim();
+    final nomorFaktur = '${faktur['nomorFaktur'] ?? ''}'.trim();
+    Map<String, Object?>? barisOutbox;
+    try {
+      final daftar = await CoreDb.instance.outboxMasterAktif(
+        aksi: 'kulakan_faktur_simpan',
+        awalanKunci: kunci.isNotEmpty ? kunci : 'kulakan_faktur:',
+      );
+      for (final r in daftar) {
+        if (kunci.isNotEmpty && '${r['kunci'] ?? ''}' == kunci) {
+          barisOutbox = r;
+          break;
+        }
+        if (nomorFaktur.isNotEmpty) {
+          try {
+            final p = jsonDecode('${r['payload_json'] ?? '{}'}');
+            if (p is Map &&
+                '${p['nomor_faktur'] ?? ''}'.trim().toLowerCase() ==
+                    nomorFaktur.toLowerCase()) {
+              barisOutbox = r;
+              break;
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+
+    Map<String, dynamic>? payload;
+    if (barisOutbox != null) {
+      try {
+        final decoded = jsonDecode('${barisOutbox['payload_json'] ?? '{}'}');
+        if (decoded is Map) payload = Map<String, dynamic>.from(decoded);
+      } catch (_) {}
+    }
+
+    final statusOutbox =
+        '${barisOutbox?['status'] ?? ''}'.trim().toUpperCase();
+    final pesanError = '${barisOutbox?['pesan_error'] ?? ''}'.trim();
+    final ditolakServer = statusOutbox == 'GAGAL' || pesanError.isNotEmpty;
+
+    final itemsRaw = ((payload?['items'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final ids = itemsRaw
+        .map((e) => (e['produk_id'] as num?)?.toInt())
+        .whereType<int>()
+        .where((id) => id > 0)
+        .toSet()
+        .toList();
+    final petaProduk = <int, Map<String, Object?>>{};
+    if (ids.isNotEmpty) {
+      try {
+        final rows = await CoreDb.instance.produkCacheResolveByIds(ids);
+        for (final r in rows) {
+          final id = (r['id'] as num?)?.toInt();
+          if (id != null) petaProduk[id] = r;
+        }
+      } catch (_) {}
+    }
+
+    if (!mounted) return;
+    final supplierNama = '${faktur['namaSupplier'] ?? faktur['supplierNama'] ?? ''}'.trim();
+    final totalFaktur = faktur['totalFakturFinal'] ??
+        faktur['totalFakturManual'] ??
+        faktur['totalHitung'] ??
+        0;
+    final outboxId = (barisOutbox?['id'] as num?)?.toInt();
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => AppDetailDialogShell(
+        title: 'Draf Faktur Lokal ${nomorFaktur.isEmpty ? '-' : nomorFaktur}',
+        actions: [
+          if (Sesi.instance.bolehEntriKulakan)
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(foregroundColor: AppColors.danger),
+              icon: const Icon(Icons.delete_outline, size: 18),
+              label: const Text('Hapus Draf Lokal'),
+              onPressed: () async {
+                final yakin = await showDialog<bool>(
+                      context: dialogCtx,
+                      builder: (c2) => AlertDialog(
+                        title: const Text('Hapus Draf Faktur Lokal?'),
+                        content: Text(
+                            'Draf faktur $nomorFaktur belum tersimpan di server pusat. '
+                            'Menghapus draf ini tidak memengaruhi stok di server.'),
+                        actions: [
+                          TextButton(
+                              onPressed: () => Navigator.pop(c2, false),
+                              child: const Text('Batal')),
+                          FilledButton(
+                              style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.danger),
+                              onPressed: () => Navigator.pop(c2, true),
+                              child: const Text('Hapus Draf')),
+                        ],
+                      ),
+                    ) ??
+                    false;
+                if (!yakin) return;
+                await MasterOffline.hapusDrafKulakanLokal(
+                  outboxId: outboxId,
+                  kunci: kunci.isEmpty ? null : kunci,
+                  nomorFaktur: nomorFaktur,
+                );
+                if (dialogCtx.mounted) Navigator.of(dialogCtx).pop();
+                if (mounted) await _muatRiwayat();
+              },
+            ),
+          if (payload != null && Sesi.instance.bolehEntriKulakan)
+            FilledButton.icon(
+              icon: const Icon(Icons.edit_note_outlined, size: 18),
+              label: const Text('Buka & Perbaiki di Bulk Entry'),
+              onPressed: () async {
+                Navigator.of(dialogCtx).pop();
+                final berubah = await Navigator.of(context).push<bool>(
+                  MaterialPageRoute(
+                    builder: (_) => KulakanBulkEntryScreen(
+                      initialOutboxPayload: payload,
+                      initialSupplierNama: supplierNama,
+                      initialPesanError:
+                          pesanError.isNotEmpty ? pesanError : null,
+                    ),
+                  ),
+                );
+                if (berubah == true && mounted) {
+                  _halaman = 1;
+                  await _muatRiwayat();
+                }
+              },
+            ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text('Tutup'),
+          ),
+        ],
+        children: [
+          AppInfoBanner(
+            icon: ditolakServer
+                ? Icons.error_outline
+                : Icons.cloud_upload_outlined,
+            color: ditolakServer ? AppColors.danger : AppColors.warning,
+            text: ditolakServer
+                ? 'Faktur ini belum masuk ke server pusat karena ditolak validasi:\n'
+                    '${pesanError.isNotEmpty ? pesanError : "Periksa kembali harga beli/harga jual barang."}\n\n'
+                    'Seluruh ${itemsRaw.isNotEmpty ? itemsRaw.length : (faktur['jumlahItem'] ?? 0)} baris barang Anda TETAP TERSIMPAN AMAN di perangkat ini. '
+                    'Klik "Buka & Perbaiki di Bulk Entry" di bawah untuk memperbaiki baris tersebut lalu klik Posting Penerimaan.'
+                : 'Faktur ini tersimpan aman di antrean perangkat lokal dan sedang menunggu pengiriman ke server pusat. '
+                    'Tekan tombol "Sinkronkan" di pojok kanan atas untuk mengirimkannya sekarang.',
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              AppDetailChip(
+                  icon: Icons.schedule_outlined,
+                  label: 'Tanggal: ${faktur['tanggalFaktur'] ?? '-'}'),
+              AppDetailChip(
+                  icon: Icons.local_shipping_outlined,
+                  label:
+                      'Supplier: ${supplierNama.isNotEmpty ? supplierNama : '-'}'),
+              AppDetailChip(
+                  icon: Icons.inventory_2_outlined,
+                  label:
+                      'Jumlah item: ${itemsRaw.isNotEmpty ? itemsRaw.length : (faktur['jumlahItem'] ?? '-')}'),
+            ],
+          ),
+          if (itemsRaw.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            AppSectionCard(
+              judul: 'Rincian Barang Draf Lokal (${itemsRaw.length})',
+              child: Column(
+                children: itemsRaw.map((it) {
+                  final pid = (it['produk_id'] as num?)?.toInt();
+                  final cache = pid != null ? petaProduk[pid] : null;
+                  final nama = '${cache?['nama'] ?? ''}'.trim().isNotEmpty
+                      ? '${cache?['nama']}'.trim()
+                      : 'Produk #${pid ?? '-'}';
+                  final kode = '${cache?['barcode'] ?? cache?['kode'] ?? ''}'.trim();
+                  final qty = (it['qty'] as num?)?.toDouble() ?? 0;
+                  final hb = (it['harga_beli_satuan'] as num?)?.toDouble() ?? 0;
+                  final hjBaru = (it['harga_jual_baru'] as num?)?.toDouble();
+                  final perluPerhatianHj =
+                      hjBaru != null && hjBaru + 0.01 < hb;
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                kode.isNotEmpty ? '$kode — $nama' : nama,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: perluPerhatianHj
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: perluPerhatianHj
+                                      ? AppColors.danger
+                                      : null,
+                                ),
+                              ),
+                              Text(
+                                'HPP unit: ${_formatRupiah.format(hb)}'
+                                '${hjBaru != null ? '  ·  Harga Jual Baru: ${_formatRupiah.format(hjBaru)}' : ''}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: perluPerhatianHj
+                                      ? AppColors.danger
+                                      : Colors.black54,
+                                  fontWeight: perluPerhatianHj
+                                      ? FontWeight.w700
+                                      : FontWeight.normal,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Text('${_formatAngka.format(qty)}x',
+                            style: const TextStyle(fontSize: 12)),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          width: 95,
+                          child: Text(
+                            _formatRupiah.format(qty * hb),
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w700, fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          AppSectionCard(
+            judul: 'Total Faktur',
+            child: Text(
+              _formatRupiah.format(totalFaktur),
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
         ],
@@ -2955,8 +3215,14 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                         f['totalFaktur'] ??
                         0);
                 final ket = '${f['keterangan'] ?? ''}'.trim();
+                final kunciBaris = f['_kunci'] is String ? '${f['_kunci']}' : '';
                 final sedangAntreLokal =
-                    f['fakturId'] == null && f['_kunci'] != null;
+                    f['fakturId'] == null && kunciBaris.isNotEmpty;
+                final statusSinkronLokal = sedangAntreLokal
+                    ? MasterOffline.statusBaris(kunciBaris)
+                    : null;
+                final gagalSinkronLokal =
+                    statusSinkronLokal == StatusBarisSinkron.gagal;
                 final bolehHapus = !sedangAntreLokal &&
                     (Sesi.instance.bolehKelola ||
                         Sesi.instance.bolehAksiPos('kulakan', 'delete'));
@@ -2987,18 +3253,26 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 6, vertical: 2),
                                   decoration: BoxDecoration(
-                                    color: Colors.amber.shade100,
+                                    color: gagalSinkronLokal
+                                        ? Colors.red.shade50
+                                        : Colors.amber.shade100,
                                     borderRadius: BorderRadius.circular(4),
                                     border: Border.all(
-                                        color: Colors.amber.shade700,
+                                        color: gagalSinkronLokal
+                                            ? Colors.red.shade600
+                                            : Colors.amber.shade700,
                                         width: 0.8),
                                   ),
                                   child: Text(
-                                    'Menunggu Sinkron',
+                                    gagalSinkronLokal
+                                        ? 'Perlu Perbaikan'
+                                        : 'Menunggu Sinkron',
                                     style: TextStyle(
                                       fontSize: 10,
                                       fontWeight: FontWeight.w700,
-                                      color: Colors.amber.shade900,
+                                      color: gagalSinkronLokal
+                                          ? Colors.red.shade900
+                                          : Colors.amber.shade900,
                                     ),
                                   ),
                                 ),

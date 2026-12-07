@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:core_db/core_db.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -43,11 +44,34 @@ double hitungTotalHppBaris({
     (qty * hargaBeli) - diskon + ppn;
 
 class KulakanBulkEntryScreen extends StatefulWidget {
-  const KulakanBulkEntryScreen({super.key});
+  /// Payload draf lokal dari `outbox_master` ketika pengguna membuka kembali
+  /// faktur kulakan lokal yang belum tersinkron / ditolak validasi server.
+  final Map<String, dynamic>? initialOutboxPayload;
+
+  /// Nama supplier dari baris riwayat lokal (pelengkap `supplier_id`).
+  final String? initialSupplierNama;
+
+  /// Pesan penolakan server terakhir (ditampilkan di banner agar titik yang
+  /// perlu diperbaiki langsung terlihat).
+  final String? initialPesanError;
+
+  const KulakanBulkEntryScreen({
+    super.key,
+    this.initialOutboxPayload,
+    this.initialSupplierNama,
+    this.initialPesanError,
+  });
 
   @override
   State<KulakanBulkEntryScreen> createState() => _KulakanBulkEntryScreenState();
 }
+
+@visibleForTesting
+List<String> normalisasiKolomBulkUntukTest(
+  List<String> values, {
+  bool dariXlsx = false,
+}) =>
+    _BulkRow._normalisasiKolom(values, dariXlsx: dariXlsx);
 
 class _BulkRow {
   final kode = TextEditingController();
@@ -105,8 +129,8 @@ class _BulkRow {
 
   _BulkRow();
 
-  _BulkRow.fromValues(List<String> values) {
-    final cols = _normalisasiKolom(values);
+  _BulkRow.fromValues(List<String> values, {bool dariXlsx = false}) {
+    final cols = _normalisasiKolom(values, dariXlsx: dariXlsx);
     kode.text = cols[0];
     nama.text = cols[1];
     qty.text = cols[2];
@@ -163,25 +187,35 @@ class _BulkRow {
         if (hargaJualAsli != null) 'hargaJualAsli': hargaJualAsli,
       };
 
-  static List<String> _normalisasiKolom(List<String> values) {
+  static List<String> _normalisasiKolom(
+    List<String> values, {
+    bool dariXlsx = false,
+  }) {
     final cols = List<String>.generate(
       11,
       (index) => index < values.length ? values[index].trim() : '',
       growable: false,
     );
 
-    // Beberapa hasil copy/upload dari Excel menghilangkan cell kosong di tengah
-    // baris. Akibatnya harga_jual (kolom I) bisa bergeser ke diskon (kolom E).
-    // Jika pola itu terdeteksi, pindahkan nilainya kembali ke harga_jual.
-    final hargaBeli = parseDesimalAtau(cols[3]);
-    final diskon = parseDesimalAtau(cols[4]);
-    final hargaJualKosong = cols[8].isEmpty;
-    final diskonTerlihatSepertiHargaJual =
-        diskon > 0 && hargaBeli > 0 && diskon >= hargaBeli;
-    if (hargaJualKosong && diskonTerlihatSepertiHargaJual) {
-      cols[8] = cols[4];
-      cols[4] = '0';
-      if (cols[5].isEmpty) cols[5] = '0';
+    // Pada upload file .xlsx resmi, posisi kolom A..K dibaca berdasarkan
+    // koordinat sel sehingga kolom E SELALU diskon baris (nominal per baris)
+    // dan TIDAK BOLEH pernah digeser ke kolom I (harga_jual).
+    // Pergeseran hanya mungkin terjadi pada paste TSV pendek (<= 5 kolom) ketika
+    // cell kosong di tengah hilang DAN nilai kolom ke-5 melebihi subtotal baris
+    // (mustahil sebagai diskon baris).
+    if (!dariXlsx && values.length <= 5) {
+      final qty = parseDesimalAtau(cols[2]);
+      final hargaBeli = parseDesimalAtau(cols[3]);
+      final diskon = parseDesimalAtau(cols[4]);
+      final subtotal = (qty <= 0 ? 1 : qty) * hargaBeli;
+      final hargaJualKosong = cols[8].isEmpty;
+      final diskonMustahilDanTerlihatSepertiHargaJual =
+          diskon > 0 && hargaBeli > 0 && diskon > subtotal;
+      if (hargaJualKosong && diskonMustahilDanTerlihatSepertiHargaJual) {
+        cols[8] = cols[4];
+        cols[4] = '0';
+        if (cols[5].isEmpty) cols[5] = '0';
+      }
     }
 
     return cols;
@@ -430,7 +464,132 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
       row.pasangListenerPerubahan(_jadwalkanSimpanDraft);
     }
     _muatKategori();
-    unawaited(_pulihkanDraftOtomatis());
+    if (widget.initialOutboxPayload != null) {
+      unawaited(_pulihkanDariPayloadOutbox(widget.initialOutboxPayload!));
+    } else {
+      unawaited(_pulihkanDraftOtomatis());
+    }
+  }
+
+  static String _formatAngkaDraft(num? nilai) {
+    if (nilai == null) return '';
+    final d = nilai.toDouble();
+    if ((d - d.roundToDouble()).abs() < 0.000001) {
+      return d.round().toString();
+    }
+    return d.toString();
+  }
+
+  Future<void> _pulihkanDariPayloadOutbox(Map<String, dynamic> payload) async {
+    _sedangMemulihkanDraft = true;
+    try {
+      final itemsRaw = (payload['items'] as List?) ?? const [];
+      final ids = <int>{};
+      for (final it in itemsRaw) {
+        if (it is Map) {
+          final pid = (it['produk_id'] as num?)?.toInt();
+          if (pid != null && pid > 0) ids.add(pid);
+        }
+      }
+      final petaProduk = <int, Map<String, Object?>>{};
+      if (ids.isNotEmpty) {
+        try {
+          final rows =
+              await CoreDb.instance.produkCacheResolveByIds(ids.toList());
+          for (final r in rows) {
+            final id = (r['id'] as num?)?.toInt();
+            if (id != null) petaProduk[id] = r;
+          }
+        } catch (_) {}
+      }
+
+      final dipulihkan = <_BulkRow>[];
+      for (final it in itemsRaw) {
+        if (it is! Map) continue;
+        final pid = (it['produk_id'] as num?)?.toInt();
+        final cache = pid != null ? petaProduk[pid] : null;
+        final qty = (it['qty'] as num?)?.toDouble() ?? 1;
+        final diskon = (it['diskon_baris'] as num?)?.toDouble() ?? 0;
+        final hbSatuan = (it['harga_beli_satuan'] as num?)?.toDouble() ?? 0;
+        final hbNormal =
+            (it['harga_beli_normal_satuan'] as num?)?.toDouble() ??
+                (qty > 0 && diskon > 0 ? hbSatuan + (diskon / qty) : hbSatuan);
+        final hjBaru = (it['harga_jual_baru'] as num?)?.toDouble();
+        final hjCache = (cache?['harga_jual'] as num?)?.toDouble();
+        final kodeCache = '${cache?['barcode'] ?? ''}'.trim().isNotEmpty
+            ? '${cache?['barcode']}'.trim()
+            : '${cache?['kode'] ?? ''}'.trim();
+        final namaCache = '${cache?['nama'] ?? ''}'.trim();
+
+        final r = _buatBarisTerpantau();
+        r.produkId = (pid != null && pid > 0) ? pid : null;
+        r.produkBaru = r.produkId == null;
+        r.verifikasiGagal = false;
+        r.kode.text = kodeCache.isNotEmpty
+            ? kodeCache
+            : (pid != null && pid > 0 ? '$pid' : '');
+        r.nama.text = namaCache.isNotEmpty ? namaCache : 'Produk #$pid';
+        r.namaMaster = namaCache.isNotEmpty ? namaCache : null;
+        r.qty.text = _formatAngkaDraft(qty);
+        r.hargaBeli.text = _formatAngkaDraft(hbNormal);
+        r.diskon.text = diskon > 0 ? _formatAngkaDraft(diskon) : '0';
+        r.ppn.text = '0';
+        r.batch.text = '${it['nomor_batch'] ?? ''}';
+        r.expired.text = '${it['tanggal_expired'] ?? ''}';
+        r.hargaJualAsli = (hjCache != null && hjCache > 0) ? hjCache : null;
+        if (hjBaru != null && hjBaru > 0) {
+          r.hargaJual.text = _formatAngkaDraft(hjBaru);
+        } else if (hjCache != null && hjCache > 0) {
+          r.hargaJual.text = _formatAngkaDraft(hjCache);
+        }
+        r.kategoriId = (cache?['kategori_id'] as num?)?.toInt();
+        r.pesan = namaCache.isNotEmpty ? 'Cocok: $namaCache' : null;
+        dipulihkan.add(r);
+      }
+      if (dipulihkan.isEmpty) {
+        dipulihkan.add(_buatBarisTerpantau());
+      }
+
+      Map<String, dynamic>? supTerpilih;
+      final supId = (payload['supplier_id'] as num?)?.toInt();
+      final supNama = (widget.initialSupplierNama ?? '').trim();
+      if (supId != null) {
+        supTerpilih = <String, dynamic>{
+          'id': supId,
+          'nama': supNama.isNotEmpty ? supNama : 'Supplier #$supId',
+        };
+      }
+
+      if (!mounted) {
+        for (final r in dipulihkan) {
+          r.dispose();
+        }
+        return;
+      }
+      setStateIfMounted(() {
+        _faktur.text = '${payload['nomor_faktur'] ?? ''}';
+        final tgl = DateTime.tryParse('${payload['tanggal_faktur'] ?? ''}');
+        if (tgl != null) _tanggalFaktur = tgl;
+        if (supTerpilih != null) _supplier = supTerpilih;
+        final totManual = (payload['total_faktur_manual'] as num?)?.toDouble();
+        _totalManual.text =
+            (totManual != null && totManual > 0) ? _formatAngkaDraft(totManual) : '';
+        final mode = '${payload['mode_update_hpp'] ?? ''}'.trim();
+        if (mode.isNotEmpty) _modeUpdateHpp = mode;
+        _keterangan.text = '${payload['keterangan'] ?? ''}';
+        final errAwal = (widget.initialPesanError ?? '').trim();
+        if (errAwal.isNotEmpty) _error = errAwal;
+        for (final lama in _rows) {
+          lama.dispose();
+        }
+        _rows
+          ..clear()
+          ..addAll(dipulihkan);
+      });
+    } finally {
+      _sedangMemulihkanDraft = false;
+    }
+    _jadwalkanSimpanDraft();
   }
 
   Future<void> _muatKategori() async {
@@ -1170,6 +1329,21 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
     }
     if (row.produkBaru && row.hargaJualNilai <= 0) {
       masalah.add('Baris $idx: produk baru wajib memiliki harga jual awal.');
+    } else if (row.produkBaru &&
+        row.hargaJualNilai > 0 &&
+        row.hppUnit > 0 &&
+        row.hargaJualNilai + 0.01 < row.hppUnit) {
+      masalah.add(
+          'Baris $idx (${row.namaEfektif}): harga jual awal (${_bulkRp.format(row.hargaJualNilai)}) lebih rendah dari HPP unit (${_bulkRp.format(row.hppUnit)}).');
+    } else if (!row.produkBaru &&
+        Sesi.instance.bolehUbahHargaKulakan &&
+        row.hargaJual.text.trim().isNotEmpty &&
+        row.hargaJualNilai > 0 &&
+        row.hargaJualAsli != null &&
+        (row.hargaJualNilai - row.hargaJualAsli!).abs() > 0.000001 &&
+        row.hargaJualNilai + 0.01 < row.hppUnit) {
+      masalah.add(
+          'Baris $idx (${row.namaEfektif}): harga jual baru (${_bulkRp.format(row.hargaJualNilai)}) lebih rendah dari HPP unit (${_bulkRp.format(row.hppUnit)}). Naikkan Harga Jual atau kosongkan/kembalikan ke harga jual master (${_bulkRp.format(row.hargaJualAsli!)}) jika tidak ingin mengubah harga jual.');
     }
     if (row.expired.text.trim().isNotEmpty &&
         _parseTanggal(row.expired.text) == null) {
@@ -1249,6 +1423,21 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
       }
       if (row.produkBaru && row.hargaJualNilai <= 0) {
         errors.add('Baris $idx: produk baru wajib memiliki harga jual awal.');
+      } else if (row.produkBaru &&
+          row.hargaJualNilai > 0 &&
+          row.hppUnit > 0 &&
+          row.hargaJualNilai + 0.01 < row.hppUnit) {
+        errors.add(
+            'Baris $idx (${row.namaEfektif}): harga jual awal (${_bulkRp.format(row.hargaJualNilai)}) tidak boleh lebih rendah dari HPP unit (${_bulkRp.format(row.hppUnit)}).');
+      } else if (!row.produkBaru &&
+          Sesi.instance.bolehUbahHargaKulakan &&
+          row.hargaJual.text.trim().isNotEmpty &&
+          row.hargaJualNilai > 0 &&
+          row.hargaJualAsli != null &&
+          (row.hargaJualNilai - row.hargaJualAsli!).abs() > 0.000001 &&
+          row.hargaJualNilai + 0.01 < row.hppUnit) {
+        errors.add(
+            'Baris $idx (${row.namaEfektif}): harga jual baru (${_bulkRp.format(row.hargaJualNilai)}) tidak boleh lebih rendah dari HPP unit (${_bulkRp.format(row.hppUnit)}). Naikkan Harga Jual atau kosongkan/kembalikan ke harga jual master (${_bulkRp.format(row.hargaJualAsli!)}) jika tidak ingin mengubah harga jual.');
       }
       if (row.expired.text.trim().isNotEmpty &&
           _parseTanggal(row.expired.text) == null) {
@@ -1562,6 +1751,8 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
           if (row.diskonNilai > 0) 'diskon_baris': row.diskonNilai,
           if (!row.produkBaru &&
               Sesi.instance.bolehUbahHargaKulakan &&
+              row.hargaJual.text.trim().isNotEmpty &&
+              row.hargaJualNilai > 0 &&
               row.hargaJualAsli != null &&
               (row.hargaJualNilai - row.hargaJualAsli!).abs() > 0.000001)
             'harga_jual_baru': row.hargaJualNilai,
@@ -1852,7 +2043,8 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
         final nama = cols[1].trim();
         if (kode.isEmpty && nama.isEmpty) continue;
         if (kode.toUpperCase() == 'PANDUAN') continue;
-        parsed.add(_buatBarisTerpantau(_BulkRow.fromValues(cols)));
+        parsed.add(
+            _buatBarisTerpantau(_BulkRow.fromValues(cols, dariXlsx: true)));
       }
       if (parsed.isEmpty) {
         throw 'Tidak ada baris barang yang bisa diproses dari Excel.';
