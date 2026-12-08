@@ -163,7 +163,8 @@ if (-not $SkipTests -and $perluBuildWindows) {
                 test/toko_terpilih_profil_test.dart `
                 test/pengaturan_koreksi_transaksi_test.dart `
                 test/kulakan_bulk_entry_total_hpp_test.dart `
-                test/albahjah_kulakan_dan_multitoko_test.dart
+                test/albahjah_kulakan_dan_multitoko_test.dart `
+                test/template_voucher_multiselect_test.dart
         } | Out-Null
     } finally {
         Pop-Location
@@ -225,6 +226,8 @@ $notesContent = @"
    - Faktur kulakan lokal yang tertahan validasi server kini menampilkan **alasan penolakan secara spesifik**, **seluruh rincian item draf lokal**, serta tombol **Buka & Perbaiki di Bulk Entry** (tanpa ketik ulang) dan **Hapus Draf Lokal**.
    - Validasi pra-posting pada *Bulk Entry* mencegah perubahan `Harga Jual` di bawah `HPP unit` serta menjaga nilai `Diskon Baris` pada barang multi-qty tidak bergeser ke `Harga Jual`.
    - Popup **Asal Angka** laporan menampilkan **scrollbar horizontal** penuh agar kolom `Qty`, `Harga`, dan `Total Produk` selalu terlihat utuh serta menyembunyikan tombol *Buka Voucher Jurnal* pada laporan non-akuntansi.
+7. **Multi-Select Ceklis Divisi / Satuan Kerja & Kategori / Tipe Member pada Template Topup Voucher**:
+   - Pemilih **Satuan Kerja / Divisi / Unit** dan **Filter Kategori / Tipe Member** pada *Pelanggan -> Topup -> Template Excel* kini mendukung **kotak ceklis di sebelah kanan (multi-select)** lengkap dengan pencarian cepat, tombol *Ceklis Semua* / *Reset ke Semua*, penggabungan entri duplikat otomatis, serta kolom tambahan `TIPE_MEMBER` di berkas Excel.
 "@
 Set-Content -LiteralPath $notesPath -Value $notesContent -Encoding UTF8
 
@@ -240,7 +243,7 @@ if (-not $SkipPush) {
     }
     if ($diffExit -eq 1) {
         Invoke-NativeCommand -ErrorMessage 'git commit gagal.' -Command {
-            & git commit -m "release(pos-desktop): v$versi+$buildNo pemulihan draf kulakan lokal, validasi HPP bulk entry, dan perbaikan tampilan Asal Angka"
+            & git commit -m "release(pos-desktop): v$versi+$buildNo ceklis multi-pilih Divisi & Kategori Member pada Template Topup Voucher"
         } | Out-Null
     } elseif ($diffExit -ne 0) {
         throw "Pemeriksaan git diff --cached gagal (exit code: $diffExit)."

@@ -31,6 +31,158 @@ final _formatRupiah =
     NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
 final _formatTanggal = DateFormat('dd-MM-yyyy');
 
+/// Normalisasi kunci Satuan Kerja / Tipe Member agar entri master yang bernama
+/// sama (mis. beda huruf besar/kecil, spasi ganda, atau tanda hubung seperti
+/// `"Yayasan Al Bahjah (Divisi)"` vs `"Yayasan Al-Bahjah (Divisi)"` maupun
+/// dua baris `"AB KONVEKSI"`) digabung menjadi satu baris pilihan yang rapi.
+@visibleForTesting
+String normalisasiKunciFilterTemplateVoucher(String? mentah) {
+  if (mentah == null) return '';
+  return mentah
+      .trim()
+      .toLowerCase()
+      .replaceAll(RegExp(r'[-_]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ');
+}
+
+/// Representasi satu pilihan Satuan Kerja / Divisi / Tipe Member hasil
+/// penggabungan entri duplikat untuk dialog Template Topup Voucher.
+class OpsiChecklistTemplateVoucher {
+  final String kunci;
+  final String nama;
+  final Set<int> ids;
+  final Set<String> varianNamaLower;
+  final int jumlahMember;
+
+  const OpsiChecklistTemplateVoucher({
+    required this.kunci,
+    required this.nama,
+    required this.ids,
+    required this.varianNamaLower,
+    required this.jumlahMember,
+  });
+
+  String get labelTampil =>
+      jumlahMember > 0 ? '$nama ($jumlahMember member)' : nama;
+}
+
+/// Menggabungkan daftar mentah `satuan_kerja_list` atau `tipe_anggota_list`
+/// berdasarkan [normalisasiKunciFilterTemplateVoucher] sehingga tidak ada nama
+/// divisi/tipe yang muncul ganda di daftar ceklis.
+@visibleForTesting
+List<OpsiChecklistTemplateVoucher> gabungkanOpsiTemplateVoucher(
+  List<Map<String, dynamic>> daftarMentah, {
+  bool urutkanAbjad = true,
+}) {
+  final peta = <String, OpsiChecklistTemplateVoucher>{};
+  for (final item in daftarMentah) {
+    final namaRaw = '${item['nama'] ?? item['tipeNama'] ?? ''}'.trim();
+    if (namaRaw.isEmpty || namaRaw == '-') continue;
+    final kunci = normalisasiKunciFilterTemplateVoucher(namaRaw);
+    if (kunci.isEmpty) continue;
+    final id = (item['id'] as num?)?.toInt();
+    final jml = (item['jumlahMember'] as num?)?.toInt() ?? 0;
+    final lama = peta[kunci];
+    if (lama == null) {
+      peta[kunci] = OpsiChecklistTemplateVoucher(
+        kunci: kunci,
+        nama: namaRaw,
+        ids: {if (id != null && id > 0) id},
+        varianNamaLower: {namaRaw.toLowerCase()},
+        jumlahMember: jml,
+      );
+    } else {
+      final namaTerpilih =
+          (lama.jumlahMember == 0 && jml > 0) ? namaRaw : lama.nama;
+      peta[kunci] = OpsiChecklistTemplateVoucher(
+        kunci: kunci,
+        nama: namaTerpilih,
+        ids: {
+          ...lama.ids,
+          if (id != null && id > 0) id,
+        },
+        varianNamaLower: {
+          ...lama.varianNamaLower,
+          namaRaw.toLowerCase(),
+        },
+        jumlahMember: lama.jumlahMember + jml,
+      );
+    }
+  }
+  final hasil = peta.values.toList();
+  if (urutkanAbjad) {
+    hasil.sort((a, b) => a.nama.toLowerCase().compareTo(b.nama.toLowerCase()));
+  }
+  return hasil;
+}
+
+/// Menyaring daftar member aktif berdasarkan multi-pilihan Satuan Kerja / Unit
+/// dan multi-pilihan Kategori / Tipe Member.
+///
+/// - Bila [semuaSatuanKerja] `true` (atau [satuanKerjaTerpilih] kosong), semua
+///   divisi/unit disertakan.
+/// - Bila [semuaTipe] `true` (atau [tipeTerpilih] kosong), semua kategori/tipe
+///   member disertakan.
+@visibleForTesting
+List<Map<String, dynamic>> saringAnggotaUntukTemplateVoucher({
+  required List<Map<String, dynamic>> semuaAnggota,
+  required bool semuaSatuanKerja,
+  required List<OpsiChecklistTemplateVoucher> satuanKerjaTerpilih,
+  required bool semuaTipe,
+  required List<OpsiChecklistTemplateVoucher> tipeTerpilih,
+}) {
+  final pakaiFilterSk = !semuaSatuanKerja && satuanKerjaTerpilih.isNotEmpty;
+  final pakaiFilterTipe = !semuaTipe && tipeTerpilih.isNotEmpty;
+
+  final skIds = <int>{
+    for (final g in satuanKerjaTerpilih) ...g.ids,
+  };
+  final skKeys = <String>{
+    for (final g in satuanKerjaTerpilih) g.kunci,
+  };
+  final skNames = <String>[
+    for (final g in satuanKerjaTerpilih) ...g.varianNamaLower,
+  ];
+
+  final tipeIds = <int>{
+    for (final g in tipeTerpilih) ...g.ids,
+  };
+  final tipeKeys = <String>{
+    for (final g in tipeTerpilih) g.kunci,
+  };
+
+  return semuaAnggota.where((m) {
+    if (m['aktif'] == false) return false;
+    if (pakaiFilterSk) {
+      final mSkId = (m['satuanKerjaId'] as num?)?.toInt();
+      final mSkNama = '${m['satuanKerjaNama'] ?? ''}'.trim().toLowerCase();
+      final mUnit = '${m['unit'] ?? ''}'.trim().toLowerCase();
+      final mSkKey = normalisasiKunciFilterTemplateVoucher(mSkNama);
+      final mUnitKey = normalisasiKunciFilterTemplateVoucher(mUnit);
+
+      final cocokId = mSkId != null && mSkId > 0 && skIds.contains(mSkId);
+      final cocokKey = (mSkKey.isNotEmpty && skKeys.contains(mSkKey)) ||
+          (mUnitKey.isNotEmpty && skKeys.contains(mUnitKey));
+      final cocokSub = skNames.any((target) =>
+          target.isNotEmpty &&
+          ((mSkNama.isNotEmpty && mSkNama.contains(target)) ||
+              (mUnit.isNotEmpty && mUnit.contains(target))));
+      if (!cocokId && !cocokKey && !cocokSub) return false;
+    }
+    if (pakaiFilterTipe) {
+      final idAnggotaTipe = (m['tipeAnggotaKoperasiId'] as num?)?.toInt();
+      final namaTipeKey =
+          normalisasiKunciFilterTemplateVoucher('${m['tipeNama'] ?? ''}');
+      final cocokTipeId =
+          idAnggotaTipe != null && tipeIds.contains(idAnggotaTipe);
+      final cocokTipeNama =
+          namaTipeKey.isNotEmpty && tipeKeys.contains(namaTipeKey);
+      if (!cocokTipeId && !cocokTipeNama) return false;
+    }
+    return true;
+  }).toList();
+}
+
 /// Tab "Topup" (padanan `_manajemen_topup.jsp`) -- riwayat pengisian saldo
 /// member + entry baru. Gerbang tulis (tambah/ubah/hapus) memakai
 /// `Sesi.instance.bolehEntryTopup` (padanan `Tbmrole.bolehEntryTopup`),
@@ -279,120 +431,25 @@ class _AnggotaTabTopupState extends State<AnggotaTabTopup> with JejakGalat {
           .whereType<Map<String, dynamic>>()
           .toList();
 
-      // Susun daftar pilihan Satuan Kerja / Unit (dengan opsi "Semua Satuan Kerja / Unit" di urutan pertama)
-      final opsiSatuanKerja = <Map<String, dynamic>>[
-        {
-          'id': null,
-          'kode': 'SEMUA',
-          'nama': 'Semua Satuan Kerja / Unit',
-          'semua': true,
-        },
-        ...satuanKerjaRaw,
-      ];
-      final opsiTipe = <Map<String, dynamic>>[
-        {
-          'id': null,
-          'nama': 'Semua Tipe Member',
-          'semua': true,
-        },
-        ...tipeRaw,
-      ];
+      final opsiSatuanKerja =
+          gabungkanOpsiTemplateVoucher(satuanKerjaRaw, urutkanAbjad: true);
+      final opsiTipe =
+          gabungkanOpsiTemplateVoucher(tipeRaw, urutkanAbjad: false);
 
       if (!mounted) return;
-      final konfirmasi = await showDialog<Map<String, dynamic>>(
+      final konfirmasi = await showDialog<_HasilPilihanTemplateVoucher>(
         context: context,
-        builder: (dialogContext) {
-          Map<String, dynamic>? skDipilih =
-              satuanKerjaRaw.isNotEmpty ? satuanKerjaRaw.first : opsiSatuanKerja.first;
-          Map<String, dynamic> tipeDipilih = opsiTipe.first;
-          return StatefulBuilder(builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Text('Template Topup Voucher'),
-              content: SizedBox(
-                width: 440,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Pilih Satuan Kerja / Unit untuk mengunduh daftar member aktif ke dalam template Excel Topup Voucher.',
-                      style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-                    ),
-                    const SizedBox(height: 14),
-                    DropdownButtonFormField<Map<String, dynamic>>(
-                      value: skDipilih,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Satuan Kerja / Unit *',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: opsiSatuanKerja.map((e) {
-                        final nama = '${e['nama'] ?? '-'}';
-                        final jml = (e['jumlahMember'] as num?)?.toInt();
-                        final label = e['semua'] == true
-                            ? nama
-                            : (jml != null && jml > 0 ? '$nama ($jml member)' : nama);
-                        return DropdownMenuItem(
-                          value: e,
-                          child: Text(label, overflow: TextOverflow.ellipsis),
-                        );
-                      }).toList(),
-                      onChanged: (v) => setDialogState(() => skDipilih = v),
-                    ),
-                    const SizedBox(height: 14),
-                    DropdownButtonFormField<Map<String, dynamic>>(
-                      value: tipeDipilih,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Filter Tipe Member (Opsional)',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: opsiTipe
-                          .map((e) => DropdownMenuItem(
-                                value: e,
-                                child: Text(
-                                  '${e['nama'] ?? e['tipeNama'] ?? '-'}',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v != null) setDialogState(() => tipeDipilih = v);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                    onPressed: () => Navigator.pop(dialogContext),
-                    child: const Text('Batal')),
-                FilledButton.icon(
-                    onPressed: skDipilih == null
-                        ? null
-                        : () => Navigator.pop(dialogContext, {
-                              'satuanKerja': skDipilih,
-                              'tipe': tipeDipilih,
-                            }),
-                    icon: const Icon(Icons.download_outlined, size: 18),
-                    label: const Text('Unduh Template')),
-              ],
-            );
-          });
-        },
+        builder: (_) => _DialogPilihTemplateVoucher(
+          opsiSatuanKerja: opsiSatuanKerja,
+          opsiTipe: opsiTipe,
+        ),
       );
       if (konfirmasi == null) return;
 
-      final skPilihan =
-          (konfirmasi['satuanKerja'] as Map?)?.cast<String, dynamic>() ?? {};
-      final tipePilihan =
-          (konfirmasi['tipe'] as Map?)?.cast<String, dynamic>() ?? {};
-      final semuaSk = skPilihan['semua'] == true;
-      final idSk = (skPilihan['id'] as num?)?.toInt();
-      final namaSk = '${skPilihan['nama'] ?? ''}'.trim();
-      final semuaTipe = tipePilihan['semua'] == true;
-      final idTipe = (tipePilihan['id'] as num?)?.toInt();
-      final namaTipe = '${tipePilihan['nama'] ?? tipePilihan['tipeNama'] ?? ''}'.trim();
+      final semuaSk = konfirmasi.semuaSatuanKerja;
+      final skPilihan = konfirmasi.satuanKerjaTerpilih;
+      final semuaTipe = konfirmasi.semuaTipe;
+      final tipePilihan = konfirmasi.tipeTerpilih;
 
       final semua = <Map<String, dynamic>>[];
       var halaman = 1;
@@ -410,36 +467,42 @@ class _AnggotaTabTopupState extends State<AnggotaTabTopup> with JejakGalat {
         halaman++;
       }
 
-      final anggota = semua.where((m) {
-        if (m['aktif'] == false) return false;
-        if (!semuaSk) {
-          final mSkId = (m['satuanKerjaId'] as num?)?.toInt();
-          final mSkNama = '${m['satuanKerjaNama'] ?? ''}'.trim().toLowerCase();
-          final mUnit = '${m['unit'] ?? ''}'.trim().toLowerCase();
-          final targetNama = namaSk.toLowerCase();
-          final cocokId = idSk != null && idSk > 0 && mSkId == idSk;
-          final cocokNama = targetNama.isNotEmpty &&
-              (mSkNama == targetNama ||
-                  mUnit == targetNama ||
-                  mSkNama.contains(targetNama) ||
-                  mUnit.contains(targetNama));
-          if (!cocokId && !cocokNama) return false;
-        }
-        if (!semuaTipe && idTipe != null) {
-          final idAnggotaTipe = (m['tipeAnggotaKoperasiId'] as num?)?.toInt();
-          if (idAnggotaTipe != idTipe) return false;
-        }
-        return true;
-      }).toList();
+      final anggota = saringAnggotaUntukTemplateVoucher(
+        semuaAnggota: semua,
+        semuaSatuanKerja: semuaSk,
+        satuanKerjaTerpilih: skPilihan,
+        semuaTipe: semuaTipe,
+        tipeTerpilih: tipePilihan,
+      );
+
+      final ringkasSk = semuaSk || skPilihan.isEmpty
+          ? 'Semua Satuan Kerja'
+          : (skPilihan.length == 1
+              ? skPilihan.first.nama
+              : '${skPilihan.length} Divisi/Unit');
+      final ringkasTipe = semuaTipe || tipePilihan.isEmpty
+          ? ''
+          : (tipePilihan.length == 1
+              ? tipePilihan.first.nama
+              : '${tipePilihan.length} Tipe Member');
 
       if (anggota.isEmpty) {
         _info(
-            'Tidak ada member aktif pada Satuan Kerja / Unit "${namaSk.isEmpty ? 'Semua' : namaSk}"${!semuaTipe && namaTipe.isNotEmpty ? ' (Tipe: $namaTipe)' : ''}.');
+            'Tidak ada member aktif pada pilihan "$ringkasSk"${ringkasTipe.isNotEmpty ? ' (Kategori: $ringkasTipe)' : ''}.');
         return;
       }
-      final labelFilter = !semuaSk && namaSk.isNotEmpty
-          ? namaSk
-          : (!semuaTipe && namaTipe.isNotEmpty ? namaTipe : 'Semua_Unit');
+      final bagianLabel = <String>[
+        if (!semuaSk && skPilihan.isNotEmpty)
+          (skPilihan.length == 1
+              ? skPilihan.first.nama
+              : '${skPilihan.length}_Divisi'),
+        if (!semuaTipe && tipePilihan.isNotEmpty)
+          (tipePilihan.length == 1
+              ? tipePilihan.first.nama
+              : '${tipePilihan.length}_Tipe'),
+      ];
+      final labelFilter =
+          bagianLabel.isEmpty ? 'Semua_Unit' : bagianLabel.join('_');
       final bytes = buildSimpleXlsx(
         sheetName: 'Template Topup',
         headers: const [
@@ -452,6 +515,7 @@ class _AnggotaTabTopupState extends State<AnggotaTabTopup> with JejakGalat {
           'NUPTK',
           'NIDN',
           'NAMA_MEMBER',
+          'TIPE_MEMBER',
           'SATUAN_KERJA',
           'UNIT',
           'NOMINAL',
@@ -471,6 +535,7 @@ class _AnggotaTabTopupState extends State<AnggotaTabTopup> with JejakGalat {
                   m['nuptk'] ?? '',
                   m['nidn'] ?? '',
                   m['nama'] ?? '',
+                  m['tipeNama'] ?? '',
                   m['satuanKerjaNama'] ?? m['unit'] ?? '',
                   m['unit'] ?? m['satuanKerjaNama'] ?? '',
                   '',
@@ -2710,6 +2775,511 @@ class _FormTopupOnlineState extends State<_FormTopupOnline> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _HasilPilihanTemplateVoucher {
+  final bool semuaSatuanKerja;
+  final List<OpsiChecklistTemplateVoucher> satuanKerjaTerpilih;
+  final bool semuaTipe;
+  final List<OpsiChecklistTemplateVoucher> tipeTerpilih;
+
+  const _HasilPilihanTemplateVoucher({
+    required this.semuaSatuanKerja,
+    required this.satuanKerjaTerpilih,
+    required this.semuaTipe,
+    required this.tipeTerpilih,
+  });
+}
+
+/// Dialog pemilih multi-select ber-kotak ceklis di sebelah kanan untuk
+/// **Satuan Kerja / Divisi / Unit** serta **Kategori / Tipe Member** saat
+/// mengunduh Template Excel Topup Voucher.
+class _DialogPilihTemplateVoucher extends StatefulWidget {
+  final List<OpsiChecklistTemplateVoucher> opsiSatuanKerja;
+  final List<OpsiChecklistTemplateVoucher> opsiTipe;
+
+  const _DialogPilihTemplateVoucher({
+    required this.opsiSatuanKerja,
+    required this.opsiTipe,
+  });
+
+  @override
+  State<_DialogPilihTemplateVoucher> createState() =>
+      _DialogPilihTemplateVoucherState();
+}
+
+class _DialogPilihTemplateVoucherState
+    extends State<_DialogPilihTemplateVoucher> {
+  final Set<String> _skTerpilih = <String>{};
+  final Set<String> _tipeTerpilih = <String>{};
+  bool _semuaSk = true;
+  bool _semuaTipe = true;
+
+  String _ringkasanPilihan({
+    required bool semua,
+    required Set<String> kunciTerpilih,
+    required List<OpsiChecklistTemplateVoucher> daftar,
+    required String labelSemua,
+  }) {
+    if (semua || kunciTerpilih.isEmpty) return labelSemua;
+    final cocok =
+        daftar.where((e) => kunciTerpilih.contains(e.kunci)).toList();
+    if (cocok.isEmpty) return labelSemua;
+    if (cocok.length <= 2) {
+      return cocok.map((e) => e.nama).join(', ');
+    }
+    return '${cocok.first.nama}, ${cocok[1].nama} (+${cocok.length - 2} lainnya)';
+  }
+
+  Future<void> _bukaPopupChecklist({
+    required String judul,
+    required String labelSemua,
+    required String hintCari,
+    required List<OpsiChecklistTemplateVoucher> daftar,
+    required bool semuaAwal,
+    required Set<String> terpilihAwal,
+    required void Function(bool semuaBaru, Set<String> terpilihBaru) onSimpan,
+  }) async {
+    var semuaLokal = semuaAwal || terpilihAwal.isEmpty;
+    final terpilihLokal = Set<String>.from(terpilihAwal);
+    var kataCari = '';
+    final scrollCtrl = ScrollController();
+    try {
+      final hasil = await showDialog<(bool, Set<String>)>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setModal) {
+            final q = kataCari.trim().toLowerCase();
+            final tampil = q.isEmpty
+                ? daftar
+                : daftar
+                    .where((e) =>
+                        e.nama.toLowerCase().contains(q) ||
+                        e.kunci.contains(q))
+                    .toList();
+            final jumlahAktif = semuaLokal ? 0 : terpilihLokal.length;
+            return AlertDialog(
+              titlePadding: const EdgeInsets.fromLTRB(20, 16, 16, 8),
+              contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              title: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      judul,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      semuaLokal || jumlahAktif == 0
+                          ? 'Semua'
+                          : '$jumlahAktif dipilih',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 460,
+                height: 440,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      autofocus: true,
+                      decoration: InputDecoration(
+                        hintText: hintCari,
+                        prefixIcon: const Icon(Icons.search, size: 18),
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      onChanged: (v) => setModal(() => kataCari = v),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        TextButton.icon(
+                          onPressed: () => setModal(() {
+                            semuaLokal = false;
+                            for (final item in tampil) {
+                              terpilihLokal.add(item.kunci);
+                            }
+                            if (terpilihLokal.isEmpty) semuaLokal = true;
+                          }),
+                          icon: const Icon(Icons.done_all, size: 16),
+                          label: Text(q.isEmpty
+                              ? 'Ceklis Semua (${daftar.length})'
+                              : 'Ceklis Hasil Cari (${tampil.length})'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => setModal(() {
+                            terpilihLokal.clear();
+                            semuaLokal = true;
+                          }),
+                          icon: const Icon(Icons.clear_all, size: 16),
+                          label: const Text('Reset ke Semua'),
+                        ),
+                      ],
+                    ),
+                    Expanded(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border.all(color: Colors.grey.shade300),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Scrollbar(
+                            controller: scrollCtrl,
+                            thumbVisibility: true,
+                            child: ListView(
+                              controller: scrollCtrl,
+                              children: [
+                                if (q.isEmpty)
+                                  Container(
+                                    decoration: BoxDecoration(
+                                      color: semuaLokal
+                                          ? AppColors.primary
+                                              .withValues(alpha: 0.08)
+                                          : null,
+                                      border: Border(
+                                        bottom: BorderSide(
+                                            color: Colors.grey.shade200),
+                                      ),
+                                    ),
+                                    child: CheckboxListTile(
+                                      dense: true,
+                                      controlAffinity:
+                                          ListTileControlAffinity.trailing,
+                                      value: semuaLokal,
+                                      title: Text(
+                                        labelSemua,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      onChanged: (val) => setModal(() {
+                                        if (val == true) {
+                                          semuaLokal = true;
+                                          terpilihLokal.clear();
+                                        } else if (terpilihLokal.isEmpty &&
+                                            daftar.isNotEmpty) {
+                                          semuaLokal = false;
+                                          terpilihLokal.add(daftar.first.kunci);
+                                        }
+                                      }),
+                                    ),
+                                  ),
+                                if (tampil.isEmpty)
+                                  const Padding(
+                                    padding: EdgeInsets.all(24),
+                                    child: Center(
+                                      child: Text(
+                                        'Tidak ada pilihan yang cocok dengan pencarian.',
+                                        style: TextStyle(
+                                            fontSize: 12.5,
+                                            color: AppColors.textSecondary),
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  for (final item in tampil)
+                                    Container(
+                                      decoration: BoxDecoration(
+                                        color: !semuaLokal &&
+                                                terpilihLokal
+                                                    .contains(item.kunci)
+                                            ? AppColors.primary
+                                                .withValues(alpha: 0.06)
+                                            : null,
+                                        border: Border(
+                                          bottom: BorderSide(
+                                              color: Colors.grey.shade100),
+                                        ),
+                                      ),
+                                      child: CheckboxListTile(
+                                        dense: true,
+                                        controlAffinity:
+                                            ListTileControlAffinity.trailing,
+                                        value: !semuaLokal &&
+                                            terpilihLokal.contains(item.kunci),
+                                        title: Text(
+                                          item.labelTampil,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: !semuaLokal &&
+                                                    terpilihLokal
+                                                        .contains(item.kunci)
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                          ),
+                                        ),
+                                        onChanged: (centang) => setModal(() {
+                                          if (centang == true) {
+                                            semuaLokal = false;
+                                            terpilihLokal.add(item.kunci);
+                                          } else {
+                                            terpilihLokal.remove(item.kunci);
+                                            if (terpilihLokal.isEmpty) {
+                                              semuaLokal = true;
+                                            }
+                                          }
+                                        }),
+                                      ),
+                                    ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Batal'),
+                ),
+                FilledButton.icon(
+                  onPressed: () => Navigator.pop(
+                    ctx,
+                    (semuaLokal || terpilihLokal.isEmpty, terpilihLokal),
+                  ),
+                  icon: const Icon(Icons.check, size: 18),
+                  label: Text(
+                    semuaLokal || terpilihLokal.isEmpty
+                        ? 'Terapkan ($labelSemua)'
+                        : 'Terapkan (${terpilihLokal.length} dipilih)',
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+      if (hasil != null && mounted) {
+        onSimpan(hasil.$1, hasil.$2);
+      }
+    } finally {
+      scrollCtrl.dispose();
+    }
+  }
+
+  Widget _kotakPemilih({
+    required String label,
+    required String nilaiRingkas,
+    required int jumlahTerpilih,
+    required bool semua,
+    required VoidCallback onTap,
+    required List<OpsiChecklistTemplateVoucher> itemTerpilih,
+    required void Function(String kunci) onHapusChip,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: InputDecorator(
+            decoration: InputDecoration(
+              labelText: label,
+              border: const OutlineInputBorder(),
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!semua && jumlahTerpilih > 0)
+                    Container(
+                      margin: const EdgeInsets.only(right: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: AppColors.primary,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '$jumlahTerpilih',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  const Icon(Icons.checklist_rtl_outlined, size: 20),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.arrow_drop_down),
+                  const SizedBox(width: 6),
+                ],
+              ),
+            ),
+            child: Text(
+              nilaiRingkas,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight:
+                    !semua && jumlahTerpilih > 0 ? FontWeight.w600 : null,
+              ),
+            ),
+          ),
+        ),
+        if (!semua && itemTerpilih.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final item in itemTerpilih.take(6))
+                InputChip(
+                  label: Text(item.nama, style: const TextStyle(fontSize: 11.5)),
+                  visualDensity: VisualDensity.compact,
+                  onDeleted: () => onHapusChip(item.kunci),
+                ),
+              if (itemTerpilih.length > 6)
+                ActionChip(
+                  label: Text('+${itemTerpilih.length - 6} lainnya',
+                      style: const TextStyle(fontSize: 11.5)),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onTap,
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final daftarSkTerpilih = widget.opsiSatuanKerja
+        .where((e) => _skTerpilih.contains(e.kunci))
+        .toList();
+    final daftarTipeTerpilih = widget.opsiTipe
+        .where((e) => _tipeTerpilih.contains(e.kunci))
+        .toList();
+
+    return AlertDialog(
+      title: const Text('Template Topup Voucher'),
+      content: SizedBox(
+        width: 480,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Klik kolom di bawah untuk mencentang satu atau beberapa Divisi / Satuan Kerja serta Kategori / Tipe Member sekaligus (kotak ceklis di sebelah kanan).',
+                style:
+                    TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              ),
+              const SizedBox(height: 16),
+              _kotakPemilih(
+                label: 'Satuan Kerja / Divisi / Unit *',
+                nilaiRingkas: _ringkasanPilihan(
+                  semua: _semuaSk,
+                  kunciTerpilih: _skTerpilih,
+                  daftar: widget.opsiSatuanKerja,
+                  labelSemua: 'Semua Satuan Kerja / Unit',
+                ),
+                jumlahTerpilih: daftarSkTerpilih.length,
+                semua: _semuaSk,
+                itemTerpilih: daftarSkTerpilih,
+                onHapusChip: (kunci) => setState(() {
+                  _skTerpilih.remove(kunci);
+                  if (_skTerpilih.isEmpty) _semuaSk = true;
+                }),
+                onTap: () => _bukaPopupChecklist(
+                  judul: 'Pilih Satuan Kerja / Divisi / Unit',
+                  labelSemua: 'Semua Satuan Kerja / Unit',
+                  hintCari: 'Cari nama divisi / satuan kerja...',
+                  daftar: widget.opsiSatuanKerja,
+                  semuaAwal: _semuaSk,
+                  terpilihAwal: _skTerpilih,
+                  onSimpan: (semuaBaru, terpilihBaru) => setState(() {
+                    _semuaSk = semuaBaru;
+                    _skTerpilih
+                      ..clear()
+                      ..addAll(terpilihBaru);
+                  }),
+                ),
+              ),
+              const SizedBox(height: 16),
+              _kotakPemilih(
+                label: 'Filter Kategori / Tipe Member (Opsional)',
+                nilaiRingkas: _ringkasanPilihan(
+                  semua: _semuaTipe,
+                  kunciTerpilih: _tipeTerpilih,
+                  daftar: widget.opsiTipe,
+                  labelSemua: 'Semua Tipe Member',
+                ),
+                jumlahTerpilih: daftarTipeTerpilih.length,
+                semua: _semuaTipe,
+                itemTerpilih: daftarTipeTerpilih,
+                onHapusChip: (kunci) => setState(() {
+                  _tipeTerpilih.remove(kunci);
+                  if (_tipeTerpilih.isEmpty) _semuaTipe = true;
+                }),
+                onTap: () => _bukaPopupChecklist(
+                  judul: 'Pilih Kategori / Tipe Member',
+                  labelSemua: 'Semua Tipe Member',
+                  hintCari: 'Cari kategori / tipe member...',
+                  daftar: widget.opsiTipe,
+                  semuaAwal: _semuaTipe,
+                  terpilihAwal: _tipeTerpilih,
+                  onSimpan: (semuaBaru, terpilihBaru) => setState(() {
+                    _semuaTipe = semuaBaru;
+                    _tipeTerpilih
+                      ..clear()
+                      ..addAll(terpilihBaru);
+                  }),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(
+            context,
+            _HasilPilihanTemplateVoucher(
+              semuaSatuanKerja: _semuaSk || daftarSkTerpilih.isEmpty,
+              satuanKerjaTerpilih: daftarSkTerpilih,
+              semuaTipe: _semuaTipe || daftarTipeTerpilih.isEmpty,
+              tipeTerpilih: daftarTipeTerpilih,
+            ),
+          ),
+          icon: const Icon(Icons.download_outlined, size: 18),
+          label: const Text('Unduh Template'),
+        ),
+      ],
     );
   }
 }
