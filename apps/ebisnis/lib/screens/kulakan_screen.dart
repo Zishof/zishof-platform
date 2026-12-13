@@ -510,9 +510,22 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                     children: [
                       Expanded(
                         child: TextField(
-                          controller: kodeCtrl,
+                          controller: barcodeCtrl,
+                          onChanged: (val) {
+                            final bc = val.trim();
+                            final kdSaatIni = kodeCtrl.text.trim();
+                            if (bc.isNotEmpty &&
+                                (kdSaatIni.isEmpty ||
+                                    kdSaatIni
+                                        .toUpperCase()
+                                        .startsWith('PRD-'))) {
+                              kodeCtrl.text = bc;
+                            }
+                            setStateDialog(() {});
+                          },
                           decoration: const InputDecoration(
-                            labelText: 'Kode Produk *',
+                            labelText: 'Barcode Produk (scan / ketik)',
+                            hintText: 'Kosongkan bila tanpa barcode',
                             border: OutlineInputBorder(),
                             isDense: true,
                           ),
@@ -521,11 +534,26 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                       const SizedBox(width: 8),
                       Expanded(
                         child: TextField(
-                          controller: barcodeCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Barcode (opsional)',
-                            border: OutlineInputBorder(),
+                          controller: kodeCtrl,
+                          onChanged: (_) => setStateDialog(() {}),
+                          decoration: InputDecoration(
+                            labelText: 'Kode / SKU *',
+                            border: const OutlineInputBorder(),
                             isDense: true,
+                            suffixIcon: kodeCtrl.text
+                                    .trim()
+                                    .toUpperCase()
+                                    .startsWith('PRD-')
+                                ? IconButton(
+                                    tooltip:
+                                        'Kosongkan kode otomatis untuk isi manual',
+                                    icon: const Icon(Icons.clear, size: 16),
+                                    onPressed: () {
+                                      kodeCtrl.clear();
+                                      setStateDialog(() {});
+                                    },
+                                  )
+                                : null,
                           ),
                         ),
                       ),
@@ -730,7 +758,14 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
               icon: const Icon(Icons.add_task_outlined, size: 18),
               label: const Text('Simpan & Tambah ke Faktur'),
               onPressed: () {
-                final kode = kodeCtrl.text.trim();
+                final barcodeInput = barcodeCtrl.text.trim();
+                var kode = kodeCtrl.text.trim();
+                if (kode.isEmpty && barcodeInput.isNotEmpty) {
+                  kode = barcodeInput;
+                }
+                final barcodeEfektif = barcodeInput.isNotEmpty
+                    ? barcodeInput
+                    : (!kode.toUpperCase().startsWith('PRD-') ? kode : '');
                 final nama = namaCtrl.text.trim();
                 final hb = parseDesimal(hargaBeliCtrl.text) ?? 0;
                 final hj = parseDesimal(hargaJualCtrl.text) ?? 0;
@@ -739,7 +774,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                     .clamp(0.0, double.infinity);
                 if (kode.isEmpty || nama.isEmpty) {
                   setStateDialog(
-                      () => galatDialog = 'Kode dan Nama produk wajib diisi.');
+                      () => galatDialog = 'Kode/Barcode dan Nama produk wajib diisi.');
                   return;
                 }
                 if (hb <= 0 || hj <= 0) {
@@ -762,7 +797,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                 }
                 Navigator.pop(ctx, {
                   'kode': kode,
-                  'barcode': barcodeCtrl.text.trim(),
+                  'barcode': barcodeEfektif,
                   'nama': nama,
                   'kategori_id': kategoriId,
                   'satuan_id': satuanId,
@@ -2479,10 +2514,21 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                 children: itemsRaw.map((it) {
                   final pid = (it['produk_id'] as num?)?.toInt();
                   final cache = pid != null ? petaProduk[pid] : null;
+                  final namaSnap = '${it['nama_produk'] ?? ''}'.trim();
                   final nama = '${cache?['nama'] ?? ''}'.trim().isNotEmpty
                       ? '${cache?['nama']}'.trim()
-                      : 'Produk #${pid ?? '-'}';
-                  final kode = '${cache?['barcode'] ?? cache?['kode'] ?? ''}'.trim();
+                      : (namaSnap.isNotEmpty
+                          ? namaSnap
+                          : (pid != null && pid > 0
+                              ? 'Produk #$pid'
+                              : 'Produk Baru (Draf)'));
+                  final kodeSnap =
+                      '${it['barcode_produk'] ?? it['kode_produk'] ?? ''}'
+                          .trim();
+                  final kode =
+                      '${cache?['barcode'] ?? cache?['kode'] ?? ''}'.trim().isNotEmpty
+                          ? '${cache?['barcode'] ?? cache?['kode']}'.trim()
+                          : kodeSnap;
                   final qty = (it['qty'] as num?)?.toDouble() ?? 0;
                   final hb = (it['harga_beli_satuan'] as num?)?.toDouble() ?? 0;
                   final hjBaru = (it['harga_jual_baru'] as num?)?.toDouble();

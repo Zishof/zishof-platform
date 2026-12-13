@@ -73,6 +73,50 @@ List<String> normalisasiKolomBulkUntukTest(
 }) =>
     _BulkRow._normalisasiKolom(values, dariXlsx: dariXlsx);
 
+/// Resolusi murni pengisian Kode/Barcode & Nama saat menandai baris sebagai
+/// produk baru di Bulk Entry Faktur (baik dari kolom Kode/Barcode maupun dari
+/// kolom Nama Produk). Memastikan barcode manual yang sudah diketik/scan
+/// pengguna TIDAK PERNAH ditimpa oleh kode otomatis `PRD-xxxxxx`.
+@visibleForTesting
+({String kode, String nama}) resolusiProdukBaruBulkUntukTest({
+  required String kodeSaatIni,
+  required String namaSaatIni,
+  required String kataKunci,
+  required bool dariKolomKode,
+  String? namaMasterSebelumnya,
+  String? kodeOtomatisOverride,
+}) {
+  final teks = kataKunci.trim();
+  var kode = kodeSaatIni.trim();
+  var nama = namaSaatIni.trim();
+  final kodeAuto = kodeOtomatisOverride ??
+      'PRD-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+  if (dariKolomKode) {
+    if (teks.isNotEmpty) {
+      kode = teks;
+    } else if (kode.isEmpty) {
+      kode = kodeAuto;
+    }
+    if (namaMasterSebelumnya != null &&
+        nama.toLowerCase() == namaMasterSebelumnya.trim().toLowerCase()) {
+      nama = '';
+    }
+  } else {
+    final angkaBarcode = RegExp(r'^[0-9]{6,}$').hasMatch(teks);
+    if (angkaBarcode && nama.isEmpty && kode.isEmpty) {
+      kode = teks;
+    } else {
+      if (teks.isNotEmpty) {
+        nama = teks;
+      }
+      if (kode.isEmpty || kode.toLowerCase() == teks.toLowerCase()) {
+        kode = kodeAuto;
+      }
+    }
+  }
+  return (kode: kode, nama: nama);
+}
+
 class _BulkRow {
   final kode = TextEditingController();
   final nama = TextEditingController();
@@ -99,6 +143,9 @@ class _BulkRow {
   /// Baseline harga master saat produk existing diverifikasi; dipakai agar nilai
   /// hasil scan tidak terkirim kembali sebagai perubahan yang tidak diminta.
   double? hargaJualAsli;
+  String? kodeTerverifikasi;
+  String? konflikBarcodeMaster;
+  Timer? timerCekKode;
 
   VoidCallback? _listenerPerubahan;
 
@@ -222,6 +269,7 @@ class _BulkRow {
   }
 
   void dispose() {
+    timerCekKode?.cancel();
     final lama = _listenerPerubahan;
     if (lama != null) {
       for (final c in _semuaController) {
@@ -485,10 +533,15 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
     try {
       final itemsRaw = (payload['items'] as List?) ?? const [];
       final ids = <int>{};
+      final idsSementara = <int>{};
       for (final it in itemsRaw) {
         if (it is Map) {
           final pid = (it['produk_id'] as num?)?.toInt();
-          if (pid != null && pid > 0) ids.add(pid);
+          if (pid != null && pid > 0) {
+            ids.add(pid);
+          } else if (pid != null && pid < 0) {
+            idsSementara.add(pid);
+          }
         }
       }
       final petaProduk = <int, Map<String, Object?>>{};
@@ -499,6 +552,41 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
           for (final r in rows) {
             final id = (r['id'] as num?)?.toInt();
             if (id != null) petaProduk[id] = r;
+          }
+        } catch (_) {}
+      }
+      if (idsSementara.isNotEmpty) {
+        try {
+          final rowsSementara = await CoreDb.instance
+              .produkCacheResolveByIds(idsSementara.toList());
+          for (final r in rowsSementara) {
+            final id = (r['id'] as num?)?.toInt();
+            if (id != null) petaProduk[id] = r;
+          }
+        } catch (_) {}
+        try {
+          final antreanProduk = await CoreDb.instance.outboxMasterAktif(
+            aksi: 'produk_simpan',
+            awalanKunci: 'produk:',
+          );
+          for (final rowOutbox in antreanProduk) {
+            final idLok = (rowOutbox['id_lokal'] as num?)?.toInt();
+            if (idLok == null || !idsSementara.contains(idLok)) continue;
+            if (petaProduk.containsKey(idLok)) continue;
+            final rawJson = '${rowOutbox['payload_json'] ?? ''}'.trim();
+            if (rawJson.isEmpty) continue;
+            final decoded = jsonDecode(rawJson);
+            if (decoded is Map) {
+              petaProduk[idLok] = <String, Object?>{
+                'id': idLok,
+                'kode': decoded['kode'],
+                'barcode': decoded['barcode'] ?? decoded['kode'],
+                'nama': decoded['nama'],
+                'harga_jual': decoded['harga_jual'],
+                'kategori_id':
+                    decoded['kategori_id'] ?? decoded['jenis_produk_id'],
+              };
+            }
           }
         } catch (_) {}
       }
@@ -514,12 +602,20 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
         final hbNormal =
             (it['harga_beli_normal_satuan'] as num?)?.toDouble() ??
                 (qty > 0 && diskon > 0 ? hbSatuan + (diskon / qty) : hbSatuan);
-        final hjBaru = (it['harga_jual_baru'] as num?)?.toDouble();
+        final hjBaru = (it['harga_jual_baru'] as num?)?.toDouble() ??
+            (it['harga_jual_awal'] as num?)?.toDouble();
         final hjCache = (cache?['harga_jual'] as num?)?.toDouble();
+        final kodeSnap =
+            '${it['barcode_produk'] ?? it['kode_produk'] ?? ''}'.trim();
         final kodeCache = '${cache?['barcode'] ?? ''}'.trim().isNotEmpty
             ? '${cache?['barcode']}'.trim()
-            : '${cache?['kode'] ?? ''}'.trim();
-        final namaCache = '${cache?['nama'] ?? ''}'.trim();
+            : ('${cache?['kode'] ?? ''}'.trim().isNotEmpty
+                ? '${cache?['kode']}'.trim()
+                : kodeSnap);
+        final namaSnap = '${it['nama_produk'] ?? ''}'.trim();
+        final namaCache = '${cache?['nama'] ?? ''}'.trim().isNotEmpty
+            ? '${cache?['nama']}'.trim()
+            : namaSnap;
 
         final r = _buatBarisTerpantau();
         r.produkId = (pid != null && pid > 0) ? pid : null;
@@ -528,22 +624,34 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
         r.kode.text = kodeCache.isNotEmpty
             ? kodeCache
             : (pid != null && pid > 0 ? '$pid' : '');
-        r.nama.text = namaCache.isNotEmpty ? namaCache : 'Produk #$pid';
-        r.namaMaster = namaCache.isNotEmpty ? namaCache : null;
+        r.kodeTerverifikasi = r.produkId != null ? r.kode.text : null;
+        r.nama.text = namaCache.isNotEmpty
+            ? namaCache
+            : (pid != null && pid > 0 ? 'Produk #$pid' : '');
+        r.namaMaster =
+            (!r.produkBaru && namaCache.isNotEmpty) ? namaCache : null;
         r.qty.text = _formatAngkaDraft(qty);
         r.hargaBeli.text = _formatAngkaDraft(hbNormal);
         r.diskon.text = diskon > 0 ? _formatAngkaDraft(diskon) : '0';
         r.ppn.text = '0';
         r.batch.text = '${it['nomor_batch'] ?? ''}';
         r.expired.text = '${it['tanggal_expired'] ?? ''}';
-        r.hargaJualAsli = (hjCache != null && hjCache > 0) ? hjCache : null;
+        r.hargaJualAsli =
+            (!r.produkBaru && hjCache != null && hjCache > 0) ? hjCache : null;
         if (hjBaru != null && hjBaru > 0) {
           r.hargaJual.text = _formatAngkaDraft(hjBaru);
         } else if (hjCache != null && hjCache > 0) {
           r.hargaJual.text = _formatAngkaDraft(hjCache);
         }
-        r.kategoriId = (cache?['kategori_id'] as num?)?.toInt();
-        r.pesan = namaCache.isNotEmpty ? 'Cocok: $namaCache' : null;
+        r.kategoriId = (cache?['kategori_id'] as num?)?.toInt() ??
+            (it['kategori_id'] as num?)?.toInt();
+        r.kategoriNama = '${it['kategori_nama'] ?? ''}'.trim();
+        _resolveKategoriDariNama(r);
+        r.pesan = !r.produkBaru && namaCache.isNotEmpty
+            ? 'Cocok: $namaCache'
+            : (r.produkBaru && r.kode.text.trim().isNotEmpty
+                ? 'Produk baru siap dibuat otomatis saat Posting.'
+                : null);
         dipulihkan.add(r);
       }
       if (dipulihkan.isEmpty) {
@@ -753,32 +861,149 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
     _jadwalkanSimpanDraft();
   }
 
-  void _tandaiBarisProdukBaru(_BulkRow row, String kataKunci) {
-    final teks = kataKunci.trim();
-    final angkaBarcode = RegExp(r'^[0-9]{6,}$').hasMatch(teks);
+  void _tandaiBarisProdukBaru(
+    _BulkRow row,
+    String kataKunci, {
+    bool dariKolomKode = false,
+  }) {
+    row.timerCekKode?.cancel();
+    final hasil = resolusiProdukBaruBulkUntukTest(
+      kodeSaatIni: row.kode.text,
+      namaSaatIni: row.nama.text,
+      kataKunci: kataKunci,
+      dariKolomKode: dariKolomKode,
+      namaMasterSebelumnya: row.namaMaster,
+    );
     setStateIfMounted(() {
       row.produkId = null;
       row.namaMaster = null;
+      row.kodeTerverifikasi = null;
+      row.konflikBarcodeMaster = null;
       row.produkBaru = true;
       row.verifikasiGagal = false;
-      if (angkaBarcode) {
-        if (row.kode.text.trim().isEmpty) row.kode.text = teks;
-      } else {
-        if (teks.isNotEmpty && row.nama.text.trim().isEmpty) {
-          row.nama.text = teks;
-        }
-        if (row.kode.text.trim().isEmpty ||
-            row.kode.text.trim().toLowerCase() == teks.toLowerCase()) {
-          row.kode.text =
-              'PRD-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
-        }
-      }
+      row.kode.text = hasil.kode;
+      row.nama.text = hasil.nama;
       if (row.kategoriId == null && _kategori.isNotEmpty) {
         row.kategoriId = _kategori.first.id;
         row.kategoriNama = _kategori.first.nama;
       }
+      final pakaiBarcodeManual =
+          !hasil.kode.toUpperCase().startsWith('PRD-') && hasil.kode.isNotEmpty;
+      row.pesan = pakaiBarcodeManual
+          ? 'Produk baru dgn barcode "${hasil.kode}" siap dibuat otomatis saat Posting.'
+          : 'Produk baru siap dibuat otomatis saat Posting. Kode PRD- dapat diganti barcode asli produk.';
+    });
+    _jadwalkanSimpanDraft();
+    final kdFinal = hasil.kode.trim();
+    if (kdFinal.isNotEmpty && !kdFinal.toUpperCase().startsWith('PRD-')) {
+      unawaited(_periksaKonflikBarcodeProdukBaru(row));
+    }
+  }
+
+  void _saatKodeBarisDiubahManual(_BulkRow row, String nilai) {
+    row.timerCekKode?.cancel();
+    final bersih = nilai.trim();
+    setStateIfMounted(() {
+      row.verifikasiGagal = false;
+      row.konflikBarcodeMaster = null;
+      if (row.produkId != null &&
+          bersih.toLowerCase() !=
+              (row.kodeTerverifikasi ?? '').trim().toLowerCase()) {
+        row.produkId = null;
+        row.namaMaster = null;
+        row.kodeTerverifikasi = null;
+        row.produkBaru = true;
+        row.hargaJualAsli = null;
+      }
+      if (row.produkBaru && bersih.isNotEmpty) {
+        row.pesan = bersih.toUpperCase().startsWith('PRD-')
+            ? 'Produk baru (kode otomatis). Anda juga dapat mengetik/scan barcode asli produk di kolom Kode/Barcode.'
+            : 'Barcode manual "$bersih" akan disimpan ke Master Produk baru saat Posting.';
+      }
+    });
+    if (bersih.length >= 3 && !bersih.toUpperCase().startsWith('PRD-')) {
+      row.timerCekKode = Timer(const Duration(milliseconds: 450), () {
+        if (mounted) unawaited(_periksaKonflikBarcodeProdukBaru(row));
+      });
+    }
+  }
+
+  void _saatSubmitNamaManual(_BulkRow row, String teks) {
+    final bersih = teks.trim();
+    if (bersih.isEmpty) return;
+    if (row.produkId != null &&
+        row.namaMaster != null &&
+        row.namaMaster!.trim().toLowerCase() == bersih.toLowerCase()) {
+      return;
+    }
+    _tandaiBarisProdukBaru(row, bersih, dariKolomKode: false);
+  }
+
+  Future<void> _periksaKonflikBarcodeProdukBaru(_BulkRow row) async {
+    final kode = row.kodeBersih;
+    if (kode.isEmpty ||
+        kode.toUpperCase().startsWith('PRD-') ||
+        !row.produkBaru) {
+      return;
+    }
+    Map<String, dynamic>? ditemukan;
+    try {
+      ditemukan =
+          await ApiClient.instance.aksi('so_produk_scan', {'barcode': kode});
+    } catch (_) {
+      ditemukan = await cariProdukLokalPersis(kode);
+    }
+    if (!mounted || row.kodeBersih != kode || !row.produkBaru) return;
+    final pidAda = (ditemukan?['produkId'] as num?)?.toInt();
+    final namaAda = '${ditemukan?['nama'] ?? ''}'.trim();
+    final kodeAda = '${ditemukan?['kode'] ?? ''}'.trim();
+    if (pidAda == null || namaAda.isEmpty) {
+      setStateIfMounted(() {
+        row.konflikBarcodeMaster = null;
+        row.verifikasiGagal = false;
+        row.produkBaru = true;
+        row.pesan =
+            'Barcode manual "$kode" tersedia & siap disimpan ke Master Produk baru saat Posting.';
+      });
+      return;
+    }
+    final namaBaris = row.namaBersih.replaceAll(RegExp(r'\s+'), ' ');
+    final namaMasterNorm = namaAda.replaceAll(RegExp(r'\s+'), ' ');
+    if (namaBaris.isEmpty ||
+        namaBaris.toLowerCase() == namaMasterNorm.toLowerCase()) {
+      setStateIfMounted(() {
+        row.produkId = pidAda;
+        row.namaMaster = namaAda;
+        row.kodeTerverifikasi = kode;
+        row.konflikBarcodeMaster = null;
+        row.verifikasiGagal = false;
+        row.produkBaru = false;
+        if (row.nama.text.trim().isEmpty) row.nama.text = namaAda;
+        if (row.hargaBeli.text.trim().isEmpty) {
+          final hargaTerakhir =
+              (ditemukan?['hargaBeliTerakhir'] as num?)?.toDouble() ?? 0;
+          final hargaMaster =
+              (ditemukan?['hargaBeli'] as num?)?.toDouble() ?? 0;
+          final dipakai = hargaTerakhir > 0 ? hargaTerakhir : hargaMaster;
+          if (dipakai > 0) row.hargaBeli.text = dipakai.toStringAsFixed(0);
+        }
+        final hj = (ditemukan?['hargaJual'] as num?)?.toDouble();
+        row.hargaJualAsli = hj;
+        if (row.hargaJual.text.trim().isEmpty && hj != null && hj > 0) {
+          row.hargaJual.text = hj.toStringAsFixed(0);
+        }
+        if (ditemukan != null) _setKategoriDariProduk(row, ditemukan);
+        row.pesan = 'Cocok dgn master existing: $namaAda';
+      });
+      _jadwalkanSimpanDraft();
+      return;
+    }
+    final labelKonflik =
+        '$namaAda${kodeAda.isNotEmpty ? " (Kode: $kodeAda)" : ""}';
+    setStateIfMounted(() {
+      row.konflikBarcodeMaster = labelKonflik;
       row.pesan =
-          'Produk baru siap dibuat otomatis saat Posting. Isi Qty, Harga Beli, dan Harga Jual.';
+          'Perhatian: Barcode "$kode" sudah terdaftar pada "$labelKonflik" di toko ini. Klik ikon kaca pembesar untuk memakai produk tsb, atau ganti kode/barcode.';
     });
   }
 
@@ -835,10 +1060,30 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
                     ),
                   TextField(
                     controller: kodeCtrl,
-                    decoration: const InputDecoration(
+                    onChanged: (_) => setLocal(() {}),
+                    decoration: InputDecoration(
                       labelText: 'Kode / Barcode Produk *',
-                      border: OutlineInputBorder(),
+                      hintText:
+                          'Scan / ketik barcode produk asli, atau biarkan PRD-',
+                      helperText:
+                          'Isi barcode kemasan produk agar langsung tersimpan di Master Produk.',
+                      helperMaxLines: 2,
+                      border: const OutlineInputBorder(),
                       isDense: true,
+                      suffixIcon: kodeCtrl.text
+                              .trim()
+                              .toUpperCase()
+                              .startsWith('PRD-')
+                          ? IconButton(
+                              tooltip:
+                                  'Hapus kode PRD otomatis untuk isi barcode produk',
+                              icon: const Icon(Icons.clear, size: 16),
+                              onPressed: () {
+                                kodeCtrl.clear();
+                                setLocal(() {});
+                              },
+                            )
+                          : null,
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -1019,11 +1264,18 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
       }
       row.produkId = null;
       row.namaMaster = null;
+      row.kodeTerverifikasi = null;
+      row.konflikBarcodeMaster = null;
       row.produkBaru = true;
       row.verifikasiGagal = false;
       row.pesan = 'Produk baru siap dibuat otomatis saat Posting Penerimaan.';
     });
     _jadwalkanSimpanDraft();
+    late final _BulkRow barisDicek = targetRow ?? _rows.last;
+    if (barisDicek.kodeBersih.isNotEmpty &&
+        !barisDicek.kodeBersih.toUpperCase().startsWith('PRD-')) {
+      unawaited(_periksaKonflikBarcodeProdukBaru(barisDicek));
+    }
   }
 
   void _hapusBaris(_BulkRow row) {
@@ -1172,6 +1424,8 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
       setStateIfMounted(() {
         row.produkId = (hasil['produkId'] as num?)?.toInt();
         row.namaMaster = '${hasil['nama'] ?? ''}'.trim();
+        row.kodeTerverifikasi = kode;
+        row.konflikBarcodeMaster = null;
         if (paksaIsiNamaMaster || row.nama.text.trim().isEmpty) {
           row.nama.text = row.namaMaster ?? '';
         }
@@ -1214,6 +1468,8 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
         setStateIfMounted(() {
           row.produkId = (lokal['produkId'] as num?)?.toInt();
           row.namaMaster = '${lokal['nama'] ?? ''}'.trim();
+          row.kodeTerverifikasi = kode;
+          row.konflikBarcodeMaster = null;
           if (paksaIsiNamaMaster || row.nama.text.trim().isEmpty) {
             row.nama.text = row.namaMaster ?? '';
           }
@@ -1241,20 +1497,21 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
           !e.offline &&
           (pesanServer.contains('tidak dikenal') ||
               pesanServer.contains('tidak ditemukan'));
+      final izinkanSebagaiProdukBaru =
+          benarTidakDitemukan || row.namaBersih.isNotEmpty;
       setStateIfMounted(() {
         row.produkId = null;
         row.namaMaster = null;
-        row.produkBaru = benarTidakDitemukan;
-        row.verifikasiGagal = !benarTidakDitemukan;
+        row.kodeTerverifikasi = null;
+        row.konflikBarcodeMaster = null;
+        row.produkBaru = izinkanSebagaiProdukBaru;
+        row.verifikasiGagal = !izinkanSebagaiProdukBaru;
         _resolveKategoriDariNama(row);
-        row.pesan = benarTidakDitemukan
-            ? 'Kode/barcode tidak ditemukan pada toko aktif. Jika memang '
-                'produk baru, lengkapi nama, kategori, harga beli, dan harga '
-                'jual. Jika seharusnya master lama, pilih toko yang benar lalu '
-                'tekan Sinkronkan dan cek kembali.'
+        row.pesan = izinkanSebagaiProdukBaru
+            ? 'Barcode "$kode" belum ada di toko aktif & siap dibuat sebagai produk baru saat Posting. Lengkapi nama, kategori, harga beli, dan harga jual.'
             : 'Produk belum dapat diverifikasi karena server/cache tidak '
-                'tersedia. Data tidak akan diposting. Periksa koneksi, tekan '
-                'Sinkronkan, lalu klik Cek Produk Existing kembali.';
+                'tersedia. Isi Nama Produk jika ini barang baru, atau tekan '
+                'Sinkronkan lalu klik Cek Produk Existing kembali.';
       });
     } finally {
       if (mounted) setStateIfMounted(() => row.mencari = false);
@@ -1312,6 +1569,10 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
     }
     if (row.namaEfektif.isEmpty) {
       masalah.add('Baris $idx: nama produk wajib diisi.');
+    }
+    if (row.konflikBarcodeMaster != null) {
+      masalah.add(
+          'Baris $idx: barcode "${row.kodeBersih}" sudah terdaftar pada produk "${row.konflikBarcodeMaster}" di toko ini. Klik ikon kaca pembesar di sebelah kode untuk memakai produk tsb, atau gunakan barcode lain jika barang berbeda.');
     }
     if (row.verifikasiGagal) {
       masalah.add('Baris $idx: produk belum berhasil diverifikasi. Tekan '
@@ -1408,6 +1669,10 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
       }
       if (row.namaEfektif.isEmpty) {
         errors.add('Baris $idx: nama produk wajib diisi.');
+      }
+      if (row.konflikBarcodeMaster != null) {
+        errors.add(
+            'Baris $idx: barcode "${row.kodeBersih}" sudah terdaftar pada produk "${row.konflikBarcodeMaster}" di toko ini. Klik ikon kaca pembesar di sebelah kode untuk memakai produk tsb, atau gunakan barcode lain jika barang berbeda.');
       }
       if (row.verifikasiGagal) {
         errors.add('Baris $idx: produk belum berhasil diverifikasi. Tekan '
@@ -1679,6 +1944,7 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
                       row.hargaBeliNilai > 0)
                   ? row.hargaBeliNilai
                   : row.hppUnit;
+          final namaSupplierHeader = '${_supplier?['nama'] ?? ''}'.trim();
           final bodyProduk = <String, dynamic>{
             'kode': row.kodeBersih,
             'nama': row.namaBersih,
@@ -1686,6 +1952,8 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
             'harga_beli': hppMasterAwal,
             'harga_jual': row.hargaJualNilai,
             'satuan_nama': 'Pcs',
+            if (namaSupplierHeader.isNotEmpty)
+              'pemasok_nama': namaSupplierHeader,
             if (izinHargaModalTinggi) 'izin_harga_modal_tinggi': true,
             'stok': 0,
             'keterangan':
@@ -1724,7 +1992,7 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
               final hasil = await MasterOffline.kirimSatuAntrean(
                       idAntrean, 'produk_simpan',
                       kunci: kunci)
-                  .timeout(const Duration(seconds: 6));
+                  .timeout(const Duration(seconds: 15));
               produkId = (hasil['id'] as num?)?.toInt();
               if (produkId == null) {
                 // Sukses tanpa id tidak boleh jatuh ke id sementara: barisnya
@@ -1741,10 +2009,55 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
               produkId = idLokal;
             }
           }
+          final idTokoCache =
+              Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId;
+          if (produkId != null) {
+            try {
+              await CoreDb.instance.upsertProdukCache(
+                [
+                  {
+                    'id': produkId,
+                    if (idTokoCache != null) 'toko_id': idTokoCache,
+                    'kode': row.kodeBersih,
+                    'barcode': row.kodeBersih,
+                    'nama': row.namaBersih,
+                    'harga_jual': row.hargaJualNilai,
+                    'stok': 0.0,
+                    'kategori_id': row.kategoriId,
+                    if (namaSupplierHeader.isNotEmpty)
+                      'pemasok_nama': namaSupplierHeader,
+                    'aktif': 1,
+                    'jenis_item': 'JUAL',
+                  }
+                ],
+                tokoId: idTokoCache,
+              );
+              MasterOffline.revisiBaris.value++;
+            } catch (_) {}
+          }
+          if (produkId != null && produkId > 0) {
+            // Simpan ID server pada baris draft agar bila baris berikutnya gagal
+            // validasi, klik Posting ulang tidak mencoba membuat duplikat master
+            // produk dengan barcode manual yang sama.
+            row.produkId = produkId;
+            row.namaMaster = row.namaBersih;
+            row.kodeTerverifikasi = row.kodeBersih;
+            row.konflikBarcodeMaster = null;
+            row.produkBaru = false;
+            row.hargaJualAsli = row.hargaJualNilai;
+            unawaited(_simpanDraftLokalSekarang());
+          }
         }
         final expired = _parseTanggal(row.expired.text);
         items.add({
           'produk_id': produkId,
+          'kode_produk': row.kodeBersih,
+          'barcode_produk': row.kodeBersih,
+          'nama_produk': row.namaEfektif,
+          if (row.kategoriId != null) 'kategori_id': row.kategoriId,
+          if (row.kategoriNama.trim().isNotEmpty)
+            'kategori_nama': row.kategoriNama.trim(),
+          if (row.hargaJualNilai > 0) 'harga_jual_awal': row.hargaJualNilai,
           'qty': row.qtyNilai,
           'harga_beli_satuan': row.hppUnit,
           'harga_beli_normal_satuan': row.hargaBeliNilai,
@@ -2369,19 +2682,47 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
                                     icon: Icons.qr_code,
                                     tampilkanScanner: false,
                                     textStyle: const TextStyle(fontSize: 12.5),
-                                    onChanged: (_) => setStateIfMounted(() {}),
+                                    onChanged: (val) =>
+                                        _saatKodeBarisDiubahManual(row, val),
                                     onPilih: (kode) =>
                                         _pilihProdukDariKode(row, kode),
                                     onTambahProdukBaru: (kata) =>
-                                        _tandaiBarisProdukBaru(row, kata),
+                                        _tandaiBarisProdukBaru(row, kata,
+                                            dariKolomKode: true),
                                     labelTambahProdukBaru: 'Jadikan Produk Baru',
                                     decorationBuilder: (context) =>
-                                        const InputDecoration(
+                                        InputDecoration(
                                       hintText: 'scan/ketik kode',
                                       isDense: true,
-                                      contentPadding: EdgeInsets.symmetric(
-                                          horizontal: 8, vertical: 9),
-                                      border: OutlineInputBorder(),
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                              horizontal: 8, vertical: 9),
+                                      border: const OutlineInputBorder(),
+                                      suffixIconConstraints:
+                                          const BoxConstraints(
+                                              minWidth: 24, minHeight: 24),
+                                      suffixIcon: row.kode.text
+                                              .trim()
+                                              .toUpperCase()
+                                              .startsWith('PRD-')
+                                          ? InkWell(
+                                              onTap: () {
+                                                row.kode.clear();
+                                                _saatKodeBarisDiubahManual(
+                                                    row, '');
+                                              },
+                                              child: const Padding(
+                                                padding: EdgeInsets.symmetric(
+                                                    horizontal: 4),
+                                                child: Tooltip(
+                                                  message:
+                                                      'Hapus kode PRD untuk isi barcode asli',
+                                                  child: Icon(Icons.close,
+                                                      size: 14),
+                                                ),
+                                              ),
+                                            )
+                                          : null,
                                     ),
                                   ),
                                 ),
@@ -2411,8 +2752,11 @@ class _KulakanBulkEntryScreenState extends State<KulakanBulkEntryScreen>
                                 icon: Icons.search,
                                 onPilih: (kode) =>
                                     _pilihProdukDariNama(row, kode),
+                                onSubmitTeksManual: (teks) =>
+                                    _saatSubmitNamaManual(row, teks),
                                 onTambahProdukBaru: (kata) =>
-                                    _tandaiBarisProdukBaru(row, kata),
+                                    _tandaiBarisProdukBaru(row, kata,
+                                        dariKolomKode: false),
                                 labelTambahProdukBaru: 'Jadikan Produk Baru',
                                 decorationBuilder: (context) =>
                                     const InputDecoration(

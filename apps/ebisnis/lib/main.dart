@@ -6,6 +6,7 @@ import 'package:core_device/core_device.dart';
 import 'package:core_update/core_update.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -193,6 +194,19 @@ class _LayarPelangganWindowAppState extends State<_LayarPelangganWindowApp> {
   }
 }
 
+class _DesktopFriendlyScrollBehavior extends MaterialScrollBehavior {
+  const _DesktopFriendlyScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.stylus,
+        PointerDeviceKind.unknown,
+      };
+}
+
 class EBisnisApp extends StatefulWidget {
   const EBisnisApp({super.key});
 
@@ -242,6 +256,7 @@ class _EBisnisAppState extends State<EBisnisApp> with WidgetsBindingObserver {
           navigatorKey: kunciNavigatorUtama,
           title: AppVariant.namaAplikasi,
           debugShowCheckedModeBanner: false,
+          scrollBehavior: const _DesktopFriendlyScrollBehavior(),
           themeMode: mode,
           theme: AppTheme.light(),
           darkTheme: AppTheme.dark(),

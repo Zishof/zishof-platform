@@ -34,6 +34,7 @@ class PencarianProdukBanbox extends StatefulWidget {
   final IconData icon;
   final bool aktif;
   final ValueChanged<String> onPilih;
+  final ValueChanged<String>? onSubmitTeksManual;
   final ValueChanged<String>? onChanged;
   final FocusNode? focusNode;
   final bool autofocus;
@@ -57,6 +58,7 @@ class PencarianProdukBanbox extends StatefulWidget {
     required this.label,
     required this.icon,
     required this.onPilih,
+    this.onSubmitTeksManual,
     this.onChanged,
     this.aktif = true,
     this.focusNode,
@@ -374,7 +376,7 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
       optionsBuilder: (value) => _cariSaran(value.text),
       displayStringForOption: (p) =>
           p['_aksi_tambah_produk'] == _kunciSentinelTambahProduk
-              ? '${p['kata_kunci'] ?? widget.controller.text}'
+              ? widget.controller.text
               : '${p['kode'] ?? p['barcode'] ?? ''}',
       onSelected: (p) {
         if (p['_aksi_tambah_produk'] == _kunciSentinelTambahProduk) {
@@ -409,9 +411,10 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
                   )
                 : dasar.suffixIcon,
           ),
-          // Enter = cari LANGSUNG apa pun teksnya (jalur scanner), bukan
-          // menyeleksi opsi dropdown -- lihat JavaDoc kelas.
-          onSubmitted: widget.onPilih,
+          // Enter = cari LANGSUNG apa pun teksnya (jalur scanner), kecuali
+          // layar menimpa [onSubmitTeksManual] (mis. kolom Nama Produk pada
+          // Bulk Entry Faktur agar Enter tidak menimpa kolom Kode/Barcode).
+          onSubmitted: widget.onSubmitTeksManual ?? widget.onPilih,
         );
       },
       optionsViewBuilder: (context, onSelected, options) {

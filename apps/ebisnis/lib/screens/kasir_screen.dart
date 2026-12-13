@@ -6,6 +6,7 @@ import 'package:core_device/core_device.dart';
 import 'package:core_hw/core_hw.dart';
 import 'package:core_update/core_update.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -157,6 +158,7 @@ class _KasirScreenState extends State<KasirScreen> {
   List<Produk> _semuaProduk = [];
   List<Kategori> _kategori = [];
   int? _kategoriTerpilih; // null = "Semua"
+  final _scrollKategoriKasirCtrl = ScrollController();
   String _kataKunci = '';
   final _kataKunciController = TextEditingController();
   bool _sinkronProdukKasirBerjalan = false;
@@ -351,6 +353,7 @@ class _KasirScreenState extends State<KasirScreen> {
     _timerStatusJaringan?.cancel();
     _kataKunciController.dispose();
     _fokusKataKunci.dispose();
+    _scrollKategoriKasirCtrl.dispose();
     super.dispose();
   }
 
@@ -3134,32 +3137,89 @@ class _KasirScreenState extends State<KasirScreen> {
         ),
         SizedBox(
           height: 44,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
             children: [
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: const Text('Semua'),
-                  selected: _kategoriTerpilih == null,
-                  onSelected: (_) {
-                    setStateIfMounted(() => _kategoriTerpilih = null);
-                    _jadwalkanEvaluasiHargaCoret();
+              if (_kategori.length > 4)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 26, minHeight: 32),
+                  tooltip: 'Geser kategori ke kiri',
+                  icon: const Icon(Icons.chevron_left, size: 20),
+                  onPressed: () {
+                    if (!_scrollKategoriKasirCtrl.hasClients) return;
+                    final pos = _scrollKategoriKasirCtrl.position;
+                    _scrollKategoriKasirCtrl.animateTo(
+                      (pos.pixels - 280).clamp(0.0, pos.maxScrollExtent),
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                    );
                   },
                 ),
+              Expanded(
+                child: Listener(
+                  onPointerSignal: (event) {
+                    if (event is PointerScrollEvent &&
+                        _scrollKategoriKasirCtrl.hasClients) {
+                      final delta = event.scrollDelta.dx != 0
+                          ? event.scrollDelta.dx
+                          : event.scrollDelta.dy;
+                      final pos = _scrollKategoriKasirCtrl.position;
+                      _scrollKategoriKasirCtrl.jumpTo((pos.pixels + delta)
+                          .clamp(0.0, pos.maxScrollExtent));
+                    }
+                  },
+                  child: ListView(
+                    controller: _scrollKategoriKasirCtrl,
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: const Text('Semua'),
+                          selected: _kategoriTerpilih == null,
+                          onSelected: (_) {
+                            setStateIfMounted(() => _kategoriTerpilih = null);
+                            _jadwalkanEvaluasiHargaCoret();
+                          },
+                        ),
+                      ),
+                      ..._kategori.map((k) => Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(k.nama),
+                              selected: _kategoriTerpilih == k.id,
+                              onSelected: (_) {
+                                setStateIfMounted(
+                                    () => _kategoriTerpilih = k.id);
+                                _jadwalkanEvaluasiHargaCoret();
+                              },
+                            ),
+                          )),
+                    ],
+                  ),
+                ),
               ),
-              ..._kategori.map((k) => Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(k.nama),
-                      selected: _kategoriTerpilih == k.id,
-                      onSelected: (_) {
-                        setStateIfMounted(() => _kategoriTerpilih = k.id);
-                        _jadwalkanEvaluasiHargaCoret();
-                      },
-                    ),
-                  )),
+              if (_kategori.length > 4)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 26, minHeight: 32),
+                  tooltip: 'Geser kategori ke kanan',
+                  icon: const Icon(Icons.chevron_right, size: 20),
+                  onPressed: () {
+                    if (!_scrollKategoriKasirCtrl.hasClients) return;
+                    final pos = _scrollKategoriKasirCtrl.position;
+                    _scrollKategoriKasirCtrl.animateTo(
+                      (pos.pixels + 280).clamp(0.0, pos.maxScrollExtent),
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                    );
+                  },
+                ),
             ],
           ),
         ),

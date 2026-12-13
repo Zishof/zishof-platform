@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show compute, kDebugMode;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -127,6 +128,7 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
   int? _kategoriTerpilih;
   String _kataKunci = '';
   final _controllerCariProduk = TextEditingController();
+  final _scrollKategoriCtrl = ScrollController();
   int _halaman = 0;
   int _totalProduk = 0;
   Map<String, dynamic>? _statistik;
@@ -174,6 +176,7 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
     _generasiMuatStokTanggal++;
     MasterOffline.revisiBaris.removeListener(_saatCacheBerubah);
     _controllerCariProduk.dispose();
+    _scrollKategoriCtrl.dispose();
     super.dispose();
   }
 
@@ -373,7 +376,7 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
           'jenis_produk_list',
           {
             'page': 1,
-            'page_size': 200,
+            'page_size': 500,
             'dedup_nama': true,
             if (idTokoAktif != null) 'toko_id': idTokoAktif,
           },
@@ -1255,6 +1258,214 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
     }
   }
 
+  void _geserBarKategori(double delta) {
+    if (!_scrollKategoriCtrl.hasClients) return;
+    final pos = _scrollKategoriCtrl.position;
+    final target = (pos.pixels + delta).clamp(0.0, pos.maxScrollExtent);
+    _scrollKategoriCtrl.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  Widget _pemilihFilterKategori() {
+    final aktif = _kategoriTerpilih != null;
+    String namaTerpilih = 'Semua';
+    if (aktif) {
+      for (final k in _kategori) {
+        if (k.id == _kategoriTerpilih) {
+          namaTerpilih = k.nama;
+          break;
+        }
+      }
+    }
+    final labelJumlah =
+        !aktif && _kategori.isNotEmpty ? 'Semua (${_kategori.length})' : namaTerpilih;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: aktif
+            ? AppColors.primary.withValues(alpha: 0.1)
+            : Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: aktif ? AppColors.primary : AppColors.borderOf(context),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.category_outlined,
+            size: 16,
+            color:
+                aktif ? AppColors.primary : AppColors.textSecondaryOf(context),
+          ),
+          const SizedBox(width: 6),
+          InkWell(
+            onTap: _tampilkanDialogPilihKategori,
+            borderRadius: BorderRadius.circular(4),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Kategori: $labelJumlah',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: aktif ? FontWeight.w600 : FontWeight.normal,
+                      color: aktif
+                          ? AppColors.primary
+                          : Theme.of(context).textTheme.bodyMedium?.color,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.arrow_drop_down,
+                    size: 18,
+                    color: aktif
+                        ? AppColors.primary
+                        : AppColors.textSecondaryOf(context),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (aktif) ...[
+            const SizedBox(width: 4),
+            InkWell(
+              onTap: () {
+                setStateIfMounted(() {
+                  _kategoriTerpilih = null;
+                  _halaman = 0;
+                });
+                _muatSemua();
+              },
+              borderRadius: BorderRadius.circular(12),
+              child: const Padding(
+                padding: EdgeInsets.all(2),
+                child: Icon(
+                  Icons.cancel,
+                  size: 16,
+                  color: Colors.deepOrange,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _tampilkanDialogPilihKategori() async {
+    final cariCtrl = TextEditingController();
+    final dipilih = await showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialog) {
+          final q = cariCtrl.text.trim().toLowerCase();
+          final tersaring = q.isEmpty
+              ? _kategori
+              : _kategori
+                  .where((k) => k.nama.toLowerCase().contains(q))
+                  .toList();
+          return AlertDialog(
+            title: Text(
+              'Pilih Kategori Produk (${_kategori.length})',
+              style:
+                  const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
+            ),
+            content: SizedBox(
+              width: 420,
+              height: 420,
+              child: Column(
+                children: [
+                  TextField(
+                    controller: cariCtrl,
+                    autofocus: true,
+                    onChanged: (_) => setDialog(() {}),
+                    decoration: InputDecoration(
+                      hintText: 'Cari nama kategori...',
+                      prefixIcon: const Icon(Icons.search, size: 18),
+                      isDense: true,
+                      border: const OutlineInputBorder(),
+                      suffixIcon: cariCtrl.text.isNotEmpty
+                          ? IconButton(
+                              icon: const Icon(Icons.clear, size: 16),
+                              onPressed: () {
+                                cariCtrl.clear();
+                                setDialog(() {});
+                              },
+                            )
+                          : null,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: tersaring.length + 1,
+                      itemBuilder: (ctx, idx) {
+                        if (idx == 0) {
+                          final semuaAktif = _kategoriTerpilih == null;
+                          return ListTile(
+                            dense: true,
+                            selected: semuaAktif,
+                            leading: Icon(
+                              semuaAktif
+                                  ? Icons.check_circle
+                                  : Icons.radio_button_unchecked,
+                              size: 18,
+                            ),
+                            title: const Text('Semua Kategori',
+                                style: TextStyle(fontWeight: FontWeight.w600)),
+                            onTap: () => Navigator.pop(ctx, -1),
+                          );
+                        }
+                        final kat = tersaring[idx - 1];
+                        final aktif = _kategoriTerpilih == kat.id;
+                        return ListTile(
+                          dense: true,
+                          selected: aktif,
+                          leading: Icon(
+                            aktif
+                                ? Icons.check_circle
+                                : Icons.label_outline,
+                            size: 18,
+                          ),
+                          title: Text(kat.nama),
+                          onTap: () => Navigator.pop(ctx, kat.id),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Tutup'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    cariCtrl.dispose();
+    if (dipilih != null && mounted) {
+      final target = dipilih < 0 ? null : dipilih;
+      if (target != _kategoriTerpilih) {
+        setStateIfMounted(() {
+          _kategoriTerpilih = target;
+          _halaman = 0;
+        });
+        await _muatSemua();
+      }
+    }
+  }
+
   Future<void> _bukaFormProduk({Produk? produk}) async {
     // Daftar relasi resep/ekstra bukan tabel utama, namun tetap dimuat secara
     // terukur (maks. 100 per jenis) agar paging katalog 15 baris tidak membuat
@@ -1956,61 +2167,145 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
                                                               .center,
                                                       children: [
                                                         _pemilihFilterPemasok(),
+                                                        _pemilihFilterKategori(),
                                                       ],
                                                     ),
                                                     const SizedBox(height: 10),
                                                     SizedBox(
                                                       height: 40,
-                                                      child: ListView(
-                                                        scrollDirection:
-                                                            Axis.horizontal,
+                                                      child: Row(
                                                         children: [
-                                                          Padding(
-                                                            padding:
-                                                                const EdgeInsets
-                                                                    .only(
-                                                                    right: 8),
-                                                            child: ChoiceChip(
-                                                              label: const Text(
-                                                                  'Semua'),
-                                                              selected:
-                                                                  _kategoriTerpilih ==
-                                                                      null,
-                                                              onSelected: (_) {
-                                                                setStateIfMounted(
-                                                                    () {
-                                                                  _kategoriTerpilih =
-                                                                      null;
-                                                                  _halaman = 0;
-                                                                });
-                                                                _muatSemua();
-                                                              },
+                                                          if (_kategori.length >
+                                                              4)
+                                                            IconButton(
+                                                              visualDensity:
+                                                                  VisualDensity
+                                                                      .compact,
+                                                              padding:
+                                                                  EdgeInsets
+                                                                      .zero,
+                                                              constraints:
+                                                                  const BoxConstraints(
+                                                                      minWidth:
+                                                                          28,
+                                                                      minHeight:
+                                                                          32),
+                                                              tooltip:
+                                                                  'Geser kategori ke kiri',
+                                                              icon: const Icon(
+                                                                  Icons
+                                                                      .chevron_left,
+                                                                  size: 20),
+                                                              onPressed: () =>
+                                                                  _geserBarKategori(
+                                                                      -320),
                                                             ),
-                                                          ),
-                                                          ..._kategori
-                                                              .map(
-                                                                  (k) =>
-                                                                      Padding(
-                                                                        padding: const EdgeInsets
+                                                          Expanded(
+                                                            child: Listener(
+                                                              onPointerSignal:
+                                                                  (event) {
+                                                                if (event
+                                                                        is PointerScrollEvent &&
+                                                                    _scrollKategoriCtrl
+                                                                        .hasClients) {
+                                                                  final delta = event
+                                                                              .scrollDelta
+                                                                              .dx !=
+                                                                          0
+                                                                      ? event
+                                                                          .scrollDelta
+                                                                          .dx
+                                                                      : event
+                                                                          .scrollDelta
+                                                                          .dy;
+                                                                  final pos =
+                                                                      _scrollKategoriCtrl
+                                                                          .position;
+                                                                  _scrollKategoriCtrl.jumpTo(
+                                                                      (pos.pixels +
+                                                                              delta)
+                                                                          .clamp(
+                                                                              0.0,
+                                                                              pos.maxScrollExtent));
+                                                                }
+                                                              },
+                                                              child: ListView(
+                                                                controller:
+                                                                    _scrollKategoriCtrl,
+                                                                scrollDirection:
+                                                                    Axis.horizontal,
+                                                                children: [
+                                                                  Padding(
+                                                                    padding:
+                                                                        const EdgeInsets
                                                                             .only(
                                                                             right:
                                                                                 8),
-                                                                        child:
-                                                                            ChoiceChip(
-                                                                          label:
-                                                                              Text(k.nama),
-                                                                          selected:
-                                                                              _kategoriTerpilih == k.id,
-                                                                          onSelected:
-                                                                              (_) {
-                                                                            setStateIfMounted(() {
-                                                                              _kategoriTerpilih = k.id;
-                                                                              _halaman = 0;
-                                                                            });
-                                                                            _muatSemua();
-                                                                          },
-                                                                        ),
-                                                                      )),
+                                                                    child:
+                                                                        ChoiceChip(
+                                                                      label: const Text(
+                                                                          'Semua'),
+                                                                      selected:
+                                                                          _kategoriTerpilih ==
+                                                                              null,
+                                                                      onSelected:
+                                                                          (_) {
+                                                                        setStateIfMounted(
+                                                                            () {
+                                                                          _kategoriTerpilih =
+                                                                              null;
+                                                                          _halaman =
+                                                                              0;
+                                                                        });
+                                                                        _muatSemua();
+                                                                      },
+                                                                    ),
+                                                                  ),
+                                                                  ..._kategori.map(
+                                                                      (k) =>
+                                                                          Padding(
+                                                                            padding: const EdgeInsets.only(right: 8),
+                                                                            child: ChoiceChip(
+                                                                              label: Text(k.nama),
+                                                                              selected: _kategoriTerpilih == k.id,
+                                                                              onSelected: (_) {
+                                                                                setStateIfMounted(() {
+                                                                                  _kategoriTerpilih = k.id;
+                                                                                  _halaman = 0;
+                                                                                });
+                                                                                _muatSemua();
+                                                                              },
+                                                                            ),
+                                                                          )),
+                                                                ],
+                                                              ),
+                                                            ),
+                                                          ),
+                                                          if (_kategori.length >
+                                                              4)
+                                                            IconButton(
+                                                              visualDensity:
+                                                                  VisualDensity
+                                                                      .compact,
+                                                              padding:
+                                                                  EdgeInsets
+                                                                      .zero,
+                                                              constraints:
+                                                                  const BoxConstraints(
+                                                                      minWidth:
+                                                                          28,
+                                                                      minHeight:
+                                                                          32),
+                                                              tooltip:
+                                                                  'Geser kategori ke kanan',
+                                                              icon: const Icon(
+                                                                  Icons
+                                                                      .chevron_right,
+                                                                  size: 20),
+                                                              onPressed: () =>
+                                                                  _geserBarKategori(
+                                                                      320),
+                                                            ),
                                                         ],
                                                       ),
                                                     ),
@@ -2960,13 +3255,29 @@ class _BarisTabelProduk extends StatelessWidget {
             ),
             Expanded(
               flex: 2,
-              child: Text(produk.kode,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.textSecondaryOf(context),
-                      fontFamily: 'monospace')),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(produk.kode,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondaryOf(context),
+                          fontFamily: 'monospace')),
+                  if (produk.barcode.trim().isNotEmpty &&
+                      produk.barcode.trim() != produk.kode.trim())
+                    Text(produk.barcode.trim(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.textSecondaryOf(context)
+                                .withValues(alpha: 0.8),
+                            fontFamily: 'monospace')),
+                ],
+              ),
             ),
             Expanded(
                 flex: 2,

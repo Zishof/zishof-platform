@@ -232,6 +232,9 @@ $notesContent = @"
 8. **Tampilan Sisa Stok & Barcode Item di Transaksi Kasir + Isolasi Penuh Master Produk Multi-Toko**:
    - **Khusus Tampilan Transaksi Kasir**: Setiap item pada keranjang transaksi kini menampilkan **Sisa Stok** (terhitung *live* saat qty bertambah/berkurang beserta satuan dan indikator warna stok) tepat di sebelah nama item serta **Barcode / SKU** di bawahnya, tanpa ditampilkan pada *Layar Pelanggan* maupun struk cetak.
    - **Isolasi Cache Master Produk Multi-Toko (Pusat & Cabang)**: Mempartisi `produk_cache` SQLite lokal per `toko_id` (beserta migrasi otomatis database lokal) serta mengunci batasan cakupan toko pada server sehingga perpindahan antara *Toko Al-Bahjah Cirebon* dan *TokoQu Al-Bahjah Pancalang* selalu menampilkan master produk cabang yang dipilih secara murni tanpa tercampur produk toko lain, sekaligus merapikan chip kategori ganda (`BUCKET`).
+9. **Input Barcode Manual Saat Buat Produk Baru di Input Faktur / Bulk Entry & Navigasi Kategori Data Produk**:
+   - **Input Barcode Manual Produk Baru di Kulakan**: Saat membuat master produk baru langsung di *Bulk Entry Faktur* maupun *Entri Faktur*, pengisian/scan barcode asli produk di kolom *Kode / Barcode* tidak lagi tertimpa kode otomatis `PRD-xxxxxx`, tidak terhapus saat menekan Enter di kolom Nama, tidak berubah menjadi `Produk #-...` ketika memulihkan draf lokal, serta otomatis menyimpan barcode langsung ke *Master Produk* lengkap dengan deteksi dini apabila barcode sudah terdaftar pada produk lain di toko yang sama.
+   - **Geser & Pilih Cepat Kategori di Data Produk**: Bar kategori pada *Produk -> Data Produk* dan *Kasir* kini mendukung geser memakai *mouse wheel*, *drag mouse*, tombol panah kiri/kanan (`<` / `>`), serta tombol pencarian cepat **Kategori: Semua (N)** untuk memilih seluruh kategori dari A sampai Z.
 "@
 Set-Content -LiteralPath $notesPath -Value $notesContent -Encoding UTF8
 
@@ -247,7 +250,7 @@ if (-not $SkipPush) {
     }
     if ($diffExit -eq 1) {
         Invoke-NativeCommand -ErrorMessage 'git commit gagal.' -Command {
-            & git commit -m "release(pos-desktop): v$versi+$buildNo sisa stok & barcode kasir serta isolasi produk_cache multi-toko"
+            & git commit -m "release(pos-desktop): v$versi+$buildNo input barcode manual produk baru faktur & navigasi kategori produk"
         } | Out-Null
     } elseif ($diffExit -ne 0) {
         throw "Pemeriksaan git diff --cached gagal (exit code: $diffExit)."

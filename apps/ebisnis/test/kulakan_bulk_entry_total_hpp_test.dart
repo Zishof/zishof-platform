@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:ebisnis/screens/kulakan_bulk_entry_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -64,6 +66,65 @@ void main() {
       );
       expect(dariPastePendek[4], '0');
       expect(dariPastePendek[8], '8500');
+    });
+  });
+
+  group('Bulk Entry Faktur - Pengisian barcode manual saat buat produk baru', () {
+    test('barcode manual yang sudah diisi lebih dulu tidak ditimpa PRD- saat klik Jadikan Produk Baru di kolom Nama', () {
+      final hasil = resolusiProdukBaruBulkUntukTest(
+        kodeSaatIni: '8992775102190',
+        namaSaatIni: 'CHOCOLATOS WS ORI CHOCOLATE 21GR',
+        kataKunci: 'CHOCOLATOS WS ORI CHOCOLATE 21GR',
+        dariKolomKode: false,
+        kodeOtomatisOverride: 'PRD-999999',
+      );
+      expect(hasil.kode, '8992775102190');
+      expect(hasil.nama, 'CHOCOLATOS WS ORI CHOCOLATE 21GR');
+    });
+
+    test('klik Jadikan Produk Baru dari kolom Kode/Barcode selalu mempertahankan kode/barcode manual (angka maupun alfanumerik)', () {
+      final angka = resolusiProdukBaruBulkUntukTest(
+        kodeSaatIni: '8997025913106',
+        namaSaatIni: 'HATARI TWINS CHOCOLATE & ORANGE 190GR',
+        kataKunci: '8997025913106',
+        dariKolomKode: true,
+        kodeOtomatisOverride: 'PRD-111111',
+      );
+      expect(angka.kode, '8997025913106');
+      expect(angka.nama, 'HATARI TWINS CHOCOLATE & ORANGE 190GR');
+
+      final alfanumerik = resolusiProdukBaruBulkUntukTest(
+        kodeSaatIni: 'SKU-AB01',
+        namaSaatIni: '',
+        kataKunci: 'SKU-AB01',
+        dariKolomKode: true,
+        kodeOtomatisOverride: 'PRD-222222',
+      );
+      expect(alfanumerik.kode, 'SKU-AB01');
+      expect(alfanumerik.nama, '');
+    });
+
+    test('bila kolom Kode/Barcode masih kosong saat klik Jadikan Produk Baru dari kolom Nama, otomatis membuat kode PRD-', () {
+      final hasil = resolusiProdukBaruBulkUntukTest(
+        kodeSaatIni: '',
+        namaSaatIni: '',
+        kataKunci: 'POPCORN BALADO 20GR OISHI',
+        dariKolomKode: false,
+        kodeOtomatisOverride: 'PRD-710989',
+      );
+      expect(hasil.kode, 'PRD-710989');
+      expect(hasil.nama, 'POPCORN BALADO 20GR OISHI');
+    });
+
+    test('kontrak Data Produk & desktop scroll: mendukung drag mouse, tombol geser kiri/kanan, dan dialog pilih kategori', () {
+      final mainDart = File('lib/main.dart').readAsStringSync();
+      expect(mainDart, contains('_DesktopFriendlyScrollBehavior'));
+      expect(mainDart, contains('PointerDeviceKind.mouse'));
+
+      final produkDart = File('lib/screens/produk_screen.dart').readAsStringSync();
+      expect(produkDart, contains('_pemilihFilterKategori'));
+      expect(produkDart, contains('_tampilkanDialogPilihKategori'));
+      expect(produkDart, contains('Geser kategori ke kanan'));
     });
   });
 }
