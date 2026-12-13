@@ -164,7 +164,8 @@ if (-not $SkipTests -and $perluBuildWindows) {
                 test/pengaturan_koreksi_transaksi_test.dart `
                 test/kulakan_bulk_entry_total_hpp_test.dart `
                 test/albahjah_kulakan_dan_multitoko_test.dart `
-                test/template_voucher_multiselect_test.dart
+                test/template_voucher_multiselect_test.dart `
+                test/kasir_stok_barcode_dan_isolasi_toko_test.dart
         } | Out-Null
     } finally {
         Pop-Location
@@ -228,6 +229,9 @@ $notesContent = @"
    - Popup **Asal Angka** laporan menampilkan **scrollbar horizontal** penuh agar kolom `Qty`, `Harga`, dan `Total Produk` selalu terlihat utuh serta menyembunyikan tombol *Buka Voucher Jurnal* pada laporan non-akuntansi.
 7. **Multi-Select Ceklis Divisi / Satuan Kerja & Kategori / Tipe Member pada Template Topup Voucher**:
    - Pemilih **Satuan Kerja / Divisi / Unit** dan **Filter Kategori / Tipe Member** pada *Pelanggan -> Topup -> Template Excel* kini mendukung **kotak ceklis di sebelah kanan (multi-select)** lengkap dengan pencarian cepat, tombol *Ceklis Semua* / *Reset ke Semua*, penggabungan entri duplikat otomatis, serta kolom tambahan `TIPE_MEMBER` di berkas Excel.
+8. **Tampilan Sisa Stok & Barcode Item di Transaksi Kasir + Isolasi Penuh Master Produk Multi-Toko**:
+   - **Khusus Tampilan Transaksi Kasir**: Setiap item pada keranjang transaksi kini menampilkan **Sisa Stok** (terhitung *live* saat qty bertambah/berkurang beserta satuan dan indikator warna stok) tepat di sebelah nama item serta **Barcode / SKU** di bawahnya, tanpa ditampilkan pada *Layar Pelanggan* maupun struk cetak.
+   - **Isolasi Cache Master Produk Multi-Toko (Pusat & Cabang)**: Mempartisi `produk_cache` SQLite lokal per `toko_id` (beserta migrasi otomatis database lokal) serta mengunci batasan cakupan toko pada server sehingga perpindahan antara *Toko Al-Bahjah Cirebon* dan *TokoQu Al-Bahjah Pancalang* selalu menampilkan master produk cabang yang dipilih secara murni tanpa tercampur produk toko lain, sekaligus merapikan chip kategori ganda (`BUCKET`).
 "@
 Set-Content -LiteralPath $notesPath -Value $notesContent -Encoding UTF8
 
@@ -243,7 +247,7 @@ if (-not $SkipPush) {
     }
     if ($diffExit -eq 1) {
         Invoke-NativeCommand -ErrorMessage 'git commit gagal.' -Command {
-            & git commit -m "release(pos-desktop): v$versi+$buildNo ceklis multi-pilih Divisi & Kategori Member pada Template Topup Voucher"
+            & git commit -m "release(pos-desktop): v$versi+$buildNo sisa stok & barcode kasir serta isolasi produk_cache multi-toko"
         } | Out-Null
     } elseif ($diffExit -ne 0) {
         throw "Pemeriksaan git diff --cached gagal (exit code: $diffExit)."

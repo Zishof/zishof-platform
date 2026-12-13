@@ -114,11 +114,13 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
       try {
         final master = await CoreDb.instance.produkCacheMaster(
           keyword: '',
+          tokoId: tokoSekarang,
           limit: 40,
           jenisItem: 'SEMUA',
         );
         final jual = await CoreDb.instance.produkCache(
           keyword: '',
+          tokoId: tokoSekarang,
           limit: 40,
         );
         final gabung = <String, Map<String, Object?>>{};
@@ -131,8 +133,11 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
         _cacheAwalBersama = hasil;
         return hasil;
       } catch (_) {
-        final fallback =
-            await CoreDb.instance.produkCache(keyword: '', limit: 30);
+        final fallback = await CoreDb.instance.produkCache(
+          keyword: '',
+          tokoId: tokoSekarang,
+          limit: 30,
+        );
         _cacheAwalBersama = fallback;
         return fallback;
       }
@@ -219,13 +224,16 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
         return;
       }
       final batas = q.isEmpty ? 40 : 30;
+      final tokoAktif = Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId;
       final master = await CoreDb.instance.produkCacheMaster(
         keyword: q,
+        tokoId: tokoAktif,
         limit: batas,
         jenisItem: 'SEMUA',
       );
       final jual = await CoreDb.instance.produkCache(
         keyword: q,
+        tokoId: tokoAktif,
         limit: batas,
       );
       if (!mounted || gen != _generasiLokal) return;
@@ -244,7 +252,11 @@ class _PencarianProdukBanboxState extends State<PencarianProdukBanbox> {
       if (q.isNotEmpty) _paksaPerbaruiOpsi();
     } catch (_) {
       try {
-        final data = await CoreDb.instance.produkCache(keyword: q, limit: 30);
+        final data = await CoreDb.instance.produkCache(
+          keyword: q,
+          tokoId: Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId,
+          limit: 30,
+        );
         if (mounted && gen == _generasiLokal) {
           setStateIfMounted(() => _semuaProduk = data);
         }

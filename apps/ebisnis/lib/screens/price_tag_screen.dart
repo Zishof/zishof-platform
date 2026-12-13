@@ -802,9 +802,11 @@ class _PriceTagScreenState extends State<PriceTagScreen> with JejakGalat {
     // tampil dan tidak diganti dengan daftar kosong.
     List<Map<String, dynamic>> daftarLokal = [];
     var totalLokal = 0;
+    final idToko = Sesi.instance.idTokoTerpilih;
     try {
       final lokal = await CoreDb.instance.produkCacheMaster(
         keyword: keyword,
+        tokoId: idToko,
         kategoriId: kategoriId,
         limit: _itemPerHalaman,
         offset: _halaman * _itemPerHalaman,
@@ -824,6 +826,7 @@ class _PriceTagScreenState extends State<PriceTagScreen> with JejakGalat {
       }).toList();
       totalLokal = await CoreDb.instance.jumlahProdukCacheMaster(
         keyword: keyword,
+        tokoId: idToko,
         kategoriId: kategoriId,
       );
     } catch (_) {

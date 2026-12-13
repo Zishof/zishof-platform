@@ -756,8 +756,11 @@ class _DialogEditTransaksiState extends State<_DialogEditTransaksi> {
       // Offline: jatuh ke cache produk lokal hasil sinkron katalog --
       // koreksi transaksi justru sering dibutuhkan saat jaringan bermasalah.
       if (e is ApiException && e.offline) {
-        final cache =
-            await CoreDb.instance.produkCache(keyword: kata, limit: 15);
+        final cache = await CoreDb.instance.produkCache(
+          keyword: kata,
+          tokoId: Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId,
+          limit: 15,
+        );
         if (!mounted) return;
         setState(() {
           _hasilCari = cache.map(Produk.cacheRowKeJson).toList();

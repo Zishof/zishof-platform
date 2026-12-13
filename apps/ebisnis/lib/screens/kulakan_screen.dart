@@ -834,21 +834,26 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
       );
       final idProdukFinal = (simpan['id'] as num?)?.toInt() ?? idSementara;
       final uomNama = '${hasilDialog['satuan_nama'] ?? 'Pcs'}'.trim();
-      await CoreDb.instance.upsertProdukCache([
-        {
-          'id': idProdukFinal,
-          'kode': hasilDialog['kode'],
-          'barcode': '${hasilDialog['barcode'] ?? ''}'.isEmpty
-              ? hasilDialog['kode']
-              : hasilDialog['barcode'],
-          'nama': hasilDialog['nama'],
-          'harga_jual': hjInput,
-          'stok': 0.0,
-          'kategori_id': hasilDialog['kategori_id'],
-          'aktif': 1,
-          'jenis_item': 'JUAL',
-        }
-      ]);
+      final idTokoCache = Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId;
+      await CoreDb.instance.upsertProdukCache(
+        [
+          {
+            'id': idProdukFinal,
+            if (idTokoCache != null) 'toko_id': idTokoCache,
+            'kode': hasilDialog['kode'],
+            'barcode': '${hasilDialog['barcode'] ?? ''}'.isEmpty
+                ? hasilDialog['kode']
+                : hasilDialog['barcode'],
+            'nama': hasilDialog['nama'],
+            'harga_jual': hjInput,
+            'stok': 0.0,
+            'kategori_id': hasilDialog['kategori_id'],
+            'aktif': 1,
+            'jenis_item': 'JUAL',
+          }
+        ],
+        tokoId: idTokoCache,
+      );
       MasterOffline.revisiBaris.value++;
       if (!mounted) return;
       _setStateEntri(() {

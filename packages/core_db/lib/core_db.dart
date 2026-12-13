@@ -242,7 +242,7 @@ class CoreDb {
     final database = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 21,
+        version: 22,
         // PENTING (Desktop FFI): CoreDb.instance sudah menjaga satu koneksi per
         // isolate melalui `_db` dan `_openingDb`. Memakai `singleInstance: true`
         // pada `sqflite_common_ffi` mengaktifkan `DatabaseTracker` yang mencatat
@@ -664,6 +664,7 @@ class CoreDb {
   /// sekali saat database dibuka pertama kali.
   Future<void> _pastikanKolomSkemaIntiTersedia(Database db) async {
     const kolomProduk = <List<String>>[
+      ['toko_id', 'INTEGER'],
       ['detail_json', 'TEXT'],
       ['jenis_item', 'TEXT'],
       ['ekstra_pilihan', 'TEXT'],
@@ -674,6 +675,28 @@ class CoreDb {
     for (final k in kolomProduk) {
       await _tambahKolomJikaBelumAda(db, 'produk_cache', k[0], k[1]);
     }
+    try {
+      await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_produk_cache_toko ON produk_cache(toko_id)');
+      // Backfill toko_id sekali untuk baris cache versi sebelumnya yang hanya
+      // menyimpan tokoIdProduk di dalam detail_json agar isolasi multi-toko
+      // langsung berlaku seketika tanpa menunggu unduh ulang penuh.
+      await db.execute('''
+        UPDATE produk_cache
+        SET toko_id = CAST(COALESCE(
+          json_extract(detail_json, '\$.tokoIdProduk'),
+          json_extract(detail_json, '\$.tokoId'),
+          json_extract(detail_json, '\$.toko_id')
+        ) AS INTEGER)
+        WHERE toko_id IS NULL
+          AND detail_json IS NOT NULL
+          AND COALESCE(
+            json_extract(detail_json, '\$.tokoIdProduk'),
+            json_extract(detail_json, '\$.tokoId'),
+            json_extract(detail_json, '\$.toko_id')
+          ) IS NOT NULL
+      ''');
+    } catch (_) {}
 
     const kolomAnggota = <List<String>>[
       ['telp', 'TEXT'],
@@ -889,6 +912,13 @@ class CoreDb {
         await _tambahKolomJikaBelumAda(db, 'anggota_cache', kolom, 'TEXT');
       }
     }
+    if (versiLama < 22) {
+      await _tambahKolomJikaBelumAda(db, 'produk_cache', 'toko_id', 'INTEGER');
+      try {
+        await db.execute(
+            'CREATE INDEX IF NOT EXISTS idx_produk_cache_toko ON produk_cache(toko_id)');
+      } catch (_) {}
+    }
   }
 
   /// Pemetaan id sementara (negatif, dibuat klien saat offline) -> id server.
@@ -969,6 +999,7 @@ class CoreDb {
     await db.execute('''
       CREATE TABLE produk_cache (
         id INTEGER PRIMARY KEY,
+        toko_id INTEGER,
         kode TEXT,
         barcode TEXT,
         nama TEXT,
@@ -990,6 +1021,8 @@ class CoreDb {
         .execute('CREATE INDEX idx_produk_cache_kode ON produk_cache(kode)');
     await db.execute(
         'CREATE INDEX idx_produk_cache_barcode ON produk_cache(barcode)');
+    await db.execute(
+        'CREATE INDEX idx_produk_cache_toko ON produk_cache(toko_id)');
 
     await db.execute('''
       CREATE TABLE anggota_cache (
@@ -1577,13 +1610,69 @@ class CoreDb {
 
   // ============================== PRODUK CACHE ==============================
 
-  Future<void> replaceProdukCache(List<Map<String, Object?>> baris) async {
+  static int? _ekstrakTokoIdBarisCache(Map<String, Object?> b) {
+    final langsung = b['toko_id'];
+    if (langsung is int) return langsung > 0 ? langsung : null;
+    if (langsung is num) {
+      final v = langsung.toInt();
+      return v > 0 ? v : null;
+    }
+    final detail = b['detail_json'];
+    if (detail is String && detail.isNotEmpty) {
+      try {
+        final m = jsonDecode(detail);
+        if (m is Map) {
+          final raw = m['tokoIdProduk'] ?? m['tokoId'] ?? m['toko_id'];
+          if (raw is num && raw.toInt() > 0) return raw.toInt();
+          final parsed = int.tryParse('${raw ?? ''}'.trim());
+          if (parsed != null && parsed > 0) return parsed;
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  static Map<String, Object?> _normalisasiBarisProdukCache(
+      Map<String, Object?> b, int? tokoIdFallback) {
+    final tokoRow = _ekstrakTokoIdBarisCache(b) ?? tokoIdFallback;
+    if (b['toko_id'] == tokoRow) return b;
+    return <String, Object?>{
+      ...b,
+      'toko_id': tokoRow,
+    };
+  }
+
+  /// Klausa SQLite untuk membatasi `produk_cache` ke [tokoId] yang dipilih.
+  /// Baris dengan `toko_id` terisi WAJIB cocok persis; baris legacy tanpa
+  /// `toko_id` maupun `tokoIdProduk` di `detail_json` (mis. fixture unit test)
+  /// tetap diizinkan, tetapi baris yang nyata-nyata milik toko lain ditolak.
+  static String _klausaFilterTokoProdukCache() =>
+      "(toko_id = ? OR (toko_id IS NULL AND (detail_json IS NULL OR COALESCE(json_extract(detail_json, '\$.tokoIdProduk'), json_extract(detail_json, '\$.tokoId'), json_extract(detail_json, '\$.toko_id')) IS NULL OR CAST(COALESCE(json_extract(detail_json, '\$.tokoIdProduk'), json_extract(detail_json, '\$.tokoId'), json_extract(detail_json, '\$.toko_id')) AS INTEGER) = ?)))";
+
+  Future<void> replaceProdukCache(
+    List<Map<String, Object?>> baris, {
+    int? tokoId,
+  }) async {
     await _transaksiAman((txn) async {
-      await txn.delete('produk_cache');
+      if (tokoId != null && tokoId > 0) {
+        // Hanya hapus produk milik toko yang sedang disinkronkan (beserta baris
+        // yatim tanpa penanda toko) agar katalog toko lain di perangkat multi-toko
+        // tetap terisolasi rapi tanpa saling menimpa.
+        await txn.delete(
+          'produk_cache',
+          where: _klausaFilterTokoProdukCache(),
+          whereArgs: <Object?>[tokoId, tokoId],
+        );
+      } else {
+        await txn.delete('produk_cache');
+      }
       final batch = txn.batch();
       for (final b in baris) {
-        batch.insert('produk_cache', b,
-            conflictAlgorithm: ConflictAlgorithm.replace);
+        batch.insert(
+          'produk_cache',
+          _normalisasiBarisProdukCache(b, tokoId),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
       }
       await batch.commit(noResult: true);
 
@@ -1677,13 +1766,19 @@ class CoreDb {
 
   /// Menambahkan/memperbarui sebagian katalog tanpa menghapus halaman lain.
   /// Jalur ini dipakai POS yang memuat katalog per halaman/kata kunci.
-  Future<void> upsertProdukCache(List<Map<String, Object?>> baris) async {
+  Future<void> upsertProdukCache(
+    List<Map<String, Object?>> baris, {
+    int? tokoId,
+  }) async {
     if (baris.isEmpty) return;
     await _jalankanDenganPemulihanMisuse((database) async {
       final batch = database.batch();
       for (final b in baris) {
-        batch.insert('produk_cache', b,
-            conflictAlgorithm: ConflictAlgorithm.replace);
+        batch.insert(
+          'produk_cache',
+          _normalisasiBarisProdukCache(b, tokoId),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
       }
       await batch.commit(noResult: true);
     });
@@ -1701,6 +1796,7 @@ class CoreDb {
   /// di-exclude cuma query ini, bukan sinkronisasinya.
   Future<List<Map<String, Object?>>> produkCache({
     String keyword = '',
+    int? tokoId,
     int? limit,
     int offset = 0,
   }) async {
@@ -1708,6 +1804,10 @@ class CoreDb {
     var where =
         "aktif = 1 AND (jenis_item IS NULL OR jenis_item NOT IN ('BAHAN','EKSTRA'))";
     final whereArgs = <Object?>[];
+    if (tokoId != null && tokoId > 0) {
+      where += ' AND ${_klausaFilterTokoProdukCache()}';
+      whereArgs.addAll([tokoId, tokoId]);
+    }
     if (kata.isNotEmpty) {
       where +=
           " AND (LOWER(COALESCE(nama,'')) LIKE ? OR LOWER(COALESCE(kode,'')) LIKE ? OR LOWER(COALESCE(barcode,'')) LIKE ?)";
@@ -1736,6 +1836,7 @@ class CoreDb {
   /// di thread UI.
   Future<List<Map<String, Object?>>> produkCacheMaster({
     String keyword = '',
+    int? tokoId,
     int? kategoriId,
     String jenisItem = 'SEMUA',
     String? pemasok,
@@ -1744,6 +1845,10 @@ class CoreDb {
   }) async {
     final syarat = <String>[];
     final argumen = <Object?>[];
+    if (tokoId != null && tokoId > 0) {
+      syarat.add(_klausaFilterTokoProdukCache());
+      argumen.addAll([tokoId, tokoId]);
+    }
     final kata = keyword.trim().toLowerCase();
     if (kata.isNotEmpty) {
       syarat.add(
@@ -1809,6 +1914,7 @@ class CoreDb {
   /// halaman agar kontrol pagination tidak perlu memuat semua produk.
   Future<int> jumlahProdukCacheMaster({
     String keyword = '',
+    int? tokoId,
     int? kategoriId,
     String jenisItem = 'SEMUA',
     String? pemasok,
@@ -1816,6 +1922,10 @@ class CoreDb {
     final database = await db;
     final syarat = <String>[];
     final argumen = <Object?>[];
+    if (tokoId != null && tokoId > 0) {
+      syarat.add(_klausaFilterTokoProdukCache());
+      argumen.addAll([tokoId, tokoId]);
+    }
     final kata = keyword.trim().toLowerCase();
     if (kata.isNotEmpty) {
       syarat.add(
@@ -1859,16 +1969,21 @@ class CoreDb {
 
   /// Mengambil daftar nama pemasok unik yang tersimpan pada cache produk lokal.
   /// Dipakai untuk dropdown filter pencarian per supplier dan autocomplete form produk.
-  Future<List<String>> daftarPemasokCache() async {
+  Future<List<String>> daftarPemasokCache({int? tokoId}) async {
     final database = await db;
+    final filterTokoSql = (tokoId != null && tokoId > 0)
+        ? ' AND ${_klausaFilterTokoProdukCache()}'
+        : '';
+    final filterArgs =
+        (tokoId != null && tokoId > 0) ? <Object?>[tokoId, tokoId] : null;
     try {
       final rows = await database.rawQuery('''
         SELECT DISTINCT COALESCE(json_extract(detail_json, '\$.pemasokNama'), json_extract(detail_json, '\$.pemasok')) AS pemasok
         FROM produk_cache
         WHERE COALESCE(json_extract(detail_json, '\$.pemasokNama'), json_extract(detail_json, '\$.pemasok')) IS NOT NULL
-          AND TRIM(COALESCE(json_extract(detail_json, '\$.pemasokNama'), json_extract(detail_json, '\$.pemasok'))) != ''
+          AND TRIM(COALESCE(json_extract(detail_json, '\$.pemasokNama'), json_extract(detail_json, '\$.pemasok'))) != ''$filterTokoSql
         ORDER BY pemasok COLLATE NOCASE ASC
-      ''');
+      ''', filterArgs);
       return rows
           .map((r) => r['pemasok'] as String?)
           .where((s) => s != null && s.trim().isNotEmpty)
@@ -1877,7 +1992,14 @@ class CoreDb {
           .toList();
     } catch (_) {
       try {
-        final rows = await database.query('produk_cache', columns: ['detail_json']);
+        final rows = await database.query(
+          'produk_cache',
+          columns: ['detail_json'],
+          where: (tokoId != null && tokoId > 0)
+              ? _klausaFilterTokoProdukCache()
+              : null,
+          whereArgs: filterArgs,
+        );
         final setPemasok = <String>{};
         for (final r in rows) {
           final dj = r['detail_json'] as String?;
@@ -1924,10 +2046,14 @@ class CoreDb {
     );
   }
 
-  Future<int> jumlahProdukCache() async {
+  Future<int> jumlahProdukCache({int? tokoId}) async {
     final database = await db;
-    final hasil =
-        await database.rawQuery('SELECT COUNT(*) AS n FROM produk_cache');
+    final hasil = (tokoId != null && tokoId > 0)
+        ? await database.rawQuery(
+            'SELECT COUNT(*) AS n FROM produk_cache WHERE ${_klausaFilterTokoProdukCache()}',
+            <Object?>[tokoId, tokoId],
+          )
+        : await database.rawQuery('SELECT COUNT(*) AS n FROM produk_cache');
     return (hasil.first['n'] as int?) ?? 0;
   }
 

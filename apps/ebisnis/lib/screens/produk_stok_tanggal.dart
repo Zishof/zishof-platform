@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 
 import '../api_client.dart';
 import '../services/dynamic_report.dart';
+import '../sesi.dart';
 
 /// Stok per tanggal + bahan ekspor untuk layar Produk.
 ///
@@ -128,8 +129,11 @@ class StokPerTanggal {
       if (hargaBeliTambahan != null) ...hargaBeliTambahan,
     };
     try {
-      final cacheProduk =
-          await CoreDb.instance.produkCache(keyword: '', limit: 100000);
+      final cacheProduk = await CoreDb.instance.produkCache(
+        keyword: '',
+        tokoId: Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId,
+        limit: 100000,
+      );
       for (final p in cacheProduk) {
         final kd = '${p['kode'] ?? ''}'.trim();
         if (kd.isNotEmpty) {

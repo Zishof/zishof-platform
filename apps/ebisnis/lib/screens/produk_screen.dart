@@ -182,8 +182,10 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
   }
 
   Future<void> _muatHalamanLokal() async {
+    final idToko = Sesi.instance.idTokoTerpilih;
     final baris = await CoreDb.instance.produkCacheMaster(
       keyword: _kataKunci.trim(),
+      tokoId: idToko,
       kategoriId: _kategoriTerpilih,
       jenisItem: _filterJenisItem,
       pemasok: _filterPemasok,
@@ -192,6 +194,7 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
     );
     final total = await CoreDb.instance.jumlahProdukCacheMaster(
       keyword: _kataKunci.trim(),
+      tokoId: idToko,
       kategoriId: _kategoriTerpilih,
       jenisItem: _filterJenisItem,
       pemasok: _filterPemasok,
@@ -225,9 +228,11 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
       // filter, hitung, dan pagination; layar hanya membentuk 15 model.
       // Dijalankan secara sekuensial (bukan Future.wait paralel) untuk
       // mencegah tabrakan SQLite statement di Windows FFI driver (code 21 MISUSE).
+      final idTokoAktif = Sesi.instance.idTokoTerpilih;
       try {
         final barisLokal = await CoreDb.instance.produkCacheMaster(
           keyword: kataKunci,
+          tokoId: idTokoAktif,
           kategoriId: kategoriId,
           jenisItem: jenisItem,
           pemasok: pemasok,
@@ -236,6 +241,7 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
         );
         final totalLokal = await CoreDb.instance.jumlahProdukCacheMaster(
           keyword: kataKunci,
+          tokoId: idTokoAktif,
           kategoriId: kategoriId,
           jenisItem: jenisItem,
           pemasok: pemasok,
@@ -244,7 +250,8 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
         final gagalOutbox = await CoreDb.instance.outboxMasterGagal(batas: 500);
 
         try {
-          final daftarLokal = await CoreDb.instance.daftarPemasokCache();
+          final daftarLokal =
+              await CoreDb.instance.daftarPemasokCache(tokoId: idTokoAktif);
           if (daftarLokal.isNotEmpty) {
             final setP = <String>{..._daftarSemuaPemasok, ...daftarLokal};
             _daftarSemuaPemasok = setP.toList()
@@ -310,10 +317,14 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
       // Respons server tidak boleh menimpa edit local-first yang masih
       // PENDING/GAGAL. Baris tersebut tetap memakai versi SQLite sampai
       // outbox membuktikan kiriman berhasil.
-      await CoreDb.instance.upsertProdukCache(dataServer
-          .where((e) => !idProdukDilindungi.contains((e['id'] as num).toInt()))
-          .map(Produk.baseKeCacheRow)
-          .toList());
+      await CoreDb.instance.upsertProdukCache(
+        dataServer
+            .where(
+                (e) => !idProdukDilindungi.contains((e['id'] as num).toInt()))
+            .map(Produk.baseKeCacheRow)
+            .toList(),
+        tokoId: idTokoAktif,
+      );
       if (!mounted || generasi != _generasiMuat) return;
       final idLokal = {for (final p in _semuaProduk) p.id: p};
       final produkServer = dataServer.map(Produk.fromJson).map((p) {
@@ -360,12 +371,35 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
 
       final hasilKategori = await MasterOffline.daftarDenganCache(
           'jenis_produk_list',
-          {'page': 1, 'page_size': 100},
-          'master:jenis_produk');
+          {
+            'page': 1,
+            'page_size': 200,
+            'dedup_nama': true,
+            if (idTokoAktif != null) 'toko_id': idTokoAktif,
+          },
+          'master:jenis_produk${idTokoAktif != null ? ':toko:$idTokoAktif' : ''}');
       if (!mounted || generasi != _generasiMuat) return;
-      final kategori = ((hasilKategori['data'] as List?) ?? [])
+      final kategoriMentah = ((hasilKategori['data'] as List?) ?? [])
           .map((e) => Kategori.fromJson(e as Map<String, dynamic>))
           .toList();
+      final idKategoriProdukAktif = <int>{
+        for (final p in produkServer)
+          if (p.kategoriId != null) p.kategoriId!,
+        if (_kategoriTerpilih != null) _kategoriTerpilih!,
+      };
+      final petaKategoriDedup = <String, Kategori>{};
+      for (final kat in kategoriMentah) {
+        final kunciNama = kat.nama.trim().toLowerCase();
+        if (kunciNama.isEmpty) continue;
+        final sudahAda = petaKategoriDedup[kunciNama];
+        if (sudahAda == null) {
+          petaKategoriDedup[kunciNama] = kat;
+        } else if (!idKategoriProdukAktif.contains(sudahAda.id) &&
+            idKategoriProdukAktif.contains(kat.id)) {
+          petaKategoriDedup[kunciNama] = kat;
+        }
+      }
+      final kategori = petaKategoriDedup.values.toList();
       // Kebijakan retur ikut baca-lokal-dulu (tanpa kilau/banner sendiri --
       // daftarnya kecil; animasi perubahan cukup di daftar produk di atas).
       await MasterOffline.daftarCacheDulu(
@@ -385,7 +419,12 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
       Map<String, dynamic>? statistik;
       try {
         statistik = await MasterOffline.objekDenganCache(
-            'produk_statistik', const {}, 'produk_statistik');
+          'produk_statistik',
+          {
+            if (idTokoAktif != null) 'toko_id': idTokoAktif,
+          },
+          'produk_statistik${idTokoAktif != null ? ':toko:$idTokoAktif' : ''}',
+        );
       } catch (_) {
         // dasbor KPI gagal muat bukan blocker -- daftar produk tetap tampil normal.
       }
@@ -422,6 +461,7 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
     await MasterOffline.flush();
 
     const ukuranHalaman = 100; // batas maksimum prosesKatalog di backend.
+    final idTokoSinkron = Sesi.instance.idTokoTerpilih;
     final perId = <int, Map<String, dynamic>>{};
     var halaman = 1;
     int? total;
@@ -429,9 +469,8 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
       final hasil = await ApiClient.instance.aksi('katalog', {
         'page': halaman,
         'page_size': ukuranHalaman,
-        if (Sesi.instance.idTokoTerpilih != null)
-          'toko_id': Sesi.instance.idTokoTerpilih,
-        if (Sesi.instance.idTokoTerpilih == null) 'semuaToko': true,
+        if (idTokoSinkron != null) 'toko_id': idTokoSinkron,
+        if (idTokoSinkron == null) 'semuaToko': true,
       });
       final data = ((hasil['produk'] as List?) ?? const [])
           .whereType<Map>()
@@ -471,9 +510,13 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
     }
     final semua = perId.values.toList(growable: false);
     await CoreDb.instance.replaceProdukCache(
-        semua.map(Produk.baseKeCacheRow).toList(growable: false));
+      semua.map(Produk.baseKeCacheRow).toList(growable: false),
+      tokoId: idTokoSinkron,
+    );
     await MasterOffline.simpanDaftarLengkapDariServer(
-        'master:produk_list', semua);
+      'master:produk_list${idTokoSinkron != null ? ':toko:$idTokoSinkron' : ''}',
+      semua,
+    );
     return semua.length;
   }
 
@@ -1183,7 +1226,8 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
         if (p.pemasokNama.trim().isNotEmpty) p.pemasokNama.trim(),
     };
     try {
-      final lokal = await CoreDb.instance.daftarPemasokCache();
+      final lokal = await CoreDb.instance
+          .daftarPemasokCache(tokoId: Sesi.instance.idTokoTerpilih);
       setPemasok.addAll(lokal);
     } catch (_) {}
     final daftar = setPemasok.toList()
@@ -1216,8 +1260,10 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
     // terukur (maks. 100 per jenis) agar paging katalog 15 baris tidak membuat
     // pilihan Bahan/Ekstra hanya berisi produk pada halaman yang sedang terlihat.
     final pilihanRelasi = <int, Produk>{for (final p in _semuaProduk) p.id: p};
+    final idTokoForm = Sesi.instance.idTokoTerpilih;
     try {
       final barisJual = await CoreDb.instance.produkCacheMaster(
+        tokoId: idTokoForm,
         jenisItem: 'JUAL',
         limit: 300,
       );
@@ -1232,6 +1278,7 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
           'page': 1,
           'page_size': 100,
           'jenisItem': jenis,
+          if (idTokoForm != null) 'toko_id': idTokoForm,
         });
         for (final raw in (hasil['produk'] as List?) ?? const []) {
           final p = Produk.fromJson(raw as Map<String, dynamic>);
@@ -1270,7 +1317,8 @@ class _ProdukScreenState extends State<ProdukScreen> with JejakGalat {
         if (p.pemasokNama.trim().isNotEmpty) p.pemasokNama.trim(),
     };
     try {
-      final lokal = await CoreDb.instance.daftarPemasokCache();
+      final lokal = await CoreDb.instance
+          .daftarPemasokCache(tokoId: Sesi.instance.idTokoTerpilih);
       setPemasok.addAll(lokal);
     } catch (_) {}
     final daftarPemasokTerurut = setPemasok.toList()
@@ -4215,10 +4263,13 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
       // dipakai tanpa menunggu server pulih. Create tetap menunggu id server
       // karena produk_cache memakai id sebagai primary key.
       final idProdukCache = (hasil['id'] as num?)?.toInt() ?? idProduk;
-      await CoreDb.instance.upsertProdukCache([
-        Produk.baseKeCacheRow({
-          'id': idProdukCache,
-          'kode': _kode.text.trim(),
+      await CoreDb.instance.upsertProdukCache(
+        [
+          Produk.baseKeCacheRow({
+            'id': idProdukCache,
+            if (Sesi.instance.idTokoTerpilih != null)
+              'tokoIdProduk': Sesi.instance.idTokoTerpilih,
+            'kode': _kode.text.trim(),
           'barcode': _barcode.text.trim(),
           'nama': _nama.text.trim(),
           'pemasokNama': _pemasok.text.trim(),

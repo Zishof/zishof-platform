@@ -2967,8 +2967,11 @@ class StokAnalisisCerdasLokal {
     double hargaBeli = 0;
     double stokSaatIni = 0;
     try {
-      final lokalProduk =
-          await CoreDb.instance.produkCache(keyword: '', limit: 100000);
+      final lokalProduk = await CoreDb.instance.produkCache(
+        keyword: '',
+        tokoId: Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId,
+        limit: 100000,
+      );
       for (final p in lokalProduk) {
         if (p['id'] == idProduk ||
             (kodeProduk.isNotEmpty && '${p['kode'] ?? ''}' == kodeProduk)) {
@@ -3206,8 +3209,11 @@ class StokAnalisisCerdasLokal {
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
     } catch (_) {
-      final lokal =
-          await CoreDb.instance.produkCache(keyword: '', limit: 100000);
+      final lokal = await CoreDb.instance.produkCache(
+        keyword: '',
+        tokoId: Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId,
+        limit: 100000,
+      );
       rawRows = lokal.map((p) {
         final stok = (p['stok'] as num?)?.toDouble() ?? 0;
         final hb = (p['harga_beli'] as num?)?.toDouble() ?? 0;

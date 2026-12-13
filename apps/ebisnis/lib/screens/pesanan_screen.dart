@@ -1941,7 +1941,10 @@ class _PesananScreenState extends State<PesananScreen> with JejakGalat {
         // Gagal memuat detail member -- tetap lanjut memuat keranjang tanpa member (bukan blocker).
       }
     }
-    final produkCache = await CoreDb.instance.produkCache(limit: 100000);
+    final produkCache = await CoreDb.instance.produkCache(
+      tokoId: Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId,
+      limit: 100000,
+    );
     final petaProdukCache = <int, Map<String, Object?>>{};
     for (final row in produkCache) {
       final rawId = row['id'];

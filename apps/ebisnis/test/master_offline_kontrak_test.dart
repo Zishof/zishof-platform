@@ -694,7 +694,8 @@ void main() {
             "'transaksi_statistik', const {}, 'transaksi_statistik')",
       ],
       'lib/screens/produk_screen.dart': [
-        "objekDenganCache('produk_statistik', const {}, 'produk_statistik')",
+        "objekDenganCache('produk_statistik',",
+        "'produk_statistik\${idTokoAktif != null ? ':toko:\$idTokoAktif' : ''}'",
       ],
       'lib/screens/stok_opname_screen.dart': [
         "objekDenganCache("

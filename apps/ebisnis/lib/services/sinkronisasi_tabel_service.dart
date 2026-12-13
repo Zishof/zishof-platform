@@ -572,10 +572,15 @@ class SinkronisasiTabelService {
       total ?? perId.length,
     );
     pembatalan?.pastikanLanjut();
-    await CoreDb.instance
-        .replaceProdukCache(perId.values.map(Produk.baseKeCacheRow).toList());
+    final idTokoSinkron = Sesi.instance.idTokoTerpilih;
+    await CoreDb.instance.replaceProdukCache(
+      perId.values.map(Produk.baseKeCacheRow).toList(),
+      tokoId: idTokoSinkron,
+    );
     await MasterOffline.simpanDaftarLengkapDariServer(
-        'master:produk_list', perId.values.toList());
+      'master:produk_list${idTokoSinkron != null ? ':toko:$idTokoSinkron' : ''}',
+      perId.values.toList(),
+    );
     return perId.length;
   }
 

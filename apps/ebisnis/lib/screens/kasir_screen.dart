@@ -369,6 +369,7 @@ class _KasirScreenState extends State<KasirScreen> {
     final kata = _kataKunci.trim();
     final cache = await CoreDb.instance.produkCache(
       keyword: kata,
+      tokoId: Sesi.instance.idTokoTerpilih,
       limit: kata.isEmpty ? _batasProdukAwal : _batasHasilPencarian,
     );
     if (!mounted) return;
@@ -385,7 +386,10 @@ class _KasirScreenState extends State<KasirScreen> {
     // Baca hanya halaman kecil dari cache lokal. Katalog besar (50 ribu+
     // produk) tidak boleh menahan pembukaan layar Kasir.
     try {
-      final cache = await CoreDb.instance.produkCache(limit: _batasProdukAwal);
+      final cache = await CoreDb.instance.produkCache(
+        tokoId: Sesi.instance.idTokoTerpilih,
+        limit: _batasProdukAwal,
+      );
       if (cache.isNotEmpty) {
         setStateIfMounted(
             () => _semuaProduk = cache.map(_produkDariCache).toList());
@@ -838,9 +842,12 @@ class _KasirScreenState extends State<KasirScreen> {
         .map((e) => Kategori.fromJson(e as Map<String, dynamic>))
         .toList();
 
-    await CoreDb.instance.upsertProdukCache(produkJson
-        .map((e) => Produk.baseKeCacheRow(e as Map<String, dynamic>))
-        .toList());
+    await CoreDb.instance.upsertProdukCache(
+      produkJson
+          .map((e) => Produk.baseKeCacheRow(e as Map<String, dynamic>))
+          .toList(),
+      tokoId: Sesi.instance.idTokoTerpilih,
+    );
 
     // Respons HTTP dapat datang tidak berurutan. Jangan biarkan hasil kata
     // lama menimpa hasil kata yang sedang terlihat di kotak pencarian.
@@ -882,6 +889,7 @@ class _KasirScreenState extends State<KasirScreen> {
       try {
         final cache = await CoreDb.instance.produkCache(
           keyword: kata,
+          tokoId: Sesi.instance.idTokoTerpilih,
           limit: kata.isEmpty ? _batasProdukAwal : _batasHasilPencarian,
         );
         if (!mounted ||
@@ -1728,14 +1736,22 @@ class _KasirScreenState extends State<KasirScreen> {
       }
     }
     if (cocok.isEmpty) {
-      final cache = await CoreDb.instance.produkCache(keyword: v, limit: 10);
+      final idTokoScan = Sesi.instance.idTokoTerpilih;
+      final cache = await CoreDb.instance.produkCache(
+        keyword: v,
+        tokoId: idTokoScan,
+        limit: 10,
+      );
       cocok = cache
           .map(_produkDariCache)
           .where((p) => cocokBarcode(p.barcode, p.kode))
           .toList();
       if (cocok.isEmpty && produkKemasan == null) {
-        final semuaCache =
-            await CoreDb.instance.produkCache(keyword: '', limit: 100000);
+        final semuaCache = await CoreDb.instance.produkCache(
+          keyword: '',
+          tokoId: idTokoScan,
+          limit: 100000,
+        );
         for (final row in semuaCache) {
           final p = _produkDariCache(row);
           for (final k in p.kemasan) {
@@ -1797,7 +1813,11 @@ class _KasirScreenState extends State<KasirScreen> {
     //    tetap menampilkan daftar produk tersebut untuk diklik kasir.
     var cocokNama = _produkTersaring;
     if (cocokNama.isEmpty) {
-      final cacheNama = await CoreDb.instance.produkCache(keyword: v, limit: 30);
+      final cacheNama = await CoreDb.instance.produkCache(
+        keyword: v,
+        tokoId: Sesi.instance.idTokoTerpilih,
+        limit: 30,
+      );
       if (!mounted) return;
       cocokNama = cacheNama.map(_produkDariCache).toList();
       if (cocokNama.isNotEmpty) {
@@ -2978,9 +2998,16 @@ class _KasirScreenState extends State<KasirScreen> {
                 'sampai server memberikan ID; periksa status Sinkronisasi.')));
         return;
       }
-      final jsonProduk = <String, dynamic>{...rowLokal, 'id': idServer};
-      await CoreDb.instance
-          .upsertProdukCache([Produk.baseKeCacheRow(jsonProduk)]);
+      final jsonProduk = <String, dynamic>{
+        ...rowLokal,
+        'id': idServer,
+        if (Sesi.instance.idTokoTerpilih != null)
+          'tokoIdProduk': Sesi.instance.idTokoTerpilih,
+      };
+      await CoreDb.instance.upsertProdukCache(
+        [Produk.baseKeCacheRow(jsonProduk)],
+        tokoId: Sesi.instance.idTokoTerpilih,
+      );
       if (!mounted) return;
       _pilihHasilPencarian(Produk.fromJson(jsonProduk));
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -3529,7 +3556,22 @@ class _BarisHasilPencarian extends StatelessWidget {
                           fontSize: 13,
                           color: AppColors.textPrimaryOf(context))),
                   Text(
-                      '${produk.kode}${habis ? (bolehDijual ? ' · Stok minus diizinkan' : ' · Habis') : ''}',
+                      () {
+                        final bc = produk.barcode.trim();
+                        final kd = produk.kode.trim();
+                        final labelKode = bc.isNotEmpty
+                            ? (kd.isNotEmpty && kd != bc ? '$bc · SKU $kd' : bc)
+                            : kd;
+                        final labelStok = habis
+                            ? (bolehDijual
+                                ? 'Stok ${produk.stok} (Minus OK)'
+                                : 'Stok ${produk.stok} (Habis)')
+                            : 'Stok ${produk.stok}';
+                        return [
+                          if (labelKode.isNotEmpty) labelKode,
+                          labelStok,
+                        ].join(' · ');
+                      }(),
                       style: TextStyle(
                           fontSize: 11,
                           color: habis && !bolehDijual

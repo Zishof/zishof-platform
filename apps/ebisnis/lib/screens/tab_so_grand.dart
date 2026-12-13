@@ -295,8 +295,11 @@ class _TabSoGrandState extends State<TabSoGrand> {
             }
           }
         } catch (_) {
-          final cacheProduk =
-              await CoreDb.instance.produkCache(keyword: '', limit: 100000);
+          final cacheProduk = await CoreDb.instance.produkCache(
+            keyword: '',
+            tokoId: Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId,
+            limit: 100000,
+          );
           for (final p in cacheProduk) {
             final pId = (p['id'] as num?)?.toInt() ?? 0;
             if (pId <= 0) continue;

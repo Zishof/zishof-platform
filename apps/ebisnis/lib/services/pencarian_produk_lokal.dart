@@ -1,5 +1,7 @@
 import 'package:core_db/core_db.dart';
 
+import '../sesi.dart';
+
 /// Cari produk secara PERSIS dari cache katalog perangkat.
 ///
 /// Ini adalah pagar kedua ketika server lama belum mengenali kolom barcode
@@ -10,6 +12,7 @@ Future<Map<String, dynamic>?> cariProdukLokalPersis(String kode) async {
   if (dicari.isEmpty) return null;
   final kandidat = await CoreDb.instance.produkCache(
     keyword: dicari,
+    tokoId: Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId,
     limit: 50,
   );
   final cocok = produkCacheCocokPersis(kandidat, dicari);

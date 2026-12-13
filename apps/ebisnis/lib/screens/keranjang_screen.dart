@@ -220,6 +220,13 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
   /// ini utk hampir semua nota, jadi tidak di-reset setelah bayar.
   bool _buatTiketDapur = false;
 
+  /// Stok master terkini per ID produk di keranjang, disegarkan dari
+  /// `produk_cache` lokal saat item keranjang berubah atau `MasterOffline.revisiBaris`
+  /// naik sehingga badge `Sisa Stok` khusus kasir selalu akurat.
+  final Map<int, int> _stokCachePerProdukId = <int, int>{};
+  String _sidikIdProdukKeranjang = '';
+  int _generasiMuatStokKeranjang = 0;
+
   @override
   void initState() {
     super.initState();
@@ -241,10 +248,59 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
     }
     _muatPreferensiDanCaraBayar();
     Sesi.instance.revisiCaraBayar.addListener(_saatMasterCaraBayarBerubah);
+    MasterOffline.revisiBaris.addListener(_saatStokCacheBerubah);
+    _pastikanStokKeranjangTersegar(paksa: true);
     _sinkronkanUangDiterima();
     if (widget.keranjang.isNotEmpty) {
       _jadwalkanEvaluasiDiskon();
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant PanelKeranjang oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _pastikanStokKeranjangTersegar();
+  }
+
+  void _saatStokCacheBerubah() {
+    if (!mounted) return;
+    _pastikanStokKeranjangTersegar(paksa: true);
+  }
+
+  void _pastikanStokKeranjangTersegar({bool paksa = false}) {
+    final ids = <int>{
+      for (final item in widget.keranjang)
+        if (item.produk.id > 0) item.produk.id,
+    }.toList()
+      ..sort();
+    final sidik = ids.join(',');
+    if (!paksa && sidik == _sidikIdProdukKeranjang) return;
+    _sidikIdProdukKeranjang = sidik;
+    if (ids.isEmpty) {
+      _stokCachePerProdukId.clear();
+      return;
+    }
+    final gen = ++_generasiMuatStokKeranjang;
+    unawaited(() async {
+      try {
+        final rows = await CoreDb.instance.produkCacheResolveByIds(ids);
+        if (!mounted || gen != _generasiMuatStokKeranjang) return;
+        var berubah = false;
+        for (final r in rows) {
+          final id = (r['id'] as num?)?.toInt();
+          final stok = (r['stok'] as num?)?.round();
+          if (id != null && stok != null && _stokCachePerProdukId[id] != stok) {
+            _stokCachePerProdukId[id] = stok;
+            berubah = true;
+          }
+        }
+        if (berubah && mounted) {
+          setStateIfMounted(() {});
+        }
+      } catch (_) {
+        // Pada widget test tanpa inisialisasi SQLite, fallback ke item.produk.stok.
+      }
+    }());
   }
 
   void _saatMasterCaraBayarBerubah() {
@@ -434,6 +490,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
   @override
   void dispose() {
     Sesi.instance.revisiCaraBayar.removeListener(_saatMasterCaraBayarBerubah);
+    MasterOffline.revisiBaris.removeListener(_saatStokCacheBerubah);
     _debounceDiskon?.cancel();
     _catatanPesananController.dispose();
     _uangDiterimaController.dispose();
@@ -3295,6 +3352,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
   Widget _daftarItemKeranjang({bool dibungkusCard = true}) {
     if (widget.keranjang.isEmpty) {
       _itemTeratasTerakhir = null;
+      _sidikIdProdukKeranjang = '';
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -3308,6 +3366,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
         ),
       );
     }
+    _pastikanStokKeranjangTersegar();
     // Bila hasil scan baru mengubah item teratas ketika kasir sedang berada
     // di halaman paging berikutnya, langsung kembali ke halaman pertama agar
     // item yang baru dipindai benar-benar terlihat tanpa klik tambahan.
@@ -3315,6 +3374,11 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
     if (!identical(_itemTeratasTerakhir, itemTeratas)) {
       _itemTeratasTerakhir = itemTeratas;
       _halamanKeranjang = 1;
+    }
+    final qtyPerProdukId = <int, int>{};
+    for (final baris in widget.keranjang) {
+      qtyPerProdukId[baris.produk.id] =
+          (qtyPerProdukId[baris.produk.id] ?? 0) + baris.jumlah;
     }
     final totalHalaman = (widget.keranjang.length / _pageSizeKeranjang)
         .ceil()
@@ -3333,17 +3397,86 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
         AppTableColumn('Subtotal', flex: 2, align: TextAlign.right),
       ],
       rows: itemHalamanIni
-          .map((item) => AppTableRowData(cells: [
+          .map((item) {
+            final infoKasir = hitungInfoBarcodeDanSisaStokKasir(
+              produk: item.produk,
+              qtyProdukDiKeranjang: qtyPerProdukId[item.produk.id] ?? item.jumlah,
+              stokCacheTerbaru: _stokCachePerProdukId[item.produk.id],
+            );
+            final warnaStok = (infoKasir.sisaStok ?? 0) <= 0
+                ? AppColors.danger
+                : ((infoKasir.sisaStok ?? 0) <= 5
+                    ? AppColors.warning
+                    : AppColors.success);
+            return AppTableRowData(cells: [
                 AppTableCell(
                   flex: 4,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(item.produk.nama,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w600, fontSize: 13.5)),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(item.produk.nama,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 13.5)),
+                          ),
+                          if (infoKasir.sisaStok != null) ...[
+                            const SizedBox(width: 6),
+                            Tooltip(
+                              message:
+                                  'Stok sistem: ${infoKasir.stokSistem} · Di keranjang: ${infoKasir.qtyDiKeranjang} · Sisa stok: ${infoKasir.sisaStok}',
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: AppColors.latarLembut(warnaStok),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: warnaStok.withValues(alpha: 0.35),
+                                  ),
+                                ),
+                                child: Text(
+                                  infoKasir.labelSisaStok,
+                                  style: TextStyle(
+                                    color: warnaStok,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (infoKasir.labelBarcode.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.qr_code_2,
+                                  size: 12.5,
+                                  color: AppColors.textSecondaryOf(context)),
+                              const SizedBox(width: 4),
+                              Flexible(
+                                child: Text(
+                                  infoKasir.labelBarcode,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: AppColors.textSecondaryOf(context),
+                                    fontSize: 11,
+                                    fontFamily: 'monospace',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       // Label satuan jual (Fase B) -- swa-batal bila qty
                       // dasar diubah hingga tak sejalan lagi.
                       if (item.labelSatuanJual != null)
@@ -3457,7 +3590,8 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
                     align: TextAlign.right,
                     style: const TextStyle(
                         fontWeight: FontWeight.bold, fontSize: 13)),
-              ]))
+              ]);
+          })
           .toList(),
       pagination: AppTablePagination(
         halaman: halaman,
@@ -5416,4 +5550,41 @@ class _DialogMasukkanPinState extends State<_DialogMasukkanPin> {
       ],
     );
   }
+}
+
+/// Informasi Barcode dan Sisa Stok yang ditampilkan KHUSUS pada layar transaksi
+/// Kasir (`PanelKeranjang`) -- tidak pernah ikut disiarkan ke Layar Pelanggan
+/// (`LayarPelangganBroadcaster`) maupun struk cetak (`StrukScreen`).
+@visibleForTesting
+({
+  String labelBarcode,
+  int? stokSistem,
+  int qtyDiKeranjang,
+  int? sisaStok,
+  String labelSisaStok,
+}) hitungInfoBarcodeDanSisaStokKasir({
+  required Produk produk,
+  required int qtyProdukDiKeranjang,
+  int? stokCacheTerbaru,
+}) {
+  final bc = produk.barcode.trim();
+  final kd = produk.kode.trim();
+  final labelBarcode = bc.isNotEmpty ? bc : kd;
+
+  final int? stokBasis = stokCacheTerbaru ??
+      (produk.stok >= 999999 ? null : produk.stok);
+  final int? sisa =
+      stokBasis == null ? null : (stokBasis - qtyProdukDiKeranjang);
+  final uom = produk.satuanNama.trim();
+  final uomPendek =
+      (uom.isNotEmpty && uom.length <= 8) ? ' $uom' : '';
+  final labelSisa =
+      sisa == null ? '' : 'Sisa Stok: $sisa$uomPendek';
+  return (
+    labelBarcode: labelBarcode,
+    stokSistem: stokBasis,
+    qtyDiKeranjang: qtyProdukDiKeranjang,
+    sisaStok: sisa,
+    labelSisaStok: labelSisa,
+  );
 }

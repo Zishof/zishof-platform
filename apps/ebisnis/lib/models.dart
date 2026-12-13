@@ -219,8 +219,13 @@ class Produk {
             nama: (j['nama'] ?? '') as String,
             barcode: (j['barcode'] ?? '') as String,
           );
+    final rawToko = j['tokoIdProduk'] ?? j['tokoId'] ?? j['toko_id'];
+    final tokoIdParsed = rawToko is num
+        ? (rawToko.toInt() > 0 ? rawToko.toInt() : null)
+        : int.tryParse('${rawToko ?? ''}'.trim());
     return {
         'id': j['id'],
+        if (tokoIdParsed != null && tokoIdParsed > 0) 'toko_id': tokoIdParsed,
         'kode': j['kode'] ?? '',
         'barcode': j['barcode'] ?? '',
         'nama': j['nama'] ?? '',
