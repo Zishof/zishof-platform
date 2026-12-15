@@ -2801,12 +2801,17 @@ class _TabPenjualanKasir extends StatefulWidget {
 class _TabPenjualanKasirState extends State<_TabPenjualanKasir>
     with JejakGalat {
   static const _labelJenisPenjualan = <String, String>{
-    'TOKO': 'Toko',
+    'TOKO': 'Toko (Standar)',
     'DINE_IN': 'Dine In',
     'TAKEAWAY': 'Take Away',
+    'SATELIT': 'Satelit',
     'GOFOOD': 'GoFood',
     'GRABFOOD': 'GrabFood',
     'SHOPEEFOOD': 'ShopeeFood',
+    'TIKTOK': 'TikTok',
+    'QPON': 'QPON',
+    'BAZAR_EVENT': 'Bazar Event',
+    'BAZAR_MINGGUAN': 'Bazar Mingguan',
     'ONLINE_LAIN': 'Online Lain',
   };
   static const _pageSize = 15;

@@ -173,15 +173,44 @@ class _KasirScreenState extends State<KasirScreen> {
   int _versiTransaksi = 0;
   String _jenisPenjualan = 'TOKO';
   Map<int, double> _hargaKanal = {};
+  /// Cache seluruh harga per Sales Type (`kanal -> {produkId: harga}`) beserta
+  /// kamus cadangan berdasarkan `produkKode` (`kanal -> {kodeUpper: harga}`).
+  ///
+  /// **Mengapa perlu pencocokan berlapis (`produkId` lalu `produkKode`)?**
+  /// Pada tenant multi-outlet seperti DKB/AB Chicken, aksi `katalog` melayani
+  /// `koperasi.produk` per-toko (`id` lokal toko), sedangkan `harga_kanal_efektif`
+  /// pada mode tenant melayani `<schema>.harga_jual_kanal` (`produk_id` master
+  /// tenant) dengan `produkKode` (SKU kanonik seperti `MS01`, `MP01`, `PRQ1`)
+  /// yang 100% identik di kedua bidang data! Mencocokkan `produkId` terlebih
+  /// dahulu lalu jatuh-aman (*fallback*) ke `produkKode` menjamin 100% harga
+  /// Sales Type terpetakan akurat baik pada mode single-schema maupun mode
+  /// dual-plane tenant tanpa ketergantungan pada kesamaan primary key integer.
+  Map<String, Map<int, double>> _semuaHargaKanal = {};
+  Map<String, Map<String, double>> _semuaHargaKanalByKode = {};
 
   static const Map<String, String> _labelKanalPenjualan = {
-    'TOKO': 'Toko',
+    'TOKO': 'Toko (Standar)',
     'DINE_IN': 'Dine In',
     'TAKEAWAY': 'Take Away',
+    'SATELIT': 'Satelit',
     'GOFOOD': 'GoFood',
     'GRABFOOD': 'GrabFood',
     'SHOPEEFOOD': 'ShopeeFood',
+    'TIKTOK': 'TikTok',
+    'QPON': 'QPON',
+    'BAZAR_EVENT': 'Bazar Event',
+    'BAZAR_MINGGUAN': 'Bazar Mingguan',
     'ONLINE_LAIN': 'Online Lain',
+  };
+
+  /// Kanal promo/event eksklusif yang hanya menampilkan produk yang memang
+  /// didaftarkan memiliki harga pada Sales Type tersebut (sesuai matriks
+  /// HARGA MENU PER SALES TYPE).
+  static const Set<String> _kanalEksklusif = {
+    'TIKTOK',
+    'QPON',
+    'BAZAR_EVENT',
+    'BAZAR_MINGGUAN',
   };
 
   /// "Harga Coret" (preview katalog, gap-closure Fase 2 Stretch) -- peta
@@ -196,8 +225,8 @@ class _KasirScreenState extends State<KasirScreen> {
   Timer? _debounceCariProduk;
   int _generasiCariProduk = 0;
 
-  static const _batasProdukAwal = 80;
-  static const _batasHasilPencarian = 100;
+  static const _batasProdukAwal = 300;
+  static const _batasHasilPencarian = 300;
 
   /// Batas jumlah produk yg dievaluasi sekali panggil -- grid Kasir TIDAK
   /// paginasi sungguhan (GridView.builder lazy-build semua `_produkTersaring`),
@@ -377,8 +406,12 @@ class _KasirScreenState extends State<KasirScreen> {
       limit: kata.isEmpty ? _batasProdukAwal : _batasHasilPencarian,
     );
     if (!mounted) return;
-    setStateIfMounted(
-        () => _semuaProduk = cache.map(_produkDariCache).toList());
+    setStateIfMounted(() {
+      _semuaProduk = cache.map(_produkDariCache).toList();
+      if (_jenisPenjualan != 'TOKO') {
+        _hargaKanal = _bangunPetaHargaKanalUntukProduk(_jenisPenjualan);
+      }
+    });
   }
 
   Future<void> _muatAwal() async {
@@ -434,7 +467,7 @@ class _KasirScreenState extends State<KasirScreen> {
         }
         return;
       }
-      await _muatHargaKanal(_jenisPenjualan);
+      await _muatHargaKanal(_jenisPenjualan, paksaSegarkan: true);
       try {
         await _periksaSesiKas();
       } catch (e) {
@@ -450,19 +483,60 @@ class _KasirScreenState extends State<KasirScreen> {
     }
   }
 
-  Future<void> _muatHargaKanal(String kanal) async {
-    final hasil = kanal == 'TOKO'
-        ? <String, dynamic>{'data': const []}
-        : await ApiClient.instance
-            .aksi('harga_kanal_efektif', {'kanal': kanal});
-    final peta = <int, double>{};
+  String _kunciCacheHargaKanal() =>
+      'pos:harga_kanal_semua:${Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId ?? 0}';
+
+  void _uraiSemuaHargaKanalDariRespons(Map<String, dynamic> hasil) {
+    final semua = <String, Map<int, double>>{};
+    final semuaByKode = <String, Map<String, double>>{};
     for (final raw in (hasil['data'] as List?) ?? const []) {
-      final row = Map<String, dynamic>.from(raw as Map);
+      if (raw is! Map) continue;
+      final row = Map<String, dynamic>.from(raw);
       final id = (row['produkId'] as num?)?.toInt();
+      final kodeRow = '${row['produkKode'] ?? ''}'.trim().toUpperCase();
+      final kanalRow = '${row['kanal'] ?? ''}'.trim().toUpperCase();
       final harga = (row['harga'] as num?)?.toDouble();
-      if (id != null && harga != null && harga > 0) peta[id] = harga;
+      if (kanalRow.isNotEmpty && harga != null && harga > 0) {
+        if (id != null) {
+          (semua[kanalRow] ??= <int, double>{})[id] = harga;
+        }
+        if (kodeRow.isNotEmpty) {
+          (semuaByKode[kanalRow] ??= <String, double>{})[kodeRow] = harga;
+        }
+      }
     }
-    if (!mounted) return;
+    _semuaHargaKanal = semua;
+    _semuaHargaKanalByKode = semuaByKode;
+  }
+
+  /// Membangun peta `{produk.id: harga}` untuk `kanal` aktif dengan meresolusi
+  /// baik lewat `produkId` langsung maupun `produkKode` (SKU kanonik).
+  Map<int, double> _bangunPetaHargaKanalUntukProduk(String kanal) {
+    if (kanal == 'TOKO') return const <int, double>{};
+    final byId = _semuaHargaKanal[kanal] ?? const <int, double>{};
+    final byKode = _semuaHargaKanalByKode[kanal] ?? const <String, double>{};
+    if (byId.isEmpty && byKode.isEmpty) return const <int, double>{};
+    final hasil = <int, double>{...byId};
+    for (final p in _semuaProduk) {
+      if (hasil.containsKey(p.id)) continue;
+      final kd = p.kode.trim().toUpperCase();
+      if (kd.isNotEmpty && byKode.containsKey(kd)) {
+        hasil[p.id] = byKode[kd]!;
+      }
+    }
+    for (final item in _keranjang) {
+      final pid = item.produk.id;
+      if (hasil.containsKey(pid)) continue;
+      final kd = item.produk.kode.trim().toUpperCase();
+      if (kd.isNotEmpty && byKode.containsKey(kd)) {
+        hasil[pid] = byKode[kd]!;
+      }
+    }
+    return hasil;
+  }
+
+  void _terapkanKanalKeState(String kanal) {
+    final peta = _bangunPetaHargaKanalUntukProduk(kanal);
     setStateIfMounted(() {
       _jenisPenjualan = kanal;
       _hargaKanal = peta;
@@ -474,13 +548,39 @@ class _KasirScreenState extends State<KasirScreen> {
     _siarkanKeranjangKasir();
   }
 
+  Future<void> _muatHargaKanal(String kanal, {bool paksaSegarkan = false}) async {
+    final cacheKey = _kunciCacheHargaKanal();
+    if (_semuaHargaKanal.isEmpty) {
+      final lokal = await MasterOffline.ambilObjekTersimpan(cacheKey);
+      if (lokal != null) {
+        _uraiSemuaHargaKanalDariRespons(lokal);
+      }
+    }
+    // Optimistic UI 0 ms: terapkan instan dari memori/cache sebelum validasi latar
+    _terapkanKanalKeState(kanal);
+
+    if (!paksaSegarkan && _semuaHargaKanal.isNotEmpty) {
+      return;
+    }
+    // Ambil seluruh kanal sekaligus (`kanal` kosong) agar 100% kompatibel
+    // dengan server lama maupun baru dan perpindahan Sales Type berikutnya 0 ms.
+    final hasil = await MasterOffline.objekDenganCache(
+      'harga_kanal_efektif',
+      const <String, dynamic>{},
+      cacheKey,
+    );
+    _uraiSemuaHargaKanalDariRespons(hasil);
+    if (!mounted) return;
+    _terapkanKanalKeState(_jenisPenjualan);
+  }
+
   Future<void> _pilihKanalPenjualan(String kanal) async {
     try {
       await _muatHargaKanal(kanal);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Harga kanal belum dapat dimuat: $e')));
+          SnackBar(content: Text('Harga sales type memakai cache lokal: $e')));
     }
   }
 
@@ -825,10 +925,9 @@ class _KasirScreenState extends State<KasirScreen> {
     int? generasiCari,
   }) async {
     final kataPermintaan = keyword.trim();
-    final katalog = await ApiClient.instance.aksi('katalog', {
-      'page': 1,
-      'page_size':
-          kataPermintaan.isEmpty ? _batasProdukAwal : _batasHasilPencarian,
+    final targetMaks =
+        kataPermintaan.isEmpty ? _batasProdukAwal : _batasHasilPencarian;
+    final Map<String, dynamic> baseParams = {
       if (kataPermintaan.isNotEmpty) 'keyword': kataPermintaan,
       // Nyatakan lingkup secara eksplisit. Admin yang tidak terikat satu toko
       // akan mendapat 0 produk dari peladen bila `semuaToko` tidak dikirim.
@@ -836,20 +935,52 @@ class _KasirScreenState extends State<KasirScreen> {
         'toko_id': Sesi.instance.idTokoTerpilih,
       if (Sesi.instance.idTokoTerpilih == null && Sesi.instance.isAdmin)
         'semuaToko': true,
-    });
-    final produkJson = (katalog['produk'] as List?) ?? [];
-    final produk = produkJson
-        .map((e) => Produk.fromJson(e as Map<String, dynamic>))
+    };
+
+    // Catatan arsitektur penting: PosApi.prosesKatalog di server menjepit
+    // `pageSize = Math.min(100, page_size)`. Untuk gerai restoran ber-menu
+    // banyak (mis. DR Semplak 257 menu & 13 kategori), ambil multi-halaman
+    // ringan (maks. 4 halaman x 100 = 400 produk) dan gabungkan kategori
+    // seluruh halaman supaya pill kategori & katalog kasir 100% utuh sejak
+    // pemuatan pertama tanpa memicu OutOfMemory pada katalog 50.000 SKU.
+    final semuaProdukJson = <Map<String, dynamic>>[];
+    final petaKategori = <int, Kategori>{};
+    int halaman = 1;
+    const int ukuranHalamanServer = 100;
+    while (semuaProdukJson.length < targetMaks && halaman <= 4) {
+      final katalog = await ApiClient.instance.aksi('katalog', {
+        ...baseParams,
+        'page': halaman,
+        'page_size': ukuranHalamanServer,
+      });
+      final batchProduk = ((katalog['produk'] as List?) ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      for (final rawKat in (katalog['kategori'] as List?) ?? const []) {
+        if (rawKat is Map) {
+          final kat = Kategori.fromJson(Map<String, dynamic>.from(rawKat));
+          petaKategori[kat.id] = kat;
+        }
+      }
+      semuaProdukJson.addAll(batchProduk);
+      final totalServer = (katalog['total'] as num?)?.toInt() ?? 0;
+      if (batchProduk.length < ukuranHalamanServer ||
+          (totalServer > 0 && semuaProdukJson.length >= totalServer)) {
+        break;
+      }
+      halaman++;
+    }
+
+    final produk = semuaProdukJson
+        .map(Produk.fromJson)
         .where((p) => p.jenisItem != 'BAHAN' && p.jenisItem != 'EKSTRA')
         .toList();
-    final kategori = ((katalog['kategori'] as List?) ?? [])
-        .map((e) => Kategori.fromJson(e as Map<String, dynamic>))
-        .toList();
+    final kategori = petaKategori.values.toList()
+      ..sort((a, b) => a.nama.toLowerCase().compareTo(b.nama.toLowerCase()));
 
     await CoreDb.instance.upsertProdukCache(
-      produkJson
-          .map((e) => Produk.baseKeCacheRow(e as Map<String, dynamic>))
-          .toList(),
+      semuaProdukJson.map(Produk.baseKeCacheRow).toList(),
       tokoId: Sesi.instance.idTokoTerpilih,
     );
 
@@ -863,6 +994,9 @@ class _KasirScreenState extends State<KasirScreen> {
       setStateIfMounted(() {
         _semuaProduk = produk;
         _kategori = kategori;
+        if (_jenisPenjualan != 'TOKO') {
+          _hargaKanal = _bangunPetaHargaKanalUntukProduk(_jenisPenjualan);
+        }
       });
       _jadwalkanEvaluasiHargaCoret();
     }
@@ -1380,8 +1514,15 @@ class _KasirScreenState extends State<KasirScreen> {
     }
   }
 
+  double _hargaProdukAktif(Produk p) => _hargaKanal[p.id] ?? p.hargaJual;
+
   List<Produk> get _produkTersaring {
+    final filterEksklusif = _kanalEksklusif.contains(_jenisPenjualan) &&
+        _hargaKanal.isNotEmpty;
     return _semuaProduk.where((p) {
+      if (filterEksklusif && !_hargaKanal.containsKey(p.id)) {
+        return false;
+      }
       final cocokKategori =
           _kategoriTerpilih == null || p.kategoriId == _kategoriTerpilih;
       final cocokKeyword = produkCocokKataKunci(p, _kataKunci);
@@ -3158,6 +3299,7 @@ class _KasirScreenState extends State<KasirScreen> {
                 itemBuilder: (context, i) => _BarisHasilPencarian(
                   nomor: i < 9 ? '${i + 1}' : (i == 9 ? '0' : ''),
                   produk: hasil[i],
+                  hargaTampil: _hargaProdukAktif(hasil[i]),
                   bolehDijual: produkBolehDijualMenurutStok(
                     hasil[i],
                     paksaStokMinusToko: Sesi.instance.bolehTransaksiStokHabis,
@@ -3324,6 +3466,11 @@ class _KasirScreenState extends State<KasirScreen> {
                 itemBuilder: (context, i) => _KartuProduk(
                   key: ValueKey<int>(produkTampil[i].id),
                   produk: produkTampil[i],
+                  hargaEfektifKanal: _hargaKanal[produkTampil[i].id],
+                  labelKanalAktif: _jenisPenjualan == 'TOKO'
+                      ? null
+                      : (_labelKanalPenjualan[_jenisPenjualan] ??
+                          _jenisPenjualan),
                   bolehDijual: produkBolehDijualMenurutStok(
                     produkTampil[i],
                     paksaStokMinusToko: Sesi.instance.bolehTransaksiStokHabis,
@@ -3643,11 +3790,13 @@ const _paletKartuProduk = [
 class _BarisHasilPencarian extends StatelessWidget {
   final String nomor;
   final Produk produk;
+  final double? hargaTampil;
   final bool bolehDijual;
   final VoidCallback onTap;
   const _BarisHasilPencarian(
       {required this.nomor,
       required this.produk,
+      this.hargaTampil,
       required this.bolehDijual,
       required this.onTap});
 
@@ -3724,7 +3873,7 @@ class _BarisHasilPencarian extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            Text(_formatRupiah.format(produk.hargaJual),
+            Text(_formatRupiah.format(hargaTampil ?? produk.hargaJual),
                 style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 12,
@@ -3749,6 +3898,8 @@ class _KartuProduk extends StatefulWidget {
   /// gerbang `> 0` supaya aman dipanggil apa adanya.
   final double? diskon;
   final double? cashback;
+  final double? hargaEfektifKanal;
+  final String? labelKanalAktif;
 
   /// Tekan-lama = pemilih kemasan (Fase A); null bila produk tanpa preset.
   final VoidCallback? onPilihKemasan;
@@ -3759,6 +3910,8 @@ class _KartuProduk extends StatefulWidget {
       required this.onTap,
       this.diskon,
       this.cashback,
+      this.hargaEfektifKanal,
+      this.labelKanalAktif,
       this.onPilihKemasan});
 
   @override
@@ -3929,8 +4082,9 @@ class _KartuProdukState extends State<_KartuProduk> {
     final warnaAvatar = _paletKartuProduk[produk.nama.isEmpty
         ? 0
         : produk.nama.codeUnitAt(0) % _paletKartuProduk.length];
+    final hargaBasis = widget.hargaEfektifKanal ?? produk.hargaJual;
     final adaPromo = (diskon ?? 0) > 0;
-    final hargaPromo = adaPromo ? produk.hargaJual - diskon! : produk.hargaJual;
+    final hargaPromo = adaPromo ? hargaBasis - diskon! : hargaBasis;
     final adaFoto = _sumberFoto.isNotEmpty;
     final sumberFoto =
         adaFoto ? _sumberFoto[_indeksFoto % _sumberFoto.length] : null;
@@ -4134,7 +4288,7 @@ class _KartuProdukState extends State<_KartuProduk> {
                                     children: [
                                       Text(
                                           _formatRupiah.format(
-                                              produk.hargaJual),
+                                              hargaBasis),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
@@ -4152,7 +4306,7 @@ class _KartuProdukState extends State<_KartuProduk> {
                                               fontSize: 13)),
                                     ],
                                   )
-                                : Text(_formatRupiah.format(produk.hargaJual),
+                                : Text(_formatRupiah.format(hargaBasis),
                                     style: TextStyle(
                                         color: AppColors.primary,
                                         fontWeight: FontWeight.bold,

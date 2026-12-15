@@ -71,7 +71,7 @@ class _HargaScreenState extends State<HargaScreen>
               Tab(text: 'Analisis Harga'),
               Tab(text: 'Harga Beli Supplier'),
               Tab(text: 'Harga Jual Customer'),
-              Tab(text: 'Harga per Kanal'),
+              Tab(text: 'Harga Menu per Sales Type'),
             ],
           ),
         ),
@@ -855,11 +855,27 @@ class _FormVersiHargaState extends State<_FormVersiHarga> with JejakGalat {
 const _labelKanalHarga = <String, String>{
   'DINE_IN': 'Dine In',
   'TAKEAWAY': 'Take Away',
-  'GOFOOD': 'GoFood',
-  'GRABFOOD': 'GrabFood',
+  'TIKTOK': 'TikTok',
+  'QPON': 'QPON',
+  'SATELIT': 'Satelit',
+  'BAZAR_EVENT': 'Bazar Event',
+  'BAZAR_MINGGUAN': 'Bazar Mingguan',
   'SHOPEEFOOD': 'ShopeeFood',
+  'GRABFOOD': 'GrabFood',
+  'GOFOOD': 'GoFood',
   'ONLINE_LAIN': 'Online Lain',
 };
+
+const _kolomMatriksSalesType = <MapEntry<String, String>>[
+  MapEntry('DINE_IN', 'DINE IN'),
+  MapEntry('TAKEAWAY', 'TAKE AWAY'),
+  MapEntry('TIKTOK', 'TIK TOK'),
+  MapEntry('QPON', 'QPON'),
+  MapEntry('SATELIT', 'SATELIT'),
+  MapEntry('BAZAR_EVENT', 'BAZAR EVENT'),
+  MapEntry('BAZAR_MINGGUAN', 'BAZAR MINGGUAN'),
+  MapEntry('SHOPEEFOOD', 'SHOPEEFOOD/GRAB/GOFOOD'),
+];
 
 class _TabHargaKanal extends StatefulWidget {
   const _TabHargaKanal();
@@ -872,6 +888,8 @@ class _TabHargaKanalState extends State<_TabHargaKanal> with JejakGalat {
   bool _memuat = true;
   String? _error;
   String _kanal = '';
+  String _kataKunci = '';
+  bool _modeMatriks = true;
   List<Map<String, dynamic>> _data = [];
 
   @override
@@ -886,9 +904,12 @@ class _TabHargaKanalState extends State<_TabHargaKanal> with JejakGalat {
       _error = null;
     });
     try {
+      // Pada mode Matriks selalu muat seluruh kanal sekaligus (`kanal` kosong)
+      // agar 100% selaras dengan server lama maupun server baru.
       final hasil = await ApiClient.instance.aksi(
-          'si_selling_price_channel_list',
-          {if (_kanal.isNotEmpty) 'kanal': _kanal});
+          'si_selling_price_channel_list', {
+        if (!_modeMatriks && _kanal.isNotEmpty) 'kanal': _kanal,
+      });
       setStateIfMounted(() {
         _data = ((hasil['data'] as List?) ?? []).cast<Map<String, dynamic>>();
         _memuat = false;
@@ -901,13 +922,56 @@ class _TabHargaKanalState extends State<_TabHargaKanal> with JejakGalat {
     }
   }
 
-  Future<void> _tambah() async {
+  Future<void> _tambah({
+    Map<String, dynamic>? produkAwal,
+    String? kanalAwal,
+    double? hargaAwal,
+  }) async {
     final tersimpan = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => const _FormHargaKanal(),
+      builder: (_) => _FormHargaKanal(
+        produkAwal: produkAwal,
+        kanalAwal: kanalAwal,
+        hargaAwal: hargaAwal,
+      ),
     );
     if (tersimpan == true) await _muat();
+  }
+
+  List<Map<String, dynamic>> _bangunBarisMatriks() {
+    final perProduk = <int, Map<String, dynamic>>{};
+    for (final row in _data) {
+      if (row['aktif'] == false) continue;
+      final pid = (row['produkId'] as num?)?.toInt();
+      if (pid == null) continue;
+      final kanal = '${row['kanal'] ?? ''}'.trim().toUpperCase();
+      final harga = (row['harga'] as num?)?.toDouble() ?? 0;
+      if (harga <= 0) continue;
+      final item = perProduk.putIfAbsent(
+        pid,
+        () => <String, dynamic>{
+          'produkId': pid,
+          'kode': '${row['produkKode'] ?? ''}',
+          'nama': '${row['produkNama'] ?? ''}',
+          'hargaKanal': <String, double>{},
+        },
+      );
+      final mapKanal = item['hargaKanal'] as Map<String, double>;
+      // _data sudah terurut tanggal_efektif DESC, id DESC dari server -> baris pertama adalah harga efektif terbaru.
+      mapKanal.putIfAbsent(kanal, () => harga);
+    }
+    var daftar = perProduk.values.toList();
+    final kw = _kataKunci.trim().toLowerCase();
+    if (kw.isNotEmpty) {
+      daftar = daftar.where((m) {
+        final kd = '${m['kode'] ?? ''}'.toLowerCase();
+        final nm = '${m['nama'] ?? ''}'.toLowerCase();
+        return kd.contains(kw) || nm.contains(kw);
+      }).toList();
+    }
+    daftar.sort((a, b) => '${a['kode']}'.compareTo('${b['kode']}'));
+    return daftar;
   }
 
   @override
@@ -924,91 +988,200 @@ class _TabHargaKanalState extends State<_TabHargaKanal> with JejakGalat {
         ]),
       );
     }
+    final barisMatriks = _modeMatriks ? _bangunBarisMatriks() : const <Map<String, dynamic>>[];
+    final dataRiwayat = _kataKunci.trim().isEmpty
+        ? _data
+        : _data.where((v) {
+            final kw = _kataKunci.trim().toLowerCase();
+            return '${v['produkKode'] ?? ''}'.toLowerCase().contains(kw) ||
+                '${v['produkNama'] ?? ''}'.toLowerCase().contains(kw);
+          }).toList();
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       floatingActionButton: bolehKelola
           ? FloatingActionButton.extended(
-              onPressed: _tambah,
+              onPressed: () => _tambah(),
               icon: const Icon(Icons.add),
-              label: const Text('Harga Kanal'))
+              label: const Text('Atur Harga Sales Type'))
           : null,
       body: RefreshIndicator(
         onRefresh: _muat,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
           children: [
-            Wrap(spacing: 10, runSpacing: 8, children: [
-              SizedBox(
-                width: 230,
-                child: DropdownButtonFormField<String>(
-                  value: _kanal,
-                  decoration: const InputDecoration(
-                      labelText: 'Kanal Penjualan',
-                      prefixIcon: Icon(Icons.sell_outlined),
-                      isDense: true),
-                  items: [
-                    const DropdownMenuItem(
-                        value: '', child: Text('Semua kanal')),
-                    ..._labelKanalHarga.entries.map((e) =>
-                        DropdownMenuItem(value: e.key, child: Text(e.value))),
+            Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SegmentedButton<bool>(
+                  segments: const [
+                    ButtonSegment<bool>(
+                      value: true,
+                      icon: Icon(Icons.grid_on_outlined, size: 16),
+                      label: Text('Matriks per Sales Type'),
+                    ),
+                    ButtonSegment<bool>(
+                      value: false,
+                      icon: Icon(Icons.history_outlined, size: 16),
+                      label: Text('Riwayat Versi'),
+                    ),
                   ],
-                  onChanged: (v) {
-                    _kanal = v ?? '';
+                  selected: {_modeMatriks},
+                  onSelectionChanged: (s) {
+                    setStateIfMounted(() => _modeMatriks = s.first);
                     _muat();
                   },
                 ),
-              ),
-              const Padding(
-                padding: EdgeInsets.only(top: 10),
-                child: Text(
-                  'Harga terbaru yang tanggal efektifnya sudah berlaku dipakai otomatis oleh kasir.',
+                SizedBox(
+                  width: 240,
+                  child: TextField(
+                    decoration: const InputDecoration(
+                      labelText: 'Cari SKU / Nama Menu',
+                      prefixIcon: Icon(Icons.search),
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    onChanged: (v) => setStateIfMounted(() => _kataKunci = v),
+                  ),
+                ),
+                if (!_modeMatriks)
+                  SizedBox(
+                    width: 220,
+                    child: DropdownButtonFormField<String>(
+                      value: _kanal,
+                      decoration: const InputDecoration(
+                          labelText: 'Filter Sales Type',
+                          prefixIcon: Icon(Icons.sell_outlined),
+                          isDense: true),
+                      items: [
+                        const DropdownMenuItem(
+                            value: '', child: Text('Semua sales type')),
+                        ..._labelKanalHarga.entries.map((e) =>
+                            DropdownMenuItem(value: e.key, child: Text(e.value))),
+                      ],
+                      onChanged: (v) {
+                        _kanal = v ?? '';
+                        _muat();
+                      },
+                    ),
+                  ),
+                const Text(
+                  'Klik angka harga pada tabel matriks untuk mengubah harga menu pada Sales Type tersebut.',
                   style: TextStyle(fontSize: 12),
                 ),
-              ),
-            ]),
-            const SizedBox(height: 12),
-            AppDataTable(
-              minWidth: 900,
-              emptyText: 'Belum ada harga khusus kanal.',
-              columns: const [
-                AppTableColumn('Kanal', flex: 2),
-                AppTableColumn('Produk', flex: 4),
-                AppTableColumn('Harga', flex: 2, align: TextAlign.right),
-                AppTableColumn('Tgl Efektif', flex: 2),
-                AppTableColumn('Status', flex: 1, align: TextAlign.center),
-                AppTableColumn('Keterangan', flex: 3),
               ],
-              rows: _data
-                  .map((v) => AppTableRowData(cells: [
-                        AppTableCell.text(
-                            _labelKanalHarga['${v['kanal']}'] ??
-                                '${v['kanal']}',
-                            flex: 2),
-                        AppTableCell.text(
-                            '${v['produkKode']} — ${v['produkNama']}',
-                            flex: 4,
-                            maxLines: 2),
-                        AppTableCell.text(_fmtRp.format(v['harga'] ?? 0),
-                            flex: 2,
-                            align: TextAlign.right,
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w700)),
-                        AppTableCell.text('${v['tanggalEfektif']}', flex: 2),
-                        AppTableCell(
-                          flex: 1,
-                          align: TextAlign.center,
-                          child: StatusPill(
-                            label: v['aktif'] == true ? 'Aktif' : 'Nonaktif',
-                            warna: v['aktif'] == true
-                                ? AppColors.success
-                                : AppColors.danger,
-                          ),
-                        ),
-                        AppTableCell.text('${v['keterangan'] ?? '-'}',
-                            flex: 3, maxLines: 2),
-                      ]))
-                  .toList(),
             ),
+            const SizedBox(height: 12),
+            if (_modeMatriks)
+              AppDataTable(
+                minWidth: 1320,
+                emptyText: 'Belum ada matriks harga menu per sales type.',
+                columns: [
+                  const AppTableColumn('SKU', width: 96),
+                  const AppTableColumn('Nama Menu', flex: 3),
+                  for (final col in _kolomMatriksSalesType)
+                    AppTableColumn(col.value, flex: 2, align: TextAlign.right),
+                ],
+                rows: barisMatriks.map((m) {
+                  final mapKanal = m['hargaKanal'] as Map<String, double>;
+                  return AppTableRowData(cells: [
+                    AppTableCell.text('${m['kode']}',
+                        width: 96,
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    AppTableCell.text('${m['nama']}', flex: 3, maxLines: 2),
+                    for (final col in _kolomMatriksSalesType)
+                      () {
+                        final nilai = col.key == 'SHOPEEFOOD'
+                            ? (mapKanal['SHOPEEFOOD'] ??
+                                mapKanal['GRABFOOD'] ??
+                                mapKanal['GOFOOD'])
+                            : mapKanal[col.key];
+                        final teks =
+                            nilai != null && nilai > 0 ? _fmtRp.format(nilai) : '-';
+                        return AppTableCell(
+                          flex: 2,
+                          align: TextAlign.right,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(6),
+                            onTap: !bolehKelola
+                                ? null
+                                : () => _tambah(
+                                      produkAwal: {
+                                        'id': m['produkId'],
+                                        'produkId': m['produkId'],
+                                        'kode': m['kode'],
+                                        'nama': m['nama'],
+                                      },
+                                      kanalAwal: col.key,
+                                      hargaAwal: nilai,
+                                    ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 4, vertical: 4),
+                              child: Text(
+                                teks,
+                                textAlign: TextAlign.right,
+                                style: TextStyle(
+                                  fontWeight: nilai != null && nilai > 0
+                                      ? FontWeight.w700
+                                      : FontWeight.normal,
+                                  color: nilai != null && nilai > 0
+                                      ? AppColors.primary
+                                      : AppColors.textSecondaryOf(context),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }(),
+                  ]);
+                }).toList(),
+              )
+            else
+              AppDataTable(
+                minWidth: 900,
+                emptyText: 'Belum ada harga khusus sales type.',
+                columns: const [
+                  AppTableColumn('Sales Type', flex: 2),
+                  AppTableColumn('Produk', flex: 4),
+                  AppTableColumn('Harga', flex: 2, align: TextAlign.right),
+                  AppTableColumn('Tgl Efektif', flex: 2),
+                  AppTableColumn('Status', flex: 1, align: TextAlign.center),
+                  AppTableColumn('Keterangan', flex: 3),
+                ],
+                rows: dataRiwayat
+                    .map((v) => AppTableRowData(cells: [
+                          AppTableCell.text(
+                              _labelKanalHarga['${v['kanal']}'] ??
+                                  '${v['kanal']}',
+                              flex: 2),
+                          AppTableCell.text(
+                              '${v['produkKode']} — ${v['produkNama']}',
+                              flex: 4,
+                              maxLines: 2),
+                          AppTableCell.text(_fmtRp.format(v['harga'] ?? 0),
+                              flex: 2,
+                              align: TextAlign.right,
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700)),
+                          AppTableCell.text('${v['tanggalEfektif']}', flex: 2),
+                          AppTableCell(
+                            flex: 1,
+                            align: TextAlign.center,
+                            child: StatusPill(
+                              label: v['aktif'] == true ? 'Aktif' : 'Nonaktif',
+                              warna: v['aktif'] == true
+                                  ? AppColors.success
+                                  : AppColors.danger,
+                            ),
+                          ),
+                          AppTableCell.text('${v['keterangan'] ?? '-'}',
+                              flex: 3, maxLines: 2),
+                        ]))
+                    .toList(),
+              ),
           ],
         ),
       ),
@@ -1017,20 +1190,46 @@ class _TabHargaKanalState extends State<_TabHargaKanal> with JejakGalat {
 }
 
 class _FormHargaKanal extends StatefulWidget {
-  const _FormHargaKanal();
+  final Map<String, dynamic>? produkAwal;
+  final String? kanalAwal;
+  final double? hargaAwal;
+  const _FormHargaKanal({
+    this.produkAwal,
+    this.kanalAwal,
+    this.hargaAwal,
+  });
 
   @override
   State<_FormHargaKanal> createState() => _FormHargaKanalState();
 }
 
 class _FormHargaKanalState extends State<_FormHargaKanal> with JejakGalat {
-  final _harga = TextEditingController();
+  late final TextEditingController _harga;
   final _keterangan = TextEditingController();
   DateTime _tanggal = DateTime.now();
-  String _kanal = 'DINE_IN';
+  late String _kanal;
   Map<String, dynamic>? _produk;
+  bool _samakanSemuaOjol = false;
+  bool _terapkanSemuaOutlet = false;
   bool _menyimpan = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _produk = widget.produkAwal;
+    _kanal = (widget.kanalAwal != null &&
+            _labelKanalHarga.containsKey(widget.kanalAwal))
+        ? widget.kanalAwal!
+        : 'DINE_IN';
+    _samakanSemuaOjol =
+        _kanal == 'SHOPEEFOOD' || _kanal == 'GRABFOOD' || _kanal == 'GOFOOD';
+    _harga = TextEditingController(
+      text: widget.hargaAwal != null && widget.hargaAwal! > 0
+          ? widget.hargaAwal!.toStringAsFixed(0)
+          : '',
+    );
+  }
 
   @override
   void dispose() {
@@ -1044,7 +1243,7 @@ class _FormHargaKanalState extends State<_FormHargaKanal> with JejakGalat {
       context: context,
       isScrollControlled: true,
       builder: (_) => _SheetCari(
-          judul: 'Pilih Produk',
+          judul: 'Pilih Produk / Menu',
           aksi: 'si_price_analysis',
           labelBaris: (r) => '${r['kode']} — ${r['nama']}'),
     );
@@ -1052,7 +1251,8 @@ class _FormHargaKanalState extends State<_FormHargaKanal> with JejakGalat {
   }
 
   Future<void> _simpan() async {
-    final nilai = double.tryParse(_harga.text.replaceAll(',', '.'));
+    final nilai = double.tryParse(
+        _harga.text.replaceAll('.', '').replaceAll(',', '.').trim());
     if (_produk == null || nilai == null || nilai <= 0) {
       setStateIfMounted(() => _error = 'Produk dan harga positif wajib diisi.');
       return;
@@ -1062,15 +1262,22 @@ class _FormHargaKanalState extends State<_FormHargaKanal> with JejakGalat {
       _error = null;
     });
     try {
-      // Perubahan harga berversi sengaja online-only: konflik versi efektif
-      // tidak aman digabungkan dari antrean offline tanpa keputusan pengguna.
-      await ApiClient.instance.aksi('si_selling_price_channel_save', {
-        'produk_id': _produk!['produkId'] ?? _produk!['id'],
-        'kanal': _kanal,
-        'harga': nilai,
-        'tanggal_efektif': _fmtTgl.format(_tanggal),
-        'keterangan': _keterangan.text.trim(),
-      });
+      final kanalTarget = (_samakanSemuaOjol &&
+              (_kanal == 'SHOPEEFOOD' ||
+                  _kanal == 'GRABFOOD' ||
+                  _kanal == 'GOFOOD'))
+          ? const ['SHOPEEFOOD', 'GRABFOOD', 'GOFOOD']
+          : <String>[_kanal];
+      for (final k in kanalTarget) {
+        await ApiClient.instance.aksi('si_selling_price_channel_save', {
+          'produk_id': _produk!['produkId'] ?? _produk!['id'],
+          'kanal': k,
+          'harga': nilai,
+          'tanggal_efektif': _fmtTgl.format(_tanggal),
+          'keterangan': _keterangan.text.trim(),
+          if (_terapkanSemuaOutlet) 'semua_toko': true,
+        });
+      }
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       setStateIfMounted(() => _error = terapkanGalat(e));
@@ -1081,16 +1288,19 @@ class _FormHargaKanalState extends State<_FormHargaKanal> with JejakGalat {
 
   @override
   Widget build(BuildContext context) {
+    final adalahOjol =
+        _kanal == 'SHOPEEFOOD' || _kanal == 'GRABFOOD' || _kanal == 'GOFOOD';
     return Padding(
       padding:
           EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: DraggableScrollableSheet(
-        initialChildSize: .78,
+        initialChildSize: .84,
         expand: false,
         builder: (context, sc) => AppFormSheet(
           scrollController: sc,
-          title: 'Harga per Kanal Penjualan',
-          subtitle: 'Versi baru berlaku mulai tanggal efektif yang dipilih.',
+          title: 'Harga Menu per Sales Type',
+          subtitle:
+              'Versi baru berlaku otomatis di Kasir mulai tanggal efektif yang dipilih.',
           icon: Icons.sell_outlined,
           errorText: _error,
           errorDetail: detailUntuk(_error),
@@ -1107,30 +1317,62 @@ class _FormHargaKanalState extends State<_FormHargaKanal> with JejakGalat {
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.save_outlined, size: 18),
-                label: const Text('Simpan Versi')),
+                label: const Text('Simpan Harga')),
           ],
           children: [
-            AppFormSection(judul: 'Harga Kanal', children: [
+            AppFormSection(judul: 'Rincian Sales Type & Menu', children: [
               DropdownButtonFormField<String>(
                 value: _kanal,
-                decoration: const InputDecoration(labelText: 'Kanal *'),
+                decoration: const InputDecoration(labelText: 'Sales Type *'),
                 items: _labelKanalHarga.entries
                     .map((e) =>
                         DropdownMenuItem(value: e.key, child: Text(e.value)))
                     .toList(),
-                onChanged: (v) => setStateIfMounted(() => _kanal = v!),
+                onChanged: (v) => setStateIfMounted(() {
+                  _kanal = v!;
+                  if (_kanal == 'SHOPEEFOOD' ||
+                      _kanal == 'GRABFOOD' ||
+                      _kanal == 'GOFOOD') {
+                    _samakanSemuaOjol = true;
+                  }
+                }),
               ),
+              if (adalahOjol)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: _samakanSemuaOjol,
+                  onChanged: (v) =>
+                      setStateIfMounted(() => _samakanSemuaOjol = v ?? false),
+                  title: const Text(
+                    'Terapkan serentak ke ShopeeFood, GrabFood, dan GoFood',
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              if (Sesi.instance.isAdmin || Sesi.instance.multiToko)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: _terapkanSemuaOutlet,
+                  onChanged: (v) => setStateIfMounted(
+                      () => _terapkanSemuaOutlet = v ?? false),
+                  title: const Text(
+                    'Terapkan sekali klik ke seluruh outlet aktif',
+                    style: TextStyle(
+                        fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
               const SizedBox(height: 10),
               OutlinedButton.icon(
                 onPressed: _pilihProduk,
                 icon: const Icon(Icons.search, size: 16),
                 label: Text(_produk == null
-                    ? 'Pilih Produk *'
+                    ? 'Pilih Produk / Menu *'
                     : '${_produk!['kode']} — ${_produk!['nama']}'),
               ),
               const SizedBox(height: 10),
               AppFormTextField(
-                label: 'Harga *',
+                label: 'Harga Jual Sales Type (Rp) *',
                 controller: _harga,
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
