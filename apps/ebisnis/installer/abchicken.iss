@@ -1,17 +1,17 @@
-; Installer Windows varian AB Chicken. AppVersion dipasok build_semua_varian.ps1.
+; Installer Windows varian dkb. AppVersion dipasok build_semua_varian.ps1.
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
 
 [Setup]
 AppId={{6B993D8A-E538-49FD-A27F-AB0C11C0A001}
-AppName=AB Chicken
+AppName=dkb
 AppVersion={#AppVersion}
 AppPublisher=Zishof
-DefaultDirName={autopf}\AB Chicken
-DefaultGroupName=AB Chicken
-UninstallDisplayIcon={app}\abchicken.exe
-OutputBaseFilename=AB-Chicken-Setup-{#AppVersion}
+DefaultDirName={autopf}\dkb
+DefaultGroupName=dkb
+UninstallDisplayIcon={app}\dkb.exe
+OutputBaseFilename=dkb-Setup-{#AppVersion}
 OutputDir=dist
 Compression=lzma2
 SolidCompression=yes
@@ -28,18 +28,18 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "Buat ikon di Desktop"; GroupDescription: "Ikon tambahan:"
 
 [Files]
-Source: "..\build\windows\x64\runner\Release\*"; Excludes: "ebisnis*.exe,abchicken.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\build\windows\x64\runner\Release\abchicken.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\build\windows\x64\runner\Release\*"; Excludes: "ebisnis*.exe,abchicken.exe,dkb.exe"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\windows\x64\runner\Release\dkb.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Icons]
-Name: "{group}\AB Chicken"; Filename: "{app}\abchicken.exe"
-Name: "{group}\Uninstall AB Chicken"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\AB Chicken"; Filename: "{app}\abchicken.exe"; Tasks: desktopicon
+Name: "{group}\dkb"; Filename: "{app}\dkb.exe"
+Name: "{group}\Uninstall dkb"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\dkb"; Filename: "{app}\dkb.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Memasang komponen Microsoft Visual C++ Runtime..."; Check: VCRedistNeeded; Flags: waituntilterminated
-Filename: "{app}\abchicken.exe"; Description: "Jalankan AB Chicken sekarang"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\dkb.exe"; Description: "Jalankan dkb sekarang"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function VCRedistNeeded: Boolean;

@@ -91,9 +91,9 @@ class AppProductProfile {
   const AppProductProfile.abChicken()
       : this._(
           kode: 'abchicken',
-          namaAplikasi: 'AB Chicken',
-          namaSidebar: 'AB Chicken Operations',
-          updateAssetKeyword: 'abchicken',
+          namaAplikasi: 'dkb',
+          namaSidebar: 'dkb',
+          updateAssetKeyword: 'dkb',
           logoAsset: 'assets/images/abchicken/icon.png',
           fiturGrup: const {FiturGrup.pos, FiturGrup.inventorySales},
         );
@@ -220,7 +220,7 @@ class AppProductProfile {
     if (kode == 'petra') return 'petra-';
     if (kode == 'frozenfood') return 'frozenfood-';
     if (kode == 'nahl') return 'nahl-';
-    if (kode == 'abchicken') return 'abchicken-';
+    if (kode == 'abchicken') return 'dkb-';
     // eBisnis memakai kanal rilis utama `v*`. Prefix eksplisit diperlukan
     // supaya checker tidak membaca `releases/latest` yang dapat menunjuk rilis
     // Al-Bahjah/Nahl/Apotik terbaru dan menutupi pembaruan eBisnis.

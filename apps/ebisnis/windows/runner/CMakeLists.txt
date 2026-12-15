@@ -52,7 +52,7 @@ elseif(EBISNIS_RESOLVED_VARIANT STREQUAL "abchicken")
   add_custom_command(TARGET ${BINARY_NAME} POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
       "$<TARGET_FILE:${BINARY_NAME}>"
-      "$<TARGET_FILE_DIR:${BINARY_NAME}>/abchicken.exe")
+      "$<TARGET_FILE_DIR:${BINARY_NAME}>/dkb.exe")
 elseif(EBISNIS_RESOLVED_VARIANT STREQUAL "apotik")
   target_compile_definitions(${BINARY_NAME} PRIVATE "EBISNIS_VARIANT_APOTIK")
   add_custom_command(TARGET ${BINARY_NAME} POST_BUILD

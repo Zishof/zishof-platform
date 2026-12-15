@@ -1118,7 +1118,7 @@ List<({String label, bool dapatDilipat, bool terbukaBawaan, int jumlahItem})>
         .toList();
 
 const _grupMenu = <_GrupMenuShell>[
-  _GrupMenuShell('AB Chicken', [
+  _GrupMenuShell('dkb', [
     MenuEBisnis.abChickenOperations,
   ]),
   _GrupMenuShell('Apotik & Farmasi', [
@@ -1863,7 +1863,7 @@ void _muatUlangHalamanAktif(BuildContext context) {
 String _labelDrawer(MenuEBisnis kunci) {
   switch (kunci) {
     case MenuEBisnis.abChickenOperations:
-      return 'Pusat Operasi AB Chicken';
+      return 'Pusat Operasi dkb';
     case MenuEBisnis.kasir:
       return 'Kasir';
     case MenuEBisnis.ringkasan:

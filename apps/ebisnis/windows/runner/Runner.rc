@@ -124,10 +124,10 @@ BEGIN
             VALUE "OriginalFilename", "ebisnis_inventory_sales.exe" "\0"
             VALUE "ProductName", "eBisnis Inventory & Sales" "\0"
 #elif defined(EBISNIS_VARIANT_ABCHICKEN)
-            VALUE "FileDescription", "AB Chicken Operations" "\0"
-            VALUE "InternalName", "abchicken" "\0"
-            VALUE "OriginalFilename", "abchicken.exe" "\0"
-            VALUE "ProductName", "AB Chicken" "\0"
+            VALUE "FileDescription", "dkb" "\0"
+            VALUE "InternalName", "dkb" "\0"
+            VALUE "OriginalFilename", "dkb.exe" "\0"
+            VALUE "ProductName", "dkb" "\0"
 #elif defined(EBISNIS_VARIANT_APOTIK)
             VALUE "FileDescription", "eBisnis POS Apotik" "\0"
             VALUE "InternalName", "ebisnis_apotik" "\0"

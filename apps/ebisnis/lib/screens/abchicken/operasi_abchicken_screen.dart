@@ -194,7 +194,7 @@ class _OperasiRantaiPasokScreenState extends State<OperasiRantaiPasokScreen> {
       await ApiClient.instance.aksi('si_restaurant_${_proses}_status', {
         'id': row['id'],
         'status': status,
-        'catatan': 'Diperbarui dari pusat operasi AB Chicken',
+        'catatan': 'Diperbarui dari pusat operasi dkb',
       });
       await _muat();
       if (mounted) _pesan('Status ${row['nomor']} menjadi $status.');
@@ -354,7 +354,7 @@ class _OperasiRantaiPasokScreenState extends State<OperasiRantaiPasokScreen> {
   Widget build(BuildContext context) {
     return AppShell(
       menuAktif: MenuEBisnis.abChickenOperations,
-      judul: 'Pusat Operasi AB Chicken',
+      judul: 'Pusat Operasi dkb',
       subjudul:
           'Outlet → gudang pusat → pengadaan → produksi → POS → pengiriman → akuntansi',
       scrollable: false,

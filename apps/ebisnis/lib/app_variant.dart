@@ -100,7 +100,7 @@ class AppVariant {
                                   ? 'Sarimpi Jaya Frozen POS'
                                   : 'eBisnis')))))));
   static const namaAplikasi =
-      isAbChicken ? 'AB Chicken' : _namaAplikasiNonAbChicken;
+      isAbChicken ? 'dkb' : _namaAplikasiNonAbChicken;
 
   static const _namaSidebarNonAbChicken = isAlBahjah
       ? 'Al-Bahjah POS'
@@ -120,7 +120,7 @@ class AppVariant {
                                   ? 'Sarimpi Jaya Frozen'
                                   : 'eBisnis POS')))))));
   static const namaSidebar =
-      isAbChicken ? 'AB Chicken Operations' : _namaSidebarNonAbChicken;
+      isAbChicken ? 'dkb' : _namaSidebarNonAbChicken;
 
   static const _updateAssetKeywordNonAbChicken = isAlBahjah
       ? 'albahjah'
@@ -139,7 +139,7 @@ class AppVariant {
                               : (isFrozenFood ? 'frozenfood' : 'ebisnis')))))));
 
   static const updateAssetKeyword =
-      isAbChicken ? 'abchicken' : _updateAssetKeywordNonAbChicken;
+      isAbChicken ? 'dkb' : _updateAssetKeywordNonAbChicken;
 
   /// Kanal rilis harus berbeda untuk setiap varian agar paket tidak tertukar.
   /// mengandung teks "Al-Bahjah An-Nahl", sehingga memilih rilis global lalu
@@ -162,7 +162,7 @@ class AppVariant {
                                   ? 'nahl-'
                                   : (isEBisnis ? 'v' : null))))))));
   static const String? updateTagPrefix =
-      isAbChicken ? 'abchicken-' : _updateTagPrefixNonAbChicken;
+      isAbChicken ? 'dkb-' : _updateTagPrefixNonAbChicken;
 
   static const _labelPerangkatNonAbChicken = isAlBahjah
       ? 'Al-Bahjah POS Flutter Pilot'
@@ -182,7 +182,7 @@ class AppVariant {
                                   ? 'Sarimpi Jaya Frozen POS Flutter'
                                   : 'eBisnis Flutter Pilot')))))));
   static const labelPerangkat =
-      isAbChicken ? 'AB Chicken POS & Operations' : _labelPerangkatNonAbChicken;
+      isAbChicken ? 'dkb POS & Operations' : _labelPerangkatNonAbChicken;
 
   static const _logoAssetNonAbChicken = isAlBahjah
       ? 'assets/images/albahjah/icon.png'
@@ -239,7 +239,7 @@ class AppVariant {
               : (isFrozenFood ? 'Sarimpi Jaya Frozen' : namaAplikasi)));
 
   static const judulLogin =
-      isAbChicken ? 'AB Chicken Operations' : _judulLoginNonAbChicken;
+      isAbChicken ? 'dkb' : _judulLoginNonAbChicken;
 
   /// Sub-judul (tagline) di bawah judul kartu Masuk. Al-Bahjah minta kalimat
   /// visi-misi pesantren menggantikan "Masuk sebagai Kasir" generik.
