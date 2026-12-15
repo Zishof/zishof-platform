@@ -50,6 +50,14 @@ class _ProdukMutasiBarangTabState extends State<ProdukMutasiBarangTab>
   bool _mengekspor = false;
   String? _error;
   String _keyword = '';
+  final TextEditingController _searchController = TextEditingController();
+  /// Penguncian 1 produk spesifik pada tab Mutasi per Tanggal (mencegah salah
+  /// tafsir ketika kata kunci parsial seperti `"better"` cocok dengan > 1 varian
+  /// produk berbeda sehingga angka Saldo Awal/Akhir menjumlahkan seluruh varian).
+  int? _produkIdTerpilih;
+  String _produkKodeTerpilih = '';
+  String _produkNamaTerpilih = '';
+  List<Map<String, dynamic>> _daftarProdukCocok = [];
   String _filterGerak = '';
   /// Mode tampilan pada tab "Mutasi Barang per Tanggal":
   /// - `'ringkasan_tanggal'` (default): 1 baris per tanggal (13 kolom: Tanggal, Saldo Awal,
@@ -77,24 +85,32 @@ class _ProdukMutasiBarangTabState extends State<ProdukMutasiBarangTab>
     _muat();
   }
 
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
   Map<String, dynamic> _payload({int? page, int? pageSize}) => {
         'dari': _mutasiTanggal.format(_dari),
         'sampai': _mutasiTanggal.format(_sampai),
         'page': page ?? _halaman,
         'page_size': pageSize ?? _pageSize,
         if (widget.modePerTanggalLengkap) 'per_tanggal': true,
+        if (_produkIdTerpilih != null) 'produk_id': _produkIdTerpilih,
         if (_keyword.trim().isNotEmpty) 'keyword': _keyword.trim(),
         if (!widget.modePerTanggalLengkap && _filterGerak.isNotEmpty)
           'filter_gerak': _filterGerak,
       };
 
   /// Kunci salinan harian memuat cakupan pengguna, tenant, toko, tanggal,
-  /// filter, dan halaman agar cache lintas konteks tidak tercampur.
+  /// filter, produk spesifik, dan halaman agar cache lintas konteks tidak tercampur.
   String get _cacheKeyMutasiPerTanggal =>
       'master:mutasi_per_tanggal:${Sesi.instance.tenantId ?? 'umum'}:'
       '${Sesi.instance.userId.trim().toLowerCase()}:'
       '${Sesi.instance.idTokoTerpilih ?? 'semua'}:'
       '${_mutasiTanggal.format(_dari)}:${_mutasiTanggal.format(_sampai)}:'
+      '${_produkIdTerpilih ?? 'all'}:'
       '${_keyword.trim().toLowerCase().isEmpty ? '-' : _keyword.trim().toLowerCase()}:'
       '$_halaman:$_pageSize';
 
@@ -134,6 +150,15 @@ class _ProdukMutasiBarangTabState extends State<ProdukMutasiBarangTab>
     _data = (hasil['data'] as List).cast<Map<String, dynamic>>();
     _total = (hasil['total'] as num?)?.toInt() ?? _data.length;
     _summary = (hasil['summary'] as Map?)?.cast<String, dynamic>() ?? {};
+    final rawCocok = hasil['daftarProdukCocok'];
+    if (rawCocok is List) {
+      _daftarProdukCocok = rawCocok
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    } else {
+      _daftarProdukCocok = [];
+    }
     _terapkanSummaryPerTanggal(hasil);
     _waktuCacheMutasiPerTanggal = dariCache ? disimpanPada : null;
     _memuat = false;
@@ -191,6 +216,36 @@ class _ProdukMutasiBarangTabState extends State<ProdukMutasiBarangTab>
       Map<String, dynamic> hasil) async {
     final rawRekap = hasil['rekapHarian'];
     if (rawRekap is List && rawRekap.isNotEmpty) {
+      final rawCocokServer = hasil['daftarProdukCocok'];
+      if (rawCocokServer is List && rawCocokServer.isNotEmpty) {
+        return hasil;
+      }
+      if (_keyword.trim().isNotEmpty || _produkIdTerpilih != null) {
+        try {
+          final ringkasanSampel = await ApiClient.instance.aksi(
+            'produk_mutasi_ringkasan',
+            {
+              'dari': _mutasiTanggal.format(_dari),
+              'sampai': _mutasiTanggal.format(_sampai),
+              'page': 1,
+              'page_size': 12,
+              if (_produkIdTerpilih != null) 'produk_id': _produkIdTerpilih,
+              if (_produkIdTerpilih == null && _keyword.trim().isNotEmpty)
+                'keyword': _keyword.trim(),
+            },
+          );
+          final cocokList = ((ringkasanSampel['data'] as List?) ?? const [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+          return <String, dynamic>{
+            ...hasil,
+            'daftarProdukCocok': cocokList,
+          };
+        } catch (_) {
+          return hasil;
+        }
+      }
       return hasil;
     }
     try {
@@ -200,13 +255,19 @@ class _ProdukMutasiBarangTabState extends State<ProdukMutasiBarangTab>
           'dari': _mutasiTanggal.format(_dari),
           'sampai': _mutasiTanggal.format(_sampai),
           'page': 1,
-          'page_size': 1,
-          if (_keyword.trim().isNotEmpty) 'keyword': _keyword.trim(),
+          'page_size': 12,
+          if (_produkIdTerpilih != null) 'produk_id': _produkIdTerpilih,
+          if (_produkIdTerpilih == null && _keyword.trim().isNotEmpty)
+            'keyword': _keyword.trim(),
         },
       );
       final sumPeriode =
           (ringkasanRes['summary'] as Map?)?.cast<String, dynamic>() ?? {};
-      final totalProduk = (ringkasanRes['total'] as num?)?.toInt() ?? 0;
+      final cocokList = ((ringkasanRes['data'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final totalProduk = (ringkasanRes['total'] as num?)?.toInt() ?? cocokList.length;
       double runningQty = (sumPeriode['saldoAwal'] as num?)?.toDouble() ?? 0.0;
       double runningNilai =
           (sumPeriode['nilaiAwal'] as num?)?.toDouble() ?? 0.0;
@@ -287,6 +348,7 @@ class _ProdukMutasiBarangTabState extends State<ProdukMutasiBarangTab>
 
       return <String, dynamic>{
         ...hasil,
+        'daftarProdukCocok': cocokList,
         'summaryPerTanggal': rekap,
         'rekapHarian': rekap,
         'summary': <String, dynamic>{
@@ -313,8 +375,14 @@ class _ProdukMutasiBarangTabState extends State<ProdukMutasiBarangTab>
   }
 
   Future<void> _muat() async {
+    final punyaDataLama = widget.modePerTanggalLengkap
+        ? (_rekapHarianList.isNotEmpty || _data.isNotEmpty)
+        : _data.isNotEmpty;
     setStateIfMounted(() {
-      _memuat = true;
+      // Optimistic UI (Stale-While-Revalidate): pertahankan tabel yang sudah
+      // tampil di layar tanpa blank loading spinner saat pengguna mengganti
+      // filter/chip produk; tampilkan spinner tengah HANYA pada cold load pertama.
+      _memuat = !punyaDataLama;
       _error = null;
       if (widget.modePerTanggalLengkap) {
         _waktuCacheMutasiPerTanggal = null;
@@ -667,27 +735,286 @@ class _ProdukMutasiBarangTabState extends State<ProdukMutasiBarangTab>
     return hasil;
   }
 
+  String _deskripsiCakupanProduk() {
+    final dariServer = '${_summary['keteranganCakupan'] ?? ''}'.trim();
+    if (_produkIdTerpilih != null) {
+      final kd = _produkKodeTerpilih.trim();
+      final nm = _produkNamaTerpilih.trim();
+      return '1 Produk Spesifik: ${kd.isEmpty ? '' : '[$kd] '}${nm.isEmpty ? 'ID $_produkIdTerpilih' : nm}';
+    }
+    if (dariServer.isNotEmpty) return dariServer;
+    final totalProduk = (_summary['totalProdukToko'] as num?)?.toInt() ??
+        _daftarProdukCocok.length;
+    final kw = _keyword.trim();
+    if (totalProduk == 1 && _daftarProdukCocok.isNotEmpty) {
+      final p = _daftarProdukCocok.first;
+      final kd = '${p['kode'] ?? ''}'.trim();
+      final nm = '${p['nama'] ?? ''}'.trim();
+      return '1 Produk Spesifik: ${kd.isEmpty ? '' : '[$kd] '}$nm';
+    }
+    if (kw.isNotEmpty && totalProduk > 1) {
+      final contoh = _daftarProdukCocok.take(5).map((p) {
+        final kd = '${p['kode'] ?? ''}'.trim();
+        final nm = '${p['nama'] ?? ''}'.trim();
+        return '${kd.isEmpty ? '' : '[$kd] '}$nm';
+      }).join(', ');
+      final sisa = totalProduk - _daftarProdukCocok.take(5).length;
+      return 'Gabungan $totalProduk produk yang cocok dengan kata kunci "$kw"'
+          '${contoh.isEmpty ? '' : ': $contoh'}${sisa > 0 ? ', ... (+$sisa produk lainnya)' : ''}';
+    }
+    if (totalProduk > 0) {
+      return 'Seluruh Persediaan Toko ($totalProduk produk)';
+    }
+    return kw.isEmpty
+        ? 'Seluruh Persediaan Toko'
+        : 'Filter kata kunci "$kw"';
+  }
+
+  /// Mengunci laporan pada tepat 1 produk spesifik (Optimistic UI 0 ms:
+  /// langsung memperbarui chip & kolom cari tanpa menghapus tabel di layar,
+  /// lalu menyegarkan angka dari server secara mulus).
+  void _kunciSatuProduk(Map<String, dynamic> produk) {
+    final id = (produk['id'] as num?)?.toInt();
+    final kode = '${produk['kode'] ?? ''}'.trim();
+    final nama = '${produk['nama'] ?? ''}'.trim();
+    final kataKunciTepat = kode.isNotEmpty ? kode : nama;
+    setStateIfMounted(() {
+      _produkIdTerpilih = (id != null && id > 0) ? id : null;
+      _produkKodeTerpilih = kode;
+      _produkNamaTerpilih = nama;
+      if (kataKunciTepat.isNotEmpty) {
+        _keyword = kataKunciTepat;
+        _searchController
+          ..text = kataKunciTepat
+          ..selection = TextSelection.collapsed(offset: kataKunciTepat.length);
+      }
+      _halaman = 1;
+    });
+    _muat();
+  }
+
+  void _lepasKunciProduk({bool hapusKeyword = false}) {
+    setStateIfMounted(() {
+      _produkIdTerpilih = null;
+      _produkKodeTerpilih = '';
+      _produkNamaTerpilih = '';
+      if (hapusKeyword) {
+        _keyword = '';
+        _searchController.clear();
+      }
+      _halaman = 1;
+    });
+    _muat();
+  }
+
+  Widget _bangunBannerCakupanProduk() {
+    if (!widget.modePerTanggalLengkap) return const SizedBox.shrink();
+    final totalProduk = (_summary['totalProdukToko'] as num?)?.toInt() ??
+        _daftarProdukCocok.length;
+    final kw = _keyword.trim();
+    final terkunciTunggal = _produkIdTerpilih != null || totalProduk == 1;
+    final multiProdukDenganKeyword =
+        _produkIdTerpilih == null && kw.isNotEmpty && totalProduk > 1;
+
+    if (!terkunciTunggal && !multiProdukDenganKeyword && totalProduk <= 0) {
+      return const SizedBox.shrink();
+    }
+
+    if (multiProdukDenganKeyword) {
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: Colors.amber.shade50,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.amber.shade600),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.warning_amber_rounded,
+                    size: 19, color: Colors.amber.shade900),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Perhatian Cakupan Filter: Kata kunci "$kw" mencakup GABUNGAN $totalProduk produk berbeda '
+                    '(Saldo Awal & Saldo Akhir di bawah menjumlahkan ke-$totalProduk produk tersebut). '
+                    'Klik salah satu produk di bawah ini jika ingin menampilkan mutasi 1 item saja agar sama persis dengan Kartu Stok / Mutasi Barang:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.brown.shade900,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (_daftarProdukCocok.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final p in _daftarProdukCocok)
+                    ActionChip(
+                      avatar: const Icon(Icons.inventory_2_outlined, size: 15),
+                      visualDensity: VisualDensity.compact,
+                      backgroundColor: Colors.white,
+                      side: BorderSide(color: Colors.amber.shade700),
+                      label: Text(
+                        '${'${p['kode'] ?? ''}'.trim().isEmpty ? '' : '[${'${p['kode']}'.trim()}] '}'
+                        '${p['nama'] ?? '-'}'
+                        '${p['stokKini'] != null ? ' (Stok: ${_mutasiAngka.format((p['stokKini'] as num?) ?? 0)})' : ''}',
+                        style: const TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w600),
+                      ),
+                      onPressed: () => _kunciSatuProduk(p),
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
+    }
+
+    if (terkunciTunggal) {
+      final tunggal =
+          _daftarProdukCocok.isNotEmpty ? _daftarProdukCocok.first : null;
+      final kd = _produkKodeTerpilih.isNotEmpty
+          ? _produkKodeTerpilih
+          : '${tunggal?['kode'] ?? _summary['produkTunggalKode'] ?? ''}'.trim();
+      final nm = _produkNamaTerpilih.isNotEmpty
+          ? _produkNamaTerpilih
+          : '${tunggal?['nama'] ?? _summary['produkTunggalNama'] ?? kw}'.trim();
+      final idKartu = _produkIdTerpilih ??
+          (tunggal?['id'] as num?)?.toInt() ??
+          (_summary['produkTunggalId'] as num?)?.toInt();
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: AppColors.primary.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+        ),
+        child: Wrap(
+          spacing: 10,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Icon(Icons.check_circle_outline,
+                size: 18, color: AppColors.primary),
+            Text(
+              'Menampilkan 1 Produk Spesifik: ${kd.isEmpty ? '' : '[$kd] '}$nm '
+              '(Saldo Akhir 100% sinkron dengan Kartu Stok / Mutasi Barang item ini)',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.primary,
+              ),
+            ),
+            if (idKartu != null && idKartu > 0)
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () => _bukaRincian({
+                  'id': idKartu,
+                  'kode': kd,
+                  'nama': nm,
+                  'kategori': tunggal?['kategori'] ?? '-',
+                }),
+                icon: const Icon(Icons.receipt_long_outlined, size: 15),
+                label: const Text('Buka Kartu Stok Item Ini',
+                    style: TextStyle(fontSize: 11.5)),
+              ),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: () => _lepasKunciProduk(hapusKeyword: true),
+              icon: const Icon(Icons.clear, size: 15),
+              label: const Text('Tampilkan Semua Produk',
+                  style: TextStyle(fontSize: 11.5)),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: Colors.blueGrey.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.blueGrey.withValues(alpha: 0.2)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.info_outline, size: 16, color: Colors.blueGrey),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Cakupan: Seluruh Persediaan Toko ($totalProduk produk). '
+              'Ketik Kode Barang atau nama produk di kotak pencarian atas untuk melihat mutasi 1 barang spesifik.',
+              style: const TextStyle(fontSize: 11.5, color: Colors.black87),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _unduhExcel() async {
     setStateIfMounted(() => _mengekspor = true);
     try {
       final semua =
           _apakahModeResumeTanggal ? const <Map<String, dynamic>>[] : await _ambilSemua();
-      final bytes = buildSimpleXlsx(
+      final judulLaporan = _apakahModeResumeTanggal
+          ? 'LAPORAN POSISI MUTASI PER TANGGAL (QTY & RUPIAH)'
+          : (widget.modePerTanggalLengkap
+              ? 'LAPORAN MUTASI BARANG PER TANGGAL'
+              : 'LAPORAN RINGKASAN MUTASI BARANG');
+      final infoPeriode =
+          'Periode: ${_mutasiTanggal.format(_dari)} s/d ${_mutasiTanggal.format(_sampai)}';
+      final infoCakupan = 'Cakupan Produk: ${_deskripsiCakupanProduk()}';
+      final dataRows = _susunBarisEkspor(semua);
+      final bytes = buildSimpleXlsxReport(
         sheetName: _apakahModeResumeTanggal
             ? 'Posisi Mutasi per Tanggal'
             : (widget.modePerTanggalLengkap
                 ? 'Mutasi per Tanggal'
                 : 'Mutasi Barang'),
-        headers: _headers,
-        rows: _susunBarisEkspor(semua),
+        rows: [
+          [judulLaporan],
+          [infoPeriode],
+          [infoCakupan],
+          const <Object?>[],
+          _headers,
+          ...dataRows,
+        ],
+        boldRows: {1, 3, 5, 5 + dataRows.length},
       );
       final prefix = _apakahModeResumeTanggal
           ? 'Laporan_Posisi_Mutasi_per_Tanggal'
           : (widget.modePerTanggalLengkap
               ? 'Mutasi_Barang_per_Tanggal'
               : 'Mutasi_Barang');
+      final kodeSuffix = _produkKodeTerpilih.trim().isNotEmpty
+          ? '_${_produkKodeTerpilih.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '')}'
+          : '';
       final nama =
-          '${prefix}_${_mutasiTanggal.format(_dari)}_sd_${_mutasiTanggal.format(_sampai)}.xlsx';
+          '$prefix${kodeSuffix}_${_mutasiTanggal.format(_dari)}_sd_${_mutasiTanggal.format(_sampai)}.xlsx';
       final path = await SimpanBerkasHelper.simpanBytes(
         dialogTitle: 'Simpan Ringkasan Mutasi Barang',
         fileName: nama,
@@ -727,6 +1054,10 @@ class _ProdukMutasiBarangTabState extends State<ProdukMutasiBarangTab>
                   pw.TextStyle(fontSize: 18, fontWeight: pw.FontWeight.bold)),
           pw.Text(
               'PERIODE : ${_mutasiTanggal.format(_dari)} s/d ${_mutasiTanggal.format(_sampai)}'),
+          pw.SizedBox(height: 3),
+          pw.Text(
+              'CAKUPAN : ${_deskripsiCakupanProduk()}',
+              style: pw.TextStyle(fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
           pw.SizedBox(height: 10),
         ]),
         build: (_) => [
@@ -1290,6 +1621,8 @@ class _ProdukMutasiBarangTabState extends State<ProdukMutasiBarangTab>
                     'sampai': sampaiStr,
                     'page': 1,
                     'page_size': 500,
+                    if (_produkIdTerpilih != null)
+                      'produk_id': _produkIdTerpilih,
                     'keyword': _keyword,
                     'per_tanggal': true,
                   }),
@@ -2018,15 +2351,30 @@ class _ProdukMutasiBarangTabState extends State<ProdukMutasiBarangTab>
         ]),
         const SizedBox(height: 10),
         AppSearchField(
-          hintText: 'Cari kategori / kode / barcode / nama barang...',
+          controller: _searchController,
+          hintText: widget.modePerTanggalLengkap
+              ? 'Cari Kode Barang (mis. 101652 untuk 1 produk tepat) / Barcode / Nama Barang...'
+              : 'Cari kategori / kode / barcode / nama barang...',
           scanProduk: true,
-          debounce: const Duration(milliseconds: 400),
+          debounce: const Duration(milliseconds: 320),
           onChanged: (v) {
             _keyword = v;
+            // Jika teks diubah berbeda dari kode/nama produk yang tadi dikunci,
+            // lepaskan penguncian ID agar pencarian baru berjalan penuh.
+            if (_produkIdTerpilih != null &&
+                v.trim().toLowerCase() !=
+                    _produkKodeTerpilih.trim().toLowerCase() &&
+                v.trim().toLowerCase() !=
+                    _produkNamaTerpilih.trim().toLowerCase()) {
+              _produkIdTerpilih = null;
+              _produkKodeTerpilih = '';
+              _produkNamaTerpilih = '';
+            }
             _halaman = 1;
             _muat();
           },
         ),
+        _bangunBannerCakupanProduk(),
         if (_mengekspor) const LinearProgressIndicator(),
         if (widget.modePerTanggalLengkap && _waktuCacheMutasiPerTanggal != null)
           Padding(

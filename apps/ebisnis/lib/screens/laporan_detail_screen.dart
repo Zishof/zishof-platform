@@ -273,7 +273,7 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
         'dari': dariStr,
         'sampai': sampaiStr,
         'page': 1,
-        'page_size': 1,
+        'page_size': 6,
         if (kw.isNotEmpty) 'keyword': kw,
         if (_jenisProdukId > 0) 'kategori_id': _jenisProdukId,
       },
@@ -385,15 +385,45 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
       ]);
     }
 
+    final sampelList = ((ringkasanRes['data'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final totalCocok =
+        (ringkasanRes['total'] as num?)?.toInt() ?? sampelList.length;
+    String infoCakupan;
+    if (totalCocok == 1 && sampelList.isNotEmpty) {
+      final p = sampelList.first;
+      final kd = '${p['kode'] ?? ''}'.trim();
+      final nm = '${p['nama'] ?? ''}'.trim();
+      infoCakupan =
+          'Cakupan Produk (1 Item Spesifik): ${kd.isEmpty ? '' : '[$kd] '}$nm. ';
+    } else if (totalCocok > 1 && kw.isNotEmpty) {
+      final daftarNama = sampelList.take(5).map((p) {
+        final kd = '${p['kode'] ?? ''}'.trim();
+        final nm = '${p['nama'] ?? ''}'.trim();
+        return '${kd.isEmpty ? '' : '[$kd] '}$nm';
+      }).join(', ');
+      final sisa = totalCocok - sampelList.take(5).length;
+      infoCakupan =
+          'PERHATIAN CAKUPAN FILTER ("$kw"): Angka di bawah adalah GABUNGAN dari $totalCocok produk yang cocok '
+          '($daftarNama${sisa > 0 ? ', ... (+$sisa produk lainnya)' : ''}). '
+          'Untuk melihat mutasi 1 produk saja, ketik Kode Barang atau Barcode lengkap produk tersebut. ';
+    } else if (totalCocok > 1) {
+      infoCakupan =
+          'Cakupan Persediaan: Gabungan seluruh $totalCocok produk pada filter aktif. ';
+    } else {
+      infoCakupan = '';
+    }
+
     return <String, dynamic>{
       'status': '00',
       'judul': 'Laporan Posisi Mutasi per Tanggal',
-      'catatan':
-          'Rekap posisi dan pergerakan inventory per tanggal secara Kuantitas (Qty) maupun Rupiah (HPP): '
-              'Saldo Akhir = Saldo Awal + Masuk - Keluar + Retur + Koreksi SO (Ajusmen). '
-              'Pada baris TOTAL / RESUME KESELURUHAN, Saldo Awal adalah posisi awal periode, '
-              'Masuk/Keluar/Retur/Koreksi SO adalah total akumulasi pergerakan selama periode, '
-              'dan Saldo Akhir adalah posisi akhir periode.',
+      'catatan': '${infoCakupan}Rekap posisi dan pergerakan inventory per tanggal secara Kuantitas (Qty) maupun Rupiah (HPP): '
+          'Saldo Akhir = Saldo Awal + Masuk - Keluar + Retur + Koreksi SO (Ajusmen). '
+          'Pada baris TOTAL / RESUME KESELURUHAN, Saldo Awal adalah posisi awal periode, '
+          'Masuk/Keluar/Retur/Koreksi SO adalah total akumulasi pergerakan selama periode, '
+          'dan Saldo Akhir adalah posisi akhir periode.',
       'grup': -1,
       'grandTotal': false,
       'kopKustomDidukung': true,
