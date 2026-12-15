@@ -211,6 +211,7 @@ class _KasirScreenState extends State<KasirScreen> {
   /// BOLEH mulai transaksi apa pun sebelum kas dibuka.
   bool? _kasTerbuka;
   bool _sesiKasDiPerangkatLain = false;
+  bool _bolehAmbilAlihSesiKas = false;
   String _namaPerangkatSesiLain = '';
   String _pesanSesiKas = '';
   double _modalAwalKas = 0;
@@ -973,6 +974,8 @@ class _KasirScreenState extends State<KasirScreen> {
         setStateIfMounted(() {
           _kasTerbuka = terbuka;
           _sesiKasDiPerangkatLain = diPerangkatLain;
+          _bolehAmbilAlihSesiKas =
+              diPerangkatLain && hasil['bolehAmbilAlihSesi'] == true;
           _namaPerangkatSesiLain = '${hasil['namaPerangkatLain'] ?? ''}';
           _pesanSesiKas = '${hasil['description'] ?? ''}';
         });
@@ -991,6 +994,39 @@ class _KasirScreenState extends State<KasirScreen> {
         if (lokal != null || !Sesi.instance.wajibSesiKas) {
           _jadwalkanFokusCariItem();
         }
+      }
+    }
+  }
+
+  /// Memulihkan ikatan perangkat sesi kas terbuka milik akun kasir sendiri ke
+  /// perangkat ini (mis. setelah mati listrik mendadak atau pergantian PC kasir
+  /// di toko yang sama) tanpa kehilangan modal awal maupun transaksi berjalan.
+  Future<void> _ambilAlihSesiKasKePerangkatIni() async {
+    try {
+      final hasil = await ApiClient.instance.aksi('sesi_kas_ambil_alih', {
+        'id_toko': Sesi.instance.tokoId,
+        'id_perangkat': IdentitasMesin.instance.idMesin,
+        'nama_perangkat': IdentitasMesin.instance.namaMesin,
+      });
+      final kodeServer = '${hasil['kodeSesiKas'] ?? ''}'.trim();
+      if (kodeServer.isNotEmpty) {
+        await CoreDb.instance.bukaSesiKasLokal(
+          kodeServer,
+          (hasil['modalAwal'] as num?)?.toDouble() ?? 0,
+          disinkronkan: true,
+        );
+      }
+      await _periksaSesiKas();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Sesi kas berhasil dilanjutkan di perangkat ini.'),
+        ));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('$e'),
+        ));
       }
     }
   }
@@ -1014,10 +1050,13 @@ class _KasirScreenState extends State<KasirScreen> {
         'nama_perangkat': IdentitasMesin.instance.namaMesin,
       });
       final terbuka = hasil['terbuka'] == true;
+      final diPerangkatLain = hasil['sesiDiPerangkatLain'] == true;
       if (mounted) {
         setStateIfMounted(() {
           _kasTerbuka = terbuka;
-          _sesiKasDiPerangkatLain = hasil['sesiDiPerangkatLain'] == true;
+          _sesiKasDiPerangkatLain = diPerangkatLain;
+          _bolehAmbilAlihSesiKas =
+              diPerangkatLain && hasil['bolehAmbilAlihSesi'] == true;
           _namaPerangkatSesiLain = '${hasil['namaPerangkatLain'] ?? ''}';
           _pesanSesiKas = '${hasil['description'] ?? ''}';
           _kasSaatIni =
@@ -2758,9 +2797,11 @@ class _KasirScreenState extends State<KasirScreen> {
                   Sesi.instance.bolehMenu('kasir'))
                 _OverlayBukaKas(
                     sesiDiPerangkatLain: _sesiKasDiPerangkatLain,
+                    bolehAmbilAlih: _bolehAmbilAlihSesiKas,
                     namaPerangkatLain: _namaPerangkatSesiLain,
                     pesan: _pesanSesiKas,
                     onPeriksaUlang: _periksaSesiKas,
+                    onAmbilAlih: _ambilAlihSesiKasKePerangkatIni,
                     onBuka: (modal, catatan) {
                       setStateIfMounted(() => _modalAwalKas = modal);
                       _bukaKas(_modalAwalKas, catatan);
@@ -3403,15 +3444,19 @@ class _DialogBukaKasState extends State<_DialogBukaKas> {
 class _OverlayBukaKas extends StatefulWidget {
   final void Function(double modalAwal, String catatan) onBuka;
   final bool sesiDiPerangkatLain;
+  final bool bolehAmbilAlih;
   final String namaPerangkatLain;
   final String pesan;
   final Future<void> Function() onPeriksaUlang;
+  final Future<void> Function()? onAmbilAlih;
   const _OverlayBukaKas(
       {required this.onBuka,
       required this.sesiDiPerangkatLain,
+      this.bolehAmbilAlih = false,
       required this.namaPerangkatLain,
       required this.pesan,
-      required this.onPeriksaUlang});
+      required this.onPeriksaUlang,
+      this.onAmbilAlih});
 
   @override
   State<_OverlayBukaKas> createState() => _OverlayBukaKasState();
@@ -3420,6 +3465,7 @@ class _OverlayBukaKas extends StatefulWidget {
 class _OverlayBukaKasState extends State<_OverlayBukaKas> {
   final _controller = TextEditingController(text: '0');
   final _catatanController = TextEditingController();
+  bool _sedangMemproses = false;
 
   @override
   void dispose() {
@@ -3513,23 +3559,60 @@ class _OverlayBukaKasState extends State<_OverlayBukaKas> {
                         maxLines: 2,
                       ),
                     const SizedBox(height: 14),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: widget.sesiDiPerangkatLain
-                            ? widget.onPeriksaUlang
-                            : () {
-                                final modal = double.tryParse(_controller.text
-                                        .replaceAll(RegExp('[^0-9.]'), '')) ??
-                                    0;
-                                widget.onBuka(
-                                    modal, _catatanController.text.trim());
-                              },
-                        child: Text(widget.sesiDiPerangkatLain
-                            ? 'Periksa Ulang Status Kas'
-                            : 'Buka Kas'),
+                    if (widget.sesiDiPerangkatLain &&
+                        widget.bolehAmbilAlih &&
+                        widget.onAmbilAlih != null) ...[
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed: _sedangMemproses
+                              ? null
+                              : () async {
+                                  setState(() => _sedangMemproses = true);
+                                  try {
+                                    await widget.onAmbilAlih!();
+                                  } finally {
+                                    if (mounted) {
+                                      setState(() => _sedangMemproses = false);
+                                    }
+                                  }
+                                },
+                          icon: const Icon(Icons.restore_rounded, size: 18),
+                          label: const Text(
+                              'Lanjutkan Sesi Kas di Perangkat Ini'),
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton(
+                          onPressed:
+                              _sedangMemproses ? null : widget.onPeriksaUlang,
+                          child: const Text('Periksa Ulang Status Kas'),
+                        ),
+                      ),
+                    ] else
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: _sedangMemproses
+                              ? null
+                              : (widget.sesiDiPerangkatLain
+                                  ? widget.onPeriksaUlang
+                                  : () {
+                                      final modal = double.tryParse(_controller
+                                              .text
+                                              .replaceAll(
+                                                  RegExp('[^0-9.]'), '')) ??
+                                          0;
+                                      widget.onBuka(modal,
+                                          _catatanController.text.trim());
+                                    }),
+                          child: Text(widget.sesiDiPerangkatLain
+                              ? 'Periksa Ulang Status Kas'
+                              : 'Buka Kas'),
+                        ),
+                      ),
                   ],
                 ),
               ),
