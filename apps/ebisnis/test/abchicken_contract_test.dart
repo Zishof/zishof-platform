@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
@@ -21,7 +21,7 @@ void main() {
     expect(serverConfig, contains('_adalahHostAbChickenSah'));
     expect(serverConfig, contains("'dkb.ebisnis.id'"));
     expect(profile, contains('AppProductProfile.abChicken'));
-    expect(profile, contains('OperasiRantaiPasokScreen'));
+    expect(profile, contains('layarAwalDkbSesuaiPeran'));
   });
 
   test('semua daftar operasi membaca cache lebih dahulu dan dipaginasi 50', () {
@@ -79,6 +79,6 @@ void main() {
     final appShell = File('lib/widgets/app_shell.dart').readAsStringSync();
     expect(appShell, contains('bool bolehPusatOperasiRantaiPasok()'));
     expect(appShell, contains('_kunciMenuFailClosedKelola'));
-    expect(profile, contains('if (isAbChicken && bolehPusatOperasiRantaiPasok())'));
+    expect(profile, contains('return layarAwalDkbSesuaiPeran();'));
   });
 }

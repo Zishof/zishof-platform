@@ -554,10 +554,36 @@ const _menuKhususPengelolaToko = <MenuEBisnis>{
 /// berhak, sehingga menu ini disembunyikan dan tidak pernah menjadi layar awal
 /// mereka -- mencegah pesan "Akses menu ini tidak diizinkan untuk grup
 /// pengguna Anda" yang sebelumnya muncul tepat setelah kasir login.
+///
+/// Sejak 16-12-2026 sidebar dkb disamakan PERSIS dengan albahjah, sehingga
+/// grup "dkb > Pusat Operasi Rantai Pasok" tidak lagi dirakit ke sidebar
+/// (albahjah tidak memilikinya). Layar dan aksinya tetap ada di kode bila
+/// kelak diaktifkan kembali: cukup ubah [_tampilkanPusatOperasiDiSidebar].
 bool bolehPusatOperasiRantaiPasok() {
   if (!AppProductProfile.aktif.isAbChicken) return false;
+  if (!_tampilkanPusatOperasiDiSidebar) return false;
   final s = Sesi.instance;
   return s.isAdmin || s.supervisorPedagang || s.isPemilikSalesInventory;
+}
+
+/// Saklar tunggal tampil/tidaknya Pusat Operasi di sidebar dkb.
+const bool _tampilkanPusatOperasiDiSidebar = false;
+
+/// Layar awal varian dkb, menyamakan alur albahjah dengan satu aturan peran:
+/// - Pengelola (admin global / supervisor toko) yang boleh melihat Dashboard
+///   -> langsung Dashboard ([MenuEBisnis.ringkasan]).
+/// - Kasir murni -> langsung Kasir/POS.
+/// - Selain itu ikut [layarAwalPosSesuaiHakAkses] (kasir bila boleh, lalu
+///   Dashboard, lalu menu pertama yang diizinkan).
+Widget layarAwalDkbSesuaiPeran() {
+  final s = Sesi.instance;
+  if ((s.isAdmin || s.supervisorPedagang) &&
+      bolehTampilMenu(MenuEBisnis.ringkasan)) {
+    _menuAktifNotifier.value = MenuEBisnis.ringkasan;
+    AppDrawer.menuAktifNotifier.value = _labelDrawer(MenuEBisnis.ringkasan);
+    return const RingkasanScreen();
+  }
+  return layarAwalPosSesuaiHakAkses();
 }
 
 bool bolehTampilMenu(MenuEBisnis kunci) {
@@ -659,7 +685,10 @@ bool bolehTampilMenu(MenuEBisnis kunci) {
   if (kunciKeuangan != null) {
     return Sesi.instance.bolehMenuVarianBaru(kunciKeuangan);
   }
-  if (_menuKhususPengelolaToko.contains(kunci)) {
+  // Dua gerbang tambahan di bawah HANYA untuk dkb (kasir murni outlet).
+  // Varian lain (albahjah dst.) tetap berperilaku seperti sebelumnya.
+  final dkb = AppProductProfile.aktif.isAbChicken;
+  if (dkb && _menuKhususPengelolaToko.contains(kunci)) {
     return Sesi.instance.bolehKelola;
   }
   if (kunci == MenuEBisnis.layarPelanggan) {
@@ -667,7 +696,7 @@ bool bolehTampilMenu(MenuEBisnis kunci) {
   }
   final kunciServer = _kunciAksesMenu[kunci];
   if (kunciServer == null) return true;
-  if (_kunciMenuFailClosedKelola.contains(kunciServer)) {
+  if (dkb && _kunciMenuFailClosedKelola.contains(kunciServer)) {
     return Sesi.instance.bolehKelola ||
         Sesi.instance.bolehMenuVarianBaru(kunciServer);
   }

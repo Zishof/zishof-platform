@@ -4,7 +4,6 @@ import 'app_variant.dart';
 import 'screens/inventory_sales/beranda_is_screen.dart';
 import 'screens/apotik/beranda_apotik_screen.dart';
 import 'screens/mitrainap/beranda_mitrainap_screen.dart';
-import 'screens/abchicken/operasi_abchicken_screen.dart';
 import 'sesi.dart';
 import 'widgets/app_shell.dart';
 
@@ -22,7 +21,7 @@ class FiturGrup {
   static const mitrainap = 'mitrainap';
 }
 
-/// <h3>Profil produk -- SATU deskriptor per varian build (PERINTAH_MASTER §4.1).</h3>
+/// <h3>Profil produk -- SATU deskriptor per varian build (PERINTAH_MASTER Â§4.1).</h3>
 ///
 /// Menggantikan pola "if (AppVariant.isX)" yang tersebar: layar/menu bertanya ke
 /// profil ini ([aktif]), bukan mengecek varian sendiri-sendiri. Konstanta
@@ -243,11 +242,12 @@ class AppProductProfile {
   ///   halaman **Dashboard** (`RingkasanScreen` / `MenuEBisnis.ringkasan`)
   ///   melalui [layarAwalPosSesuaiHakAkses].
   Widget buatLayarAwal() {
-    // dkb: Pusat Operasi hanya layar awal bagi pengelola. Kasir outlet tidak
-    // berwenang atas aksi rantai pasok, jadi langsung diarahkan ke Kasir/POS
-    // (sama seperti kasir albahjah) lewat layarAwalPosSesuaiHakAkses().
-    if (isAbChicken && bolehPusatOperasiRantaiPasok()) {
-      return const OperasiRantaiPasokScreen();
+    // dkb memakai struktur menu & alur yang SAMA dengan albahjah (permintaan
+    // pemilik produk 16-12-2026). Bedanya hanya satu: akun pengelola (admin /
+    // supervisor) langsung mendarat di Dashboard, sedangkan kasir murni
+    // langsung di Kasir/POS -- lihat [layarAwalDkbSesuaiPeran].
+    if (isAbChicken) {
+      return layarAwalDkbSesuaiPeran();
     }
     if (isInventorySales) {
       return const BerandaInventorySalesScreen();
@@ -303,7 +303,7 @@ class AppProductProfile {
       case 'SALES_KELILING':
         return Sesi.instance.salesNama.isEmpty
             ? 'Sales Keliling'
-            : 'Sales Keliling — ${Sesi.instance.salesNama}';
+            : 'Sales Keliling â€” ${Sesi.instance.salesNama}';
       default:
         return 'Pengguna POS';
     }
