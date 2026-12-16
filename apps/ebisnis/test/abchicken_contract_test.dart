@@ -73,4 +73,12 @@ void main() {
     expect(apiClient, contains("'ga_inventaris_pengajuan_simpan'"));
     expect(apiClient, contains("namaAksi == 'produk_list'"));
   });
+
+  test('kasir murni pada varian dkb diarahkan ke Kasir/POS dan tidak melihat Pusat Operasi',
+      () {
+    final appShell = File('lib/widgets/app_shell.dart').readAsStringSync();
+    expect(appShell, contains('bool bolehPusatOperasiRantaiPasok()'));
+    expect(appShell, contains('_kunciMenuFailClosedKelola'));
+    expect(profile, contains('if (isAbChicken && bolehPusatOperasiRantaiPasok())'));
+  });
 }

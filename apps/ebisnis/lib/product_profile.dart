@@ -243,7 +243,10 @@ class AppProductProfile {
   ///   halaman **Dashboard** (`RingkasanScreen` / `MenuEBisnis.ringkasan`)
   ///   melalui [layarAwalPosSesuaiHakAkses].
   Widget buatLayarAwal() {
-    if (isAbChicken) {
+    // dkb: Pusat Operasi hanya layar awal bagi pengelola. Kasir outlet tidak
+    // berwenang atas aksi rantai pasok, jadi langsung diarahkan ke Kasir/POS
+    // (sama seperti kasir albahjah) lewat layarAwalPosSesuaiHakAkses().
+    if (isAbChicken && bolehPusatOperasiRantaiPasok()) {
       return const OperasiRantaiPasokScreen();
     }
     if (isInventorySales) {

@@ -67,6 +67,7 @@ class _OperasiRantaiPasokScreenState extends State<OperasiRantaiPasokScreen> {
   int _halaman = 1;
   int _total = 0;
   int _generasiMuat = 0;
+  bool _sudahAlihDariRingkasan = false;
   static const _batas = 50;
   bool _memuat = true;
   String? _galat;
@@ -109,6 +110,24 @@ class _OperasiRantaiPasokScreenState extends State<OperasiRantaiPasokScreen> {
         await _muatDaftar(generasi);
       }
     } catch (e) {
+      // Supervisor outlet pada server yang belum diperbarui belum memiliki hak
+      // baca "Ringkasan" (area laporan). Daripada seluruh layar berhenti di
+      // pesan penolakan, pindah otomatis ke tab Pesanan Outlet yang memang
+      // diizinkan untuk perannya. Hanya sekali, agar tidak berputar-putar.
+      final teks = '$e'.toLowerCase();
+      final ditolak = teks.contains('tidak berwenang') ||
+          teks.contains('tidak diizinkan');
+      if (_proses == 'ringkasan' &&
+          ditolak &&
+          !_sudahAlihDariRingkasan &&
+          mounted &&
+          generasi == _generasiMuat) {
+        _sudahAlihDariRingkasan = true;
+        _proses = 'outlet_order';
+        _halaman = 1;
+        Future.microtask(_muat);
+        return;
+      }
       if (mounted && generasi == _generasiMuat) {
         setState(() => _galat = '$e');
       }

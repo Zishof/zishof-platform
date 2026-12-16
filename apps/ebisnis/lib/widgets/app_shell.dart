@@ -509,11 +509,63 @@ const _menuSalesSaja = <MenuEBisnis>{
   MenuEBisnis.notaSales,
 };
 
+/// Kunci menu Distribusi/Produksi/UOM yang BELUM terdaftar di katalog server
+/// (`EbisnisMenuKatalog`), sehingga server lama tidak pernah mengirimnya di
+/// `aksesMenu`. Dulu dibaca lewat `bolehMenu` (kunci hilang = boleh) sehingga
+/// grup "Distribusi & Pengiriman" dan "Produksi" BOCOR ke akun kasir murni.
+/// Sekarang FAIL-CLOSED: tampil hanya bila role menyalakannya eksplisit, atau
+/// pengguna adalah supervisor/admin (padanan drawer Android yang sudah memakai
+/// `bolehMenuVarianBaru` untuk kunci yang sama).
+const _kunciMenuFailClosedKelola = <String>{
+  'uom_konversi',
+  'transfer_antar_lokasi',
+  'delivery_order',
+  'freight_order',
+  'shipment_tracking',
+  'proof_of_delivery',
+  'penerimaan_transfer_outlet',
+  'klaim_distribusi',
+  'reverse_logistics',
+  'produksi_bill_of_material',
+  'produksi_work_order',
+  'produksi_material_issue',
+  'produksi_material_return',
+  'produksi_production_output',
+  'produksi_production_waste',
+  'produksi_production_cost',
+  'produksi_production_unbuild',
+  'produksi_quality_alert',
+};
+
+/// Menu pengaturan operasional kasir yang tidak punya kunci server sendiri.
+/// Self Order (QR Menu) dan Otomasi Shift mengubah perilaku toko, jadi hanya
+/// untuk supervisor/admin -- kasir murni cukup Kasir, Pesanan, Layar Pelanggan.
+const _menuKhususPengelolaToko = <MenuEBisnis>{
+  MenuEBisnis.selfOrder,
+  MenuEBisnis.shiftOtomatis,
+};
+
+/// Apakah pengguna aktif berwenang membuka "Pusat Operasi Rantai Pasok".
+///
+/// Pusat Operasi memanggil aksi `si_restaurant_*` (ringkasan, BOM, PR/PO,
+/// produksi, pengiriman, posting akun) yang di server dijaga dua lapis:
+/// gerbang menu `PosApi.bolehAksesActionKantin` dan matriks peran tenant
+/// `TenantRbac`. Kasir outlet (KASIR_OUTLET, role non-supervisor) memang TIDAK
+/// berhak, sehingga menu ini disembunyikan dan tidak pernah menjadi layar awal
+/// mereka -- mencegah pesan "Akses menu ini tidak diizinkan untuk grup
+/// pengguna Anda" yang sebelumnya muncul tepat setelah kasir login.
+bool bolehPusatOperasiRantaiPasok() {
+  if (!AppProductProfile.aktif.isAbChicken) return false;
+  final s = Sesi.instance;
+  return s.isAdmin || s.supervisorPedagang || s.isPemilikSalesInventory;
+}
+
 bool bolehTampilMenu(MenuEBisnis kunci) {
-  // Menu tenant AB Chicken tidak boleh bocor ke binary varian lain, termasuk
-  // ketika pengguna adalah admin global.
+  // Menu tenant dkb tidak boleh bocor ke binary varian lain, dan di binary
+  // dkb pun hanya untuk pengelola (bukan kasir) -- lihat
+  // [bolehPusatOperasiRantaiPasok].
   if (kunci == MenuEBisnis.abChickenOperations) {
-    return AppProductProfile.aktif.isAbChicken;
+    return bolehPusatOperasiRantaiPasok();
   }
   // Admin global harus dapat melihat SELURUH menu lintas varian dan lintas
   // role. Gerbang ini sengaja ditempatkan paling awal karena beberapa menu
@@ -607,8 +659,19 @@ bool bolehTampilMenu(MenuEBisnis kunci) {
   if (kunciKeuangan != null) {
     return Sesi.instance.bolehMenuVarianBaru(kunciKeuangan);
   }
+  if (_menuKhususPengelolaToko.contains(kunci)) {
+    return Sesi.instance.bolehKelola;
+  }
+  if (kunci == MenuEBisnis.layarPelanggan) {
+    return Sesi.instance.bolehMenu('kasir');
+  }
   final kunciServer = _kunciAksesMenu[kunci];
-  return kunciServer == null || Sesi.instance.bolehMenu(kunciServer);
+  if (kunciServer == null) return true;
+  if (_kunciMenuFailClosedKelola.contains(kunciServer)) {
+    return Sesi.instance.bolehKelola ||
+        Sesi.instance.bolehMenuVarianBaru(kunciServer);
+  }
+  return Sesi.instance.bolehMenu(kunciServer);
 }
 
 /// Menentukan menu awal (`MenuEBisnis`) untuk varian POS berdasarkan hak akses
