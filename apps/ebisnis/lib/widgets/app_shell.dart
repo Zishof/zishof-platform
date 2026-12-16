@@ -593,6 +593,13 @@ bool bolehTampilMenu(MenuEBisnis kunci) {
   if (kunci == MenuEBisnis.abChickenOperations) {
     return bolehPusatOperasiRantaiPasok();
   }
+  // dkb: Dashboard WAJIB selalu tampil untuk kasir maupun supervisor/admin
+  // (permintaan pemilik produk 17-12-2026). Tidak bergantung pada flag
+  // `ringkasan` di konfigurasi server, karena server yang menyimpan role lama
+  // di memori bisa saja masih mengirim nilai `false` sampai cache dimuat ulang.
+  if (kunci == MenuEBisnis.ringkasan && AppProductProfile.aktif.isAbChicken) {
+    return true;
+  }
   // Admin global harus dapat melihat SELURUH menu lintas varian dan lintas
   // role. Gerbang ini sengaja ditempatkan paling awal karena beberapa menu
   // dahulu sudah gugur pada filter varian sebelum pemeriksaan akses admin.
