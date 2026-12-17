@@ -29,7 +29,7 @@ void main() {
     expect(source, contains('Penyimpanan bersifat satu batch'));
     expect(source, contains("label: 'Cetak PDF'"));
     expect(source, contains("AppTableColumn('Terjual'"));
-    expect(source, contains("AppTableColumn('Sisa Stok Saat Ini'"));
+    expect(source, contains("AppTableColumn('Stok Sistem'"));
     expect(source, contains("'Sisa Stok Saat Ini',"));
     expect(
       source,
