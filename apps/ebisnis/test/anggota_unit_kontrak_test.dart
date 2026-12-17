@@ -11,7 +11,8 @@ void main() {
     expect(model, contains("j['unit'] ?? j['unitNama']"));
     expect(model, contains("b['unit'] ?? ''"));
     expect(model, contains("'unit': j['unit'] ?? j['unitNama']"));
-    expect(database, contains("'unit TEXT'"));
+    expect(database, contains('unit TEXT'));
+    expect(database, contains("['unit', 'TEXT']"));
     expect(database, contains("COALESCE(unit,\\'\\') LIKE ?"));
     expect(database, contains('versiLama < 21'));
   });
