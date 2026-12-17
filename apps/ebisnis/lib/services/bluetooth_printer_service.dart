@@ -7,12 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import 'pengaturan_laci.dart';
+import 'pengaturan_struk.dart';
+import 'print_util.dart';
 
 /// Representasi perangkat Bluetooth yang sudah di-pairing di Tablet/HP Android.
 ///
-/// Seluruh tampilan daftar dan dialog pemilih di bawah mengikuti aturan
-/// pembatasan lebar frame (Responsive Width Containment) menggunakan [Expanded]
-/// dan [Wrap] agar aman di layar HP sempit maupun Tablet lanskap.
+/// Menerapkan pembatasan lebar frame (Responsive Width Containment) memakai
+/// [Wrap] dan [ListTile] dengan `overflow: TextOverflow.ellipsis` agar bebas
+/// overflow horizontal di layar ponsel sempit maupun tablet lanskap.
 class PerangkatBluetoothPrinter {
   final String nama;
   final String alamat;
@@ -36,7 +38,7 @@ class PerangkatBluetoothPrinter {
 }
 
 /// Layanan cetak thermal ESC/POS langsung via Bluetooth Classic SPP (RFCOMM)
-/// pada perangkat Android (Tablet & HP Kasir) tanpa aplikasi pihak ketiga.
+/// pada perangkat Android (Tablet & HP Kasir) tanpa aplikasi perantara.
 class BluetoothPrinterService {
   BluetoothPrinterService._();
 
@@ -44,6 +46,10 @@ class BluetoothPrinterService {
       MethodChannel('id.zishof.ebisnis/bluetooth_printer');
 
   static const String sentinelCetakSistem = '__CETAK_SISTEM_PDF__';
+
+  static final NumberFormat _fmtAngka = NumberFormat.decimalPattern('id_ID');
+  static final NumberFormat _fmtRp =
+      NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
 
   static bool get didukung => defaultTargetPlatform == TargetPlatform.android;
 
@@ -141,6 +147,151 @@ class BluetoothPrinterService {
     });
   }
 
+  /// Helper terpadu untuk mencetak aliran ESC/POS pada Android Tablet/HP
+  /// (Bluetooth langsung atau TCP IP:9100). Mengembalikan `true` bila cetak
+  /// thermal sudah ditangani (atau sengaja dibatalkan pengguna), dan `false`
+  /// bila pemanggil harus melanjutkan ke dialog cetak PDF sistem Android.
+  static Future<bool> cobaCetakThermalMobile({
+    required Uint8List bytes,
+    BuildContext? konteks,
+    bool izinkanBukaLaci = false,
+    String labelDokumen = 'Struk',
+  }) async {
+    await PengaturanLaci.instance.muat();
+    await PengaturanStruk.instance.muat();
+
+    if (didukung && PengaturanLaci.instance.pakaiBluetoothLangsung) {
+      var mac = PengaturanLaci.instance.alamatBluetooth.trim();
+      if (mac.isEmpty) {
+        try {
+          final daftar = await daftarPerangkatTerpasang();
+          final auto = cariPrinterOtomatis(daftar);
+          if (auto != null) {
+            mac = auto.alamat;
+            await PengaturanLaci.instance.simpan(
+              namaPrinter: PengaturanLaci.instance.namaPrinter,
+              pinAlternatif: PengaturanLaci.instance.pinAlternatif,
+              modePrinterMobile: 'bluetooth',
+              alamatBluetooth: auto.alamat,
+              namaBluetooth: auto.nama,
+            );
+          }
+        } catch (_) {}
+      }
+      if (mac.isEmpty && konteks != null && konteks.mounted) {
+        final pilihan = await pilihPrinterBluetoothCepat(konteks);
+        if (pilihan == null) return true;
+        if (pilihan == sentinelCetakSistem) return false;
+        mac = pilihan;
+      }
+      if (mac.isNotEmpty) {
+        try {
+          await cetakEscPosBluetooth(
+            alamat: mac,
+            bytes: bytes,
+            bukaLaci: izinkanBukaLaci && PengaturanLaci.instance.bukaLaciMobile,
+            pinAlternatif: PengaturanLaci.instance.pinAlternatif,
+          );
+          if (konteks != null && konteks.mounted) {
+            final labelBt = PengaturanLaci.instance.namaBluetooth.isNotEmpty
+                ? PengaturanLaci.instance.namaBluetooth
+                : mac;
+            ScaffoldMessenger.of(konteks).showSnackBar(
+              SnackBar(
+                content:
+                    Text('$labelDokumen berhasil dikirim ke Bluetooth $labelBt.'),
+              ),
+            );
+          }
+          return true;
+        } catch (e) {
+          if (konteks != null && konteks.mounted) {
+            final ganti = await pilihPrinterBluetoothCepat(konteks);
+            if (ganti == sentinelCetakSistem) return false;
+            if (ganti != null && ganti.isNotEmpty) {
+              try {
+                await cetakEscPosBluetooth(
+                  alamat: ganti,
+                  bytes: bytes,
+                  bukaLaci:
+                      izinkanBukaLaci && PengaturanLaci.instance.bukaLaciMobile,
+                  pinAlternatif: PengaturanLaci.instance.pinAlternatif,
+                );
+                if (konteks.mounted) {
+                  ScaffoldMessenger.of(konteks).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        '$labelDokumen berhasil dikirim ke Bluetooth ${PengaturanLaci.instance.namaBluetooth.isEmpty ? ganti : PengaturanLaci.instance.namaBluetooth}.',
+                      ),
+                    ),
+                  );
+                }
+              } catch (e2) {
+                if (konteks.mounted) {
+                  ScaffoldMessenger.of(konteks).showSnackBar(
+                    SnackBar(
+                        content: Text('Gagal mencetak via Bluetooth: $e2')),
+                  );
+                }
+              }
+              return true;
+            }
+            if (konteks.mounted) {
+              ScaffoldMessenger.of(konteks).showSnackBar(
+                SnackBar(content: Text('Gagal mencetak via Bluetooth: $e')),
+              );
+            }
+            return true;
+          }
+        }
+      }
+    }
+
+    if (PengaturanLaci.instance.pakaiTcpLangsung) {
+      try {
+        await cetakEscPosViaTcp(
+          host: PengaturanLaci.instance.ipPrinterMobile,
+          port: PengaturanLaci.instance.portPrinterMobile,
+          bytes: bytes,
+          bukaLaci: izinkanBukaLaci && PengaturanLaci.instance.bukaLaciMobile,
+          pinAlternatif: PengaturanLaci.instance.pinAlternatif,
+        );
+        if (konteks != null && konteks.mounted) {
+          ScaffoldMessenger.of(konteks).showSnackBar(
+            SnackBar(
+              content:
+                  Text('$labelDokumen berhasil dikirim ke printer jaringan.'),
+            ),
+          );
+        }
+        return true;
+      } catch (e) {
+        if (konteks != null && konteks.mounted) {
+          ScaffoldMessenger.of(konteks).showSnackBar(
+            SnackBar(
+              content: Text('Printer IP gagal dihubungi ($e), membuka PDF...'),
+            ),
+          );
+        }
+        return false;
+      }
+    }
+
+    return false;
+  }
+
+  static String _bersihAscii(String v) => v
+      .replaceAll('', ' ')
+      .replaceAll('
+', ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAll('–', '-')
+      .replaceAll('—', '-')
+      .replaceAll('“', '"')
+      .replaceAll('”', '"')
+      .replaceAll('’', "'")
+      .trim();
+
   static Uint8List buatBytesTesCetak({
     required String namaToko,
     required String namaPrinter,
@@ -152,7 +303,7 @@ class BluetoothPrinterService {
     final out = BytesBuilder(copy: false);
     void cmd(List<int> b) => out.add(b);
     void line(String s) {
-      out.add(codec.encode(s));
+      out.add(codec.encode(_bersihAscii(s)));
       out.addByte(0x0A);
     }
 
@@ -177,8 +328,138 @@ class BluetoothPrinterService {
     return out.takeBytes();
   }
 
-  /// Menampilkan dialog pilih cepat printer Bluetooth saat kasir menekan Cetak
-  /// Struk di Tablet sebelum printer dipilih di menu Konfigurasi.
+  /// Menghasilkan byte ESC/POS untuk Laporan Tutup Kas pada Tablet Bluetooth.
+  static Uint8List buatBytesLaporanTutupKas(
+    Map<String, dynamic> laporan, {
+    required double lebarKertasMm,
+  }) {
+    final cols = lebarKertasMm <= 58 ? 32 : 42;
+    const codec = Latin1Codec(allowInvalid: true);
+    final out = BytesBuilder(copy: false);
+    void cmd(List<int> b) => out.add(b);
+    void line(String s) {
+      out.add(codec.encode(s));
+      out.addByte(0x0A);
+    }
+
+    num angka(String k) => laporan[k] is num ? laporan[k] as num : 0;
+    String teks(String k) => _bersihAscii('${laporan[k] ?? ''}');
+    void pair(String kiri, String kanan, {bool bold = false}) {
+      final l = _bersihAscii(kiri);
+      final r = _bersihAscii(kanan);
+      cmd([0x1B, 0x45, bold ? 0x01 : 0x00]);
+      if (l.length + r.length + 1 <= cols) {
+        line(l + (' ' * (cols - l.length - r.length)) + r);
+      } else {
+        line(l.length > cols ? l.substring(0, cols) : l);
+        line(r.padLeft(cols));
+      }
+      cmd([0x1B, 0x45, 0x00]);
+    }
+
+    cmd([0x1B, 0x40, 0x1B, 0x74, 0x00]);
+    cmd([0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01]);
+    line(teks('namaToko').isEmpty ? 'LAPORAN TUTUP KAS' : teks('namaToko'));
+    line('LAPORAN TUTUP KAS');
+    cmd([0x1B, 0x45, 0x00, 0x1B, 0x61, 0x00]);
+    line('-' * cols);
+    line('Kasir : ${teks('namaKasir')}');
+    line('Buka  : ${teks('waktuBuka')}');
+    line('Tutup : ${teks('waktuTutup')}');
+    line('-' * cols);
+    pair('Modal Awal', _fmtRp.format(angka('modalAwal')));
+    pair('Penjualan Tunai', _fmtRp.format(angka('penjualanTunai')));
+    pair('Kas Seharusnya', _fmtRp.format(angka('kasSeharusnya')));
+    pair('Kas Fisik Tunai', _fmtRp.format(angka('jumlahKasTunai')));
+    pair('Selisih', _fmtRp.format(angka('selisih')), bold: true);
+    line('-' * cols);
+    final metode = ((laporan['metodePembayaran'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    for (final m in metode) {
+      final nm = _bersihAscii('${m['nama'] ?? '-'}');
+      pair('$nm (${m['jumlahTransaksi'] ?? 0}x)', _fmtRp.format(m['total'] ?? 0));
+    }
+    if (metode.isNotEmpty) line('-' * cols);
+    pair('Jml Transaksi', '${angka('jumlahTransaksi')}', bold: true);
+    pair('Total Transaksi', _fmtRp.format(angka('totalTransaksi')), bold: true);
+    cmd([0x1B, 0x64, 0x04]);
+    cmd([0x1D, 0x56, 0x42, 0x00]);
+    return out.takeBytes();
+  }
+
+  /// Menghasilkan byte ESC/POS untuk Rekap Penjualan Item Harian pada Tablet Bluetooth.
+  static Uint8List buatBytesRekapPenjualanItem(
+    Map<String, dynamic> dataLaporan, {
+    required double lebarKertasMm,
+  }) {
+    final cols = lebarKertasMm <= 58 ? 32 : 42;
+    const codec = Latin1Codec(allowInvalid: true);
+    final out = BytesBuilder(copy: false);
+    void cmd(List<int> b) => out.add(b);
+    void line(String s) {
+      out.add(codec.encode(s));
+      out.addByte(0x0A);
+    }
+
+    void pair(String kiri, String kanan, {bool bold = false}) {
+      final l = _bersihAscii(kiri);
+      final r = _bersihAscii(kanan);
+      cmd([0x1B, 0x45, bold ? 0x01 : 0x00]);
+      if (l.length + r.length + 1 <= cols) {
+        line(l + (' ' * (cols - l.length - r.length)) + r);
+      } else {
+        line(l.length > cols ? l.substring(0, cols) : l);
+        line(r.padLeft(cols));
+      }
+      cmd([0x1B, 0x45, 0x00]);
+    }
+
+    final namaToko = _bersihAscii('${dataLaporan['tokoNama'] ?? 'TOKOQU'}');
+    final tanggal = _bersihAscii('${dataLaporan['tanggal'] ?? ''}');
+    final kasir = _bersihAscii('${dataLaporan['kasirNama'] ?? 'Semua Kasir'}');
+    final ringkasan =
+        (dataLaporan['ringkasan'] as Map?)?.cast<String, dynamic>() ?? {};
+    final totalItem = (ringkasan['totalItem'] as num?)?.toInt() ?? 0;
+    final totalQty = (ringkasan['totalQty'] as num?)?.toDouble() ?? 0;
+    final totalOmzet = (ringkasan['totalPenjualan'] as num?)?.toDouble() ?? 0;
+    final items = ((dataLaporan['data'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    cmd([0x1B, 0x40, 0x1B, 0x74, 0x00]);
+    cmd([0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01]);
+    line(namaToko.isEmpty ? 'TOKOQU' : namaToko.toUpperCase());
+    line('REKAP PENJUALAN ITEM HARIAN');
+    cmd([0x1B, 0x45, 0x00, 0x1B, 0x61, 0x00]);
+    line('-' * cols);
+    line('Tanggal : $tanggal');
+    line('Kasir   : $kasir');
+    line('-' * cols);
+    for (var i = 0; i < items.length; i++) {
+      final nm = _bersihAscii('${items[i]['nama'] ?? 'Produk'}');
+      final qty = (items[i]['qty'] as num?)?.toDouble() ?? 0;
+      final sat = _bersihAscii('${items[i]['satuan'] ?? 'Pcs'}');
+      final hrg = (items[i]['hargaRata'] as num?)?.toDouble() ?? 0;
+      final tot = (items[i]['total'] as num?)?.toDouble() ?? 0;
+      cmd([0x1B, 0x45, 0x01]);
+      final judul = '${i + 1}. $nm';
+      line(judul.length > cols ? judul.substring(0, cols) : judul);
+      cmd([0x1B, 0x45, 0x00]);
+      pair('  ${_fmtAngka.format(qty)} $sat x ${_fmtAngka.format(hrg)}',
+          _fmtRp.format(tot));
+    }
+    line('-' * cols);
+    pair('Total Produk', '$totalItem jenis');
+    pair('Total Qty', '${_fmtAngka.format(totalQty)} item', bold: true);
+    pair('Total Omzet', _fmtRp.format(totalOmzet), bold: true);
+    cmd([0x1B, 0x64, 0x04]);
+    cmd([0x1D, 0x56, 0x42, 0x00]);
+    return out.takeBytes();
+  }
+
   static Future<String?> pilihPrinterBluetoothCepat(
     BuildContext context,
   ) async {
@@ -189,9 +470,6 @@ class BluetoothPrinterService {
   }
 }
 
-/// Dialog responsif pemilih perangkat Bluetooth terpasang pada Tablet/HP.
-/// Menggunakan [Wrap] untuk deretan tombol aksi dan [ListTile] fleksibel agar
-/// bebas dari overflow horizontal di semua ukuran viewport.
 class _DialogPilihPrinterBluetooth extends StatefulWidget {
   const _DialogPilihPrinterBluetooth();
 
@@ -278,7 +556,8 @@ class _DialogPilihPrinterBluetoothState
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Text(
                     _galat!,
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
                   ),
                 )
               else if (_daftar.isEmpty)

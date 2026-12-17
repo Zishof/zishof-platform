@@ -14,8 +14,6 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.Settings
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -215,7 +213,7 @@ class MainActivity: FlutterActivity() {
         val perms = requiredBtPermissions()
         if (perms.isEmpty()) return true
         return perms.all {
-            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+            checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED
         }
     }
 
@@ -229,12 +227,12 @@ class MainActivity: FlutterActivity() {
             return
         }
         pendingBtPermResult = result
-        ActivityCompat.requestPermissions(this, requiredBtPermissions(), reqBluetoothPerm)
+        requestPermissions(requiredBtPermissions(), reqBluetoothPerm)
     }
 
     override fun onRequestPermissionsResult(
         requestCode: Int,
-        permissions: Array<out String>,
+        permissions: Array<String>,
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

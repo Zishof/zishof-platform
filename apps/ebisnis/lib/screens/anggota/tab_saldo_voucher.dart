@@ -53,6 +53,33 @@ String klasifikasiKelaminVoucher(Map<String, dynamic> baris) {
   return '';
 }
 
+/// Menyaring rekap saldo voucher berdasarkan pilihan Cabang/Unit dan Banin/Banat.
+@visibleForTesting
+bool cocokFilterCabangDanKelaminVoucher(
+  Map<String, dynamic> r, {
+  required String filterCabangUnit,
+  required String filterKelamin,
+}) {
+  final jk = klasifikasiKelaminVoucher(r);
+  if (filterKelamin == 'P' && jk != 'P') return false;
+  if (filterKelamin == 'L' && jk != 'L') return false;
+  if (filterCabangUnit != 'SEMUA') {
+    final u = '${r['unit'] ?? r['unitAnggota'] ?? ''}'.trim().toLowerCase();
+    final c = '${r['cabangNama'] ?? ''}'.trim().toLowerCase();
+    if (filterCabangUnit == 'PRESET:CIREBON1') {
+      final cocokCrb1 = u.contains('cirebon 1') ||
+          c.contains('cirebon 1') ||
+          u.contains('cirebon1') ||
+          c.contains('cirebon1');
+      if (!cocokCrb1) return false;
+    } else {
+      final target = filterCabangUnit.toLowerCase();
+      if (u != target && c != target) return false;
+    }
+  }
+  return true;
+}
+
 String klasifikasiKategoriVoucher(Map<String, dynamic> baris) {
   final katRaw = '${baris['kategoriVoucher'] ?? ''}'.trim().toUpperCase();
   if (katRaw == 'SANTRI' || katRaw == 'PEJUANG') return katRaw;
@@ -346,6 +373,8 @@ class _AnggotaTabSaldoVoucherState extends State<AnggotaTabSaldoVoucher> {
     return tipe.isNotEmpty ? tipe : 'Umum';
   }
 
+  /// Rekap per anggota: masuk/keluar dijumlahkan, saldo akhir diambil dari
+  /// snapshot resmi server agar sama dengan saldo yang dipakai kasir.
   List<String> get _daftarCabangUnitUnik {
     final s = <String>{};
     for (final r in _semuaSaldoPerAnggota) {
@@ -358,36 +387,15 @@ class _AnggotaTabSaldoVoucherState extends State<AnggotaTabSaldoVoucher> {
     return list;
   }
 
-  bool _cocokCabangDanKelamin(Map<String, dynamic> r) {
-    if (_filterKelamin == 'P' && '${r['jenisKelamin'] ?? ''}' != 'P') {
-      return false;
-    }
-    if (_filterKelamin == 'L' && '${r['jenisKelamin'] ?? ''}' != 'L') {
-      return false;
-    }
-    if (_filterCabangUnit != 'SEMUA') {
-      final u = '${r['unit'] ?? ''}'.trim().toLowerCase();
-      final c = '${r['cabangNama'] ?? ''}'.trim().toLowerCase();
-      if (_filterCabangUnit == 'PRESET:CIREBON1') {
-        if (!u.contains('cirebon 1') &&
-            !c.contains('cirebon 1') &&
-            !u.contains('cirebon1') &&
-            !c.contains('cirebon1')) {
-          return false;
-        }
-      } else {
-        final target = _filterCabangUnit.toLowerCase();
-        if (u != target && c != target) return false;
-      }
-    }
-    return true;
-  }
-
   List<Map<String, dynamic>> get _semuaSesuaiCabangKelamin =>
-      _semuaSaldoPerAnggota.where(_cocokCabangDanKelamin).toList();
+      _semuaSaldoPerAnggota
+          .where((r) => cocokFilterCabangDanKelaminVoucher(
+                r,
+                filterCabangUnit: _filterCabangUnit,
+                filterKelamin: _filterKelamin,
+              ))
+          .toList();
 
-  /// Rekap per anggota: masuk/keluar dijumlahkan, saldo akhir diambil dari
-  /// snapshot resmi server agar sama dengan saldo yang dipakai kasir.
   List<Map<String, dynamic>> get _saldoPerAnggota {
     final daftar = _semuaSesuaiCabangKelamin
         .where((r) => _cocokFilterKategori(r, _filterKategori))

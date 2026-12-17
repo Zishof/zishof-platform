@@ -9,6 +9,8 @@ import 'package:intl/intl.dart';
 import '../api_client.dart';
 import '../app_variant.dart';
 import '../services/pengaturan_struk.dart';
+import 'package:flutter/foundation.dart';
+import '../services/bluetooth_printer_service.dart';
 import '../services/print_util.dart';
 import '../services/rekap_penjualan_item_pdf.dart';
 import '../services/simple_xlsx.dart';
@@ -193,6 +195,18 @@ class _RekapPenjualanItemDialogState extends State<RekapPenjualanItemDialog> {
     setStateIfMounted(() => _sedangCetak = true);
     try {
       await PengaturanStruk.instance.muat();
+      if (defaultTargetPlatform != TargetPlatform.windows) {
+        final bytesEsc = BluetoothPrinterService.buatBytesRekapPenjualanItem(
+          _laporan!,
+          lebarKertasMm: PengaturanStruk.instance.lebarKertasMm,
+        );
+        final tercetak = await BluetoothPrinterService.cobaCetakThermalMobile(
+          bytes: bytesEsc,
+          konteks: context,
+          labelDokumen: 'Rekap penjualan item',
+        );
+        if (tercetak) return;
+      }
       final (dokumen, format) = await buatPdfRekapPenjualanItemThermal(
         _laporan!,
         lebarMm: PengaturanStruk.instance.lebarKertasMm,

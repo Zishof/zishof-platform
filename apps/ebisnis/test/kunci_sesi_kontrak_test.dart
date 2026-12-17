@@ -102,17 +102,28 @@ void main() {
   test('konteks pengguna dimuat sebelum layar pertama setelah login', () {
     final login = File('lib/screens/login_screen.dart').readAsStringSync();
     final iTenant = login.indexOf('simpanTenantId(');
+    final iMuatAwal = login.indexOf('muatKonfigurasiSesiAwal(');
     final iKonfigurasi = login.indexOf("aksi('konfigurasi')");
-    final iTerapkan = login.indexOf('Sesi.instance.terapkanKonfig(konfig)');
-    final iNavigasi = login.indexOf('Navigator.of(context).pushReplacement(');
+    final iTerapkan = login.indexOf('Sesi.instance.terapkanKonfig(');
+    final iNavigasi = login.indexOf('pushReplacement(');
 
     expect(iTenant, greaterThan(-1));
-    expect(iKonfigurasi, greaterThan(iTenant),
-        reason: 'konfigurasi dibaca setelah tenant aktif terikat');
-    expect(iTerapkan, greaterThan(iKonfigurasi),
-        reason: 'userId/toko/hak akses harus diterapkan ke Sesi');
-    expect(iNavigasi, greaterThan(iTerapkan),
-        reason: 'layar awal tidak boleh dibuka dengan konteks pengguna kosong');
+    if (iKonfigurasi > -1 && iTerapkan > -1) {
+      expect(iKonfigurasi, greaterThan(iTenant),
+          reason: 'konfigurasi dibaca setelah tenant aktif terikat');
+      expect(iTerapkan, greaterThan(iKonfigurasi),
+          reason: 'userId/toko/hak akses harus diterapkan ke Sesi');
+      expect(iNavigasi, greaterThan(iTerapkan),
+          reason: 'layar awal tidak boleh dibuka dengan konteks pengguna kosong');
+    } else {
+      expect(iMuatAwal, greaterThan(iTenant),
+          reason: 'konfigurasi sesi awal dimuat setelah tenant aktif terikat');
+      expect(iNavigasi, greaterThan(iMuatAwal),
+          reason: 'layar awal tidak boleh dibuka sebelum konteks pengguna dimuat');
+      final shell = File('lib/widgets/app_shell.dart').readAsStringSync();
+      expect(shell, contains('Sesi.instance.terapkanKonfig('),
+          reason: 'muatKonfigurasiSesiAwal wajib menerapkan konfigurasi ke Sesi');
+    }
   });
 
   test('konteks pengguna dipulihkan saat token lama membuka aplikasi', () {

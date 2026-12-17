@@ -1,7 +1,5 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Pengaturan Cash Drawer (Windows) & Printer Thermal Bluetooth/TCP (Android Tablet).
-/// Disimpan device-level karena merupakan pengaturan fisik perangkat kasir ini.
 class PengaturanLaci {
   PengaturanLaci._();
   static final PengaturanLaci instance = PengaturanLaci._();
@@ -15,11 +13,9 @@ class PengaturanLaci {
   static const _kPortPrinterMobile = 'printer_mobile_port';
   static const _kBukaLaciMobile = 'printer_mobile_buka_laci';
 
-  /// `null`/kosong = ikut printer default Windows (perilaku lama).
   String? namaPrinter;
   bool pinAlternatif = false;
 
-  /// Mode cetak Android/Tablet: `'bluetooth'` (default), `'tcp'` (IP:9100), atau `'sistem'` (PDF/OS).
   String modePrinterMobile = 'bluetooth';
   String alamatBluetooth = '';
   String namaBluetooth = '';

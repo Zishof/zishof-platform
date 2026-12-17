@@ -508,8 +508,7 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
   }
 
   /// Kartu pengaturan Printer Struk & Laci Kasir khusus Tablet/HP Android.
-  /// Menerapkan Responsive Width Containment menggunakan [Wrap] dan
-  /// `isExpanded: true` agar aman di layar sempit maupun tablet lanskap.
+  /// Menerapkan Responsive Width Containment memakai [Wrap] dan `isExpanded: true`.
   Widget _bangunKartuPrinterMobile(BuildContext context) {
     final adaTerpilihDiList =
         _daftarBluetooth.any((d) => d.alamat == _alamatBluetooth);

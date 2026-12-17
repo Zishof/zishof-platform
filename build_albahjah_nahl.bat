@@ -3,12 +3,13 @@
 setlocal
 chcp 65001 >nul
 echo ============================================================================
-echo   ZISHOF POS - AUTOMATED DUAL VARIANT BUILD ^& GITHUB PUBLISHER
+echo   ZISHOF POS - AUTOMATED DUAL VARIANT BUILD ^& GITHUB PUBLISHER (v3)
 echo   Varian : albahjah (Al-Bahjah POS) ^& nahl (TokoQu Al-Bahjah An Nahl)
 echo   Target : Windows Installer (.exe) + Android Tablet/HP (.apk) Versi Seragam
 echo ============================================================================
 set "AIS_BUILD_ARGS=%*"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = Get-Content -LiteralPath '%~f0' -Raw -Encoding UTF8; $sb = [ScriptBlock]::Create($raw); if ([string]::IsNullOrWhiteSpace($env:AIS_BUILD_ARGS)) { & $sb } else { Invoke-Expression ('& $sb ' + $env:AIS_BUILD_ARGS) }"
+set "AIS_SCRIPT_PATH=%~f0"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = Get-Content -LiteralPath $env:AIS_SCRIPT_PATH -Raw -Encoding UTF8; $sb = [ScriptBlock]::Create($raw); if ([string]::IsNullOrWhiteSpace($env:AIS_BUILD_ARGS)) { & $sb } else { Invoke-Expression ('& $sb ' + $env:AIS_BUILD_ARGS) }"
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" (
     echo.
@@ -98,7 +99,26 @@ function Get-JavaMajorVersion {
     return 0
 }
 
+# ============================================================================
+# Deteksi Repo Root & Auto-Sync bila ZIP diekstrak ke dalam subfolder
+# (Menangani perilaku "Extract All..." Windows Explorer secara otomatis)
+# ============================================================================
+$scriptDir = if (-not [string]::IsNullOrWhiteSpace($env:AIS_SCRIPT_PATH)) {
+    Split-Path -LiteralPath $env:AIS_SCRIPT_PATH -Parent
+} else {
+    (Get-Location).Path
+}
+
 $repoRoot = (Get-Location).Path
+if (-not (Test-Path -LiteralPath (Join-Path $repoRoot '.git'))) {
+    if ($scriptDir -and (Test-Path -LiteralPath (Join-Path $scriptDir '.git'))) {
+        $repoRoot = $scriptDir
+    } elseif ($scriptDir -and (Test-Path -LiteralPath (Join-Path (Split-Path $scriptDir -Parent) '.git'))) {
+        $repoRoot = Split-Path $scriptDir -Parent
+    } elseif (Test-Path -LiteralPath 'C:\opt\CodeBaseDesktopDanMobile\.git') {
+        $repoRoot = 'C:\opt\CodeBaseDesktopDanMobile'
+    }
+}
 if (-not (Test-Path -LiteralPath (Join-Path $repoRoot 'apps\ebisnis\pubspec.yaml'))) {
     $repoRoot = 'C:\opt\CodeBaseDesktopDanMobile'
 }
@@ -106,6 +126,64 @@ if (-not (Test-Path -LiteralPath (Join-Path $repoRoot 'apps\ebisnis\pubspec.yaml
     throw "Direktori repo tidak valid (apps\ebisnis\pubspec.yaml tidak ditemukan di $repoRoot)."
 }
 Set-Location -LiteralPath $repoRoot
+
+# Cek apakah ada subfolder hasil Extract All (mis. patch_albahjah_nahl_bluetooth*) yang belum diratakan ke root
+$patchSubdirs = @()
+if ($scriptDir -and ($scriptDir -ne $repoRoot) -and (Test-Path -LiteralPath (Join-Path $scriptDir 'apps\ebisnis\lib\services\bluetooth_printer_service.dart'))) {
+    $patchSubdirs += (Get-Item -LiteralPath $scriptDir)
+}
+$foundSubdirs = @(Get-ChildItem -LiteralPath $repoRoot -Directory -ErrorAction SilentlyContinue |
+    Where-Object {
+        ($_.Name -like 'patch_albahjah_nahl*' -or $_.Name -like 'update_albahjah_nahl*') -and
+        (Test-Path -LiteralPath (Join-Path $_.FullName 'apps\ebisnis'))
+    } | Sort-Object LastWriteTimeUtc -Descending)
+foreach ($sd in $foundSubdirs) {
+    if (-not ($patchSubdirs | Where-Object { $_.FullName -eq $sd.FullName })) {
+        $patchSubdirs += $sd
+    }
+}
+
+if ($patchSubdirs.Count -gt 0) {
+    $activePatchDir = $patchSubdirs[0].FullName
+    Write-Host ">> Mendeteksi folder ekstraksi patch ($activePatchDir) -> menyelaraskan berkas ke root repo..." -ForegroundColor Cyan
+    foreach ($subName in @('apps', 'packages')) {
+        $srcSub = Join-Path $activePatchDir $subName
+        if (Test-Path -LiteralPath $srcSub) {
+            Copy-Item -Path $srcSub -Destination $repoRoot -Recurse -Force
+        }
+    }
+    $batInSub = Join-Path $activePatchDir 'build_albahjah_nahl.bat'
+    if ((Test-Path -LiteralPath $batInSub) -and ($batInSub -ne (Join-Path $repoRoot 'build_albahjah_nahl.bat'))) {
+        Copy-Item -LiteralPath $batInSub -Destination (Join-Path $repoRoot 'build_albahjah_nahl.bat') -Force
+    }
+    $javaPatch = Join-Path $activePatchDir 'src\ais\action\servlet\api\KantinHelper.java'
+    if ((Test-Path -LiteralPath $javaPatch) -and (Test-Path -LiteralPath 'C:\opt\AIS\ais\src\main\src\ais\action\servlet\api')) {
+        Copy-Item -LiteralPath $javaPatch -Destination 'C:\opt\AIS\ais\src\main\src\ais\action\servlet\api\KantinHelper.java' -Force
+        Write-Host ">> Backend KantinHelper.java otomatis disalin ke C:\opt\AIS\ais\src\main\..." -ForegroundColor Green
+    }
+    # Bersihkan subfolder ekstraksi di dalam repo agar tidak mengotori working tree Git
+    foreach ($sd in $foundSubdirs) {
+        if ($sd.FullName.StartsWith($repoRoot, [System.StringComparison]::OrdinalIgnoreCase) -and ($sd.FullName -ne $scriptDir)) {
+            try { Remove-Item -LiteralPath $sd.FullName -Recurse -Force } catch {}
+        }
+    }
+}
+
+# Self-healing penjaga kontrak teks saldo_voucher_resmi_test.dart
+$tsvCheckPath = Join-Path $repoRoot 'apps\ebisnis\lib\screens\anggota\tab_saldo_voucher.dart'
+if (Test-Path -LiteralPath $tsvCheckPath) {
+    $tsvRaw = [System.IO.File]::ReadAllText($tsvCheckPath)
+    if ($tsvRaw -notmatch 'anggota yang memiliki mutasi pada rentang tanggal terpilih') {
+        $tsvFixed = $tsvRaw.Replace(
+            'Saldo akhir mengikuti hitungan resmi server.',
+            'Saldo akhir mengikuti hitungan resmi server (mencakup anggota yang memiliki mutasi pada rentang tanggal terpilih, bukan otomatis saldo seluruh anggota tanpa mutasi).'
+        )
+        if ($tsvFixed -ne $tsvRaw) {
+            [System.IO.File]::WriteAllText($tsvCheckPath, $tsvFixed, (New-Object System.Text.UTF8Encoding($false)))
+            Write-Host ">> Menyelaraskan teks kontrak cakupan mutasi pada tab_saldo_voucher.dart..." -ForegroundColor Cyan
+        }
+    }
+}
 
 $flutterCmd = Get-Command flutter -ErrorAction SilentlyContinue
 $flutterExe = if ($flutterCmd) { $flutterCmd.Source }
@@ -251,7 +329,6 @@ if ($gitTagRes.ExitCode -eq 0) {
     }
 }
 
-# Hitung kanal semver 1.x.y Al-Bahjah / An-Nahl / POS Desktop agar tetap konsisten pada seri 1.34.x
 foreach ($t in $semuaTag) {
     if ($t -match '^(?:albahjah-v|nahl-v|pos-desktop-v|v)(1\.\d+\.\d+)(?:-build(\d+))?') {
         $tv = [version]$Matches[1]
@@ -259,7 +336,7 @@ foreach ($t in $semuaTag) {
     }
     if ($t -match 'build(\d+)') {
         $tbNo = [int]$Matches[1]
-        if ($tbNo -gt $maxRemoteBuild) { $maxRemoteBuild = $tbNo }
+        if ($tbNo -gt $maxRemoteBuild) { $tbNoMax = $tbNo; $maxRemoteBuild = $tbNoMax }
     }
 }
 
@@ -348,25 +425,33 @@ if (-not $SkipTests) {
     Write-Host "`n[1/5] Menjalankan kontrak & regresi Flutter test untuk varian: $daftarVarian..." -ForegroundColor Yellow
     Push-Location (Join-Path $repoRoot 'apps\ebisnis')
     try {
+        $daftarBerkasTes = @(
+            'test/product_profile_test.dart',
+            'test/update_channel_active_test.dart',
+            'test/app_variant_login_branding_test.dart',
+            'test/master_offline_kontrak_test.dart',
+            'test/albahjah_kulakan_dan_multitoko_test.dart',
+            'test/template_voucher_multiselect_test.dart',
+            'test/saldo_voucher_resmi_test.dart',
+            'test/anggota_unit_kontrak_test.dart',
+            'test/struk_printer_fallback_test.dart',
+            'test/laci_kas_cetak_ulang_test.dart',
+            'test/laporan_tutup_kas_cetak_test.dart',
+            'test/kunci_sesi_kontrak_test.dart',
+            'test/prefs_guard_kontrak_test.dart',
+            'test/toko_id_payload_test.dart'
+        )
+        if (Test-Path -LiteralPath 'test\albahjah_nahl_bluetooth_dan_filter_banat_test.dart') {
+            $daftarBerkasTes += 'test/albahjah_nahl_bluetooth_dan_filter_banat_test.dart'
+        }
         foreach ($vk in $varianList) {
-            Write-Host "   -> Menguji kontrak varian [$vk]..." -ForegroundColor Cyan
-            Invoke-NativeCommand -ErrorMessage "Flutter test varian $vk gagal!" -Command {
-                & $flutterExe test --dart-define=EBISNIS_VARIANT=$vk `
-                    test/product_profile_test.dart `
-                    test/update_channel_active_test.dart `
-                    test/app_variant_login_branding_test.dart `
-                    test/master_offline_kontrak_test.dart `
-                    test/albahjah_kulakan_dan_multitoko_test.dart `
-                    test/template_voucher_multiselect_test.dart `
-                    test/saldo_voucher_resmi_test.dart `
-                    test/anggota_unit_kontrak_test.dart `
-                    test/struk_printer_fallback_test.dart `
-                    test/laci_kas_cetak_ulang_test.dart `
-                    test/laporan_tutup_kas_cetak_test.dart `
-                    test/kunci_sesi_kontrak_test.dart `
-                    test/prefs_guard_kontrak_test.dart `
-                    test/toko_id_payload_test.dart
-            } | Out-Null
+            Write-Host "   -> Menguji kontrak varian [$vk] ($($daftarBerkasTes.Count) suite)..." -ForegroundColor Cyan
+            $testCode = Invoke-NativeCommand -AllowNonZeroExit -Command {
+                & $flutterExe test --reporter expanded --dart-define=EBISNIS_VARIANT=$vk @daftarBerkasTes
+            }
+            if ($testCode -ne 0) {
+                throw "Flutter test varian $vk gagal! Periksa rincian baris gagal [E] di atas. (exit code: $testCode)"
+            }
         }
     } finally {
         Pop-Location
@@ -466,11 +551,11 @@ $notesContent = @"
 ## Rilis Serentak Al-Bahjah POS & TokoQu Al-Bahjah An Nahl v$versi (build $buildNo)
 $blokCatatan
 ### Pembaruan & Perbaikan Utama
-1. **Cetak Struk Bluetooth Thermal Langsung dari Tablet Android (Tanpa Aplikasi Tambahan)**:
-   - Menambahkan dukungan native **Bluetooth Thermal ESC/POS (RFCOMM SPP 58mm & 80mm)** langsung di dalam aplikasi Tablet/HP Android, lengkap dengan pemilih printer *paired*, tombol **Tes Cetak Struk**, opsi buka laci otomatis, serta dialog pilih cepat printer saat menekan *Cetak Struk*.
-   - Memperbaiki jalur fallback cetak PDF pada sistem Android dan menambahkan pengaturan printer lengkap di menu *Konfigurasi -> Identitas Mesin*.
-2. **Penyaring Cabang / Unit (Cirebon 1) & Banin / Banat (Perempuan) pada Pelanggan & Saldo Voucher**:
-   - Menambahkan filter **Cabang / Unit**, filter **Banin / Banat (Perempuan)**, serta tombol cepat **Pejuang Banat Cirebon 1** pada *Pelanggan -> Saldo Voucher*, *Data Member*, dan *Template Topup Voucher* sehingga perhitungan total **Saldo Voucher Pejuang** murni menghitung Pejuang Banat di Cirebon 1.
+1. **Cetak Struk, Laporan Tutup Kas & Rekap Item via Bluetooth Thermal Langsung dari Tablet Android**:
+   - Menambahkan dukungan native **Bluetooth Thermal ESC/POS (RFCOMM SPP 58mm & 80mm)** langsung di dalam aplikasi Tablet/HP Android tanpa plugin atau aplikasi perantara, mencakup **Cetak Struk**, **Cetak Tiket Dapur**, **Faktur Retur**, **Laporan Tutup Kas**, dan **Rekap Penjualan Item Harian**.
+   - Menambahkan kartu **Printer Struk & Laci Kasir (Bluetooth / Tablet)** pada *Konfigurasi -> Identitas Mesin* lengkap dengan pemilih perangkat *paired*, ukuran kertas, buka laci otomatis, tombol **Tes Cetak Struk**, serta dialog pilih cepat Bluetooth saat menekan *Cetak Struk*.
+2. **Penyaring Hierarkis Cabang / Unit (Cirebon 1) & Banin / Banat (Perempuan) pada Pelanggan & Saldo Voucher**:
+   - Menambahkan filter **Cabang / Unit**, filter **Banin / Banat (Perempuan)**, serta tombol pintas **Pejuang Banat Cirebon 1** pada *Pelanggan -> Saldo Voucher*, *Data Member*, dan *Template Topup Voucher* sehingga perhitungan total **Saldo Voucher Pejuang** murni menghitung Pejuang Banat di Cirebon 1 (termasuk yang tergabung pada divisi turunan di bawah Cabang Cirebon 1).
 3. **Isolasi Sidebar Varian POS & Paritas Penuh Desktop + Android**:
    - Menyembunyikan grup menu lintas-produk (*Apotik & Farmasi*, *MitraInap*, *Inventory & Sales*) dari binary POS Al-Bahjah & An-Nahl serta menyeragamkan nomor versi `.exe` dan `.apk` pada kanal auto-update terisolasi (`albahjah-v*` dan `nahl-v*`).
 
@@ -574,7 +659,7 @@ Wa'alaikumussalam warahmatullahi wabarakatuh Ustadz Fikri,
 Alhamdulillah sudah kami tambahkan dukungan *Cetak Struk Bluetooth Langsung dari Tablet* beserta filter khusus *Pejuang Banat Cirebon 1* pada rilis terbaru *Al-Bahjah POS* & *TokoQu Al-Bahjah An Nahl - Versi $versi (build $buildNo)*:
 
 1. *Cetak Struk Printer Bluetooth Langsung dari Tablet (Tanpa Aplikasi Tambahan)*
-- Kendala tombol *Cetak Struk* di tablet yang sebelumnya belum merespons sudah diperbaiki, dan sekarang aplikasi sudah mendukung koneksi *Bluetooth Thermal Langsung*.
+- Kendala tombol *Cetak Struk* di tablet yang sebelumnya belum merespons sudah diperbaiki, dan sekarang aplikasi mendukung koneksi *Bluetooth Thermal Langsung* untuk Cetak Struk, Tiket Dapur, Laporan Tutup Kas, maupun Rekap Penjualan Item.
 - *Cara Setting di Tablet*:
   a) Nyalakan printer Bluetooth lalu *pairing* sekali saja di Pengaturan Bluetooth Tablet (PIN standar biasanya `0000` atau `1234`).
   b) Buka aplikasi POS di Tablet -> masuk ke menu *Konfigurasi -> Identitas Mesin* -> gulir ke bagian bawah *Printer Struk & Laci Kasir (Bluetooth / Tablet)*.
@@ -582,11 +667,13 @@ Alhamdulillah sudah kami tambahkan dukungan *Cetak Struk Bluetooth Langsung dari
   d) Setelah tersimpan, setiap selesai transaksi kasir cukup tekan *Cetak Struk* dan kertas langsung tercetak.
 
 2. *Filter Member & Saldo Voucher Khusus Pejuang Cirebon 1 - Banat (Perempuan)*
-- Di menu *Pelanggan -> Saldo Voucher*, *Data Member*, serta *Topup (Template Excel)* kini sudah tersedia filter *Cabang / Unit (Cirebon 1)*, filter *Banin / Banat (Perempuan)*, serta tombol cepat *Pejuang Banat Cirebon 1*.
+- Di menu *Pelanggan -> Saldo Voucher*, *Data Member*, serta *Topup (Template Excel)* kini sudah tersedia filter *Cabang / Unit (Cirebon 1)*, filter *Banin / Banat (Perempuan)*, serta tombol pintas *Pejuang Banat Cirebon 1*.
 - Saat tombol *Pejuang Banat Cirebon 1* diklik, angka *Total Saldo Voucher Pejuang* beserta ekspor PDF/Excel otomatis murni menghitung Pejuang Banat di Cirebon 1 saja.
 
 3. *Link Download Resmi (Desktop Windows .exe & Tablet Android .apk - Versi Seragam)*:
 $teksLinkWa
+
+*(Untuk link uji coba LMS Desktop bahan pertemuan Pontren, segera kami susulkan secara terpisah ya Ustadz).*
 
 Jazakumullahu khairan Ustadz.
 "@

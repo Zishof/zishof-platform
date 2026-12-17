@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../services/pengaturan_struk.dart';
+import 'package:flutter/foundation.dart';
+import '../services/bluetooth_printer_service.dart';
 import '../services/print_util.dart';
 import '../services/laporan_tutup_kas_pdf.dart';
 
@@ -36,6 +38,18 @@ class LaporanTutupKasDialog extends StatelessWidget {
   Future<void> _cetak(BuildContext context) async {
     try {
       await PengaturanStruk.instance.muat();
+      if (defaultTargetPlatform != TargetPlatform.windows) {
+        final bytesEsc = BluetoothPrinterService.buatBytesLaporanTutupKas(
+          laporan,
+          lebarKertasMm: PengaturanStruk.instance.lebarKertasMm,
+        );
+        final tercetak = await BluetoothPrinterService.cobaCetakThermalMobile(
+          bytes: bytesEsc,
+          konteks: context,
+          labelDokumen: 'Laporan tutup kas',
+        );
+        if (tercetak) return;
+      }
       final (dokumen, format) = await buatPdfLaporanTutupKas(laporan,
           lebarMm: PengaturanStruk.instance.lebarKertasMm);
       await cetakLangsungKePrinterDefault(

@@ -37,7 +37,6 @@ Future<void> cetakPdfDenganDialogOs({
   await Printing.layoutPdf(onLayout: (_) async => dokumen.save(), name: nama);
 }
 
-/// Mengirim aliran byte RAW ESC/POS langsung ke printer thermal jaringan LAN/Wi-Fi (port 9100).
 Future<void> cetakEscPosViaTcp({
   required String host,
   int port = 9100,
@@ -69,9 +68,6 @@ Future<void> cetakEscPosViaTcp({
   }
 }
 
-/// Cetak langsung ke printer default Windows TANPA dialog pilih-printer, dan
-/// otomatis fallback secara aman ke `Printing.layoutPdf` pada Android/iOS
-/// (di mana `Printing.listPrinters()` tidak diimplementasikan plugin `printing`).
 Future<void> cetakLangsungKePrinterDefault(
     {required pw.Document dokumen,
     required String nama,
