@@ -3707,12 +3707,19 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
     _hargaPack = TextEditingController(
         text: p?.hargaPack == null ? '' : '${p!.hargaPack}');
     for (final b in p?.bahanBaku ?? const <Map<String, dynamic>>[]) {
-      final pid = (b['produkId'] as num?)?.toInt();
+      int? pid = ((b['produkId'] ?? b['produk_id'] ?? b['produk']) as num?)?.toInt();
       double hj = (b['hargaJual'] as num?)?.toDouble() ?? 0;
-      if (hj == 0 && pid != null) {
+      double hb = (b['harga'] as num?)?.toDouble() ?? 0;
+      final namaCari = ((b['nama'] as String?) ?? '').trim().toLowerCase();
+      if (pid != null || namaCari.isNotEmpty) {
         for (final item in widget.semuaProduk) {
-          if (item.id == pid) {
-            hj = item.hargaJual;
+          final cocokId = pid != null && item.id == pid;
+          final cocokNama =
+              pid == null && namaCari.isNotEmpty && item.nama.trim().toLowerCase() == namaCari;
+          if (cocokId || cocokNama) {
+            pid ??= item.id;
+            if (hj == 0) hj = item.hargaJual;
+            if (hb <= 0 && item.hargaBeli > 0) hb = item.hargaBeli;
             break;
           }
         }
@@ -3721,7 +3728,7 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
         produkId: pid,
         nama: (b['nama'] as String?) ?? '-',
         qtyAwal: '${b['qty'] ?? 1}',
-        hargaAwal: '${b['harga'] ?? 0}',
+        hargaAwal: _formatHargaResepAwal(hb),
         hargaJual: hj,
       ));
     }
@@ -3754,6 +3761,12 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
       k.dispose();
     }
     super.dispose();
+  }
+
+  static String _formatHargaResepAwal(double v) {
+    if (v <= 0) return '0';
+    if ((v - v.roundToDouble()).abs() < 1e-6) return '${v.round()}';
+    return '${double.parse(v.toStringAsFixed(4))}';
   }
 
   double _angka(String s) {
@@ -4109,7 +4122,7 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
     setStateIfMounted(() => _bahanBaku.add(_BahanBakuBaris(
         produkId: dipilih.id,
         nama: dipilih.nama,
-        hargaAwal: dipilih.hargaBeli.toStringAsFixed(0))));
+        hargaAwal: _formatHargaResepAwal(dipilih.hargaBeli))));
   }
 
   void _hapusBahanBaku(_BahanBakuBaris b) {
@@ -4502,6 +4515,7 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
           if (_packAktif) 'harga_pack': _angka(_hargaPack.text),
           'bahan_baku': _bahanBaku
               .map((b) => {
+                    'produk': b.produkId,
                     'produk_id': b.produkId,
                     'nama': b.nama,
                     'qty': _angka(b.qty.text),
@@ -4601,6 +4615,7 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
           'hargaPack': _packAktif ? _angka(_hargaPack.text) : null,
           'bahanBaku': _bahanBaku
               .map((b) => {
+                    'produk': b.produkId,
                     'produk_id': b.produkId,
                     'nama': b.nama,
                     'qty': _angka(b.qty.text),

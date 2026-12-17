@@ -184,7 +184,11 @@ class Produk {
             : 'JUAL',
         bahanBaku: ((j['bahanBaku'] as List?) ?? []).map((raw) {
           final baris = Map<String, dynamic>.from(raw as Map);
-          return {...baris, 'produkId': baris['produkId'] ?? baris['produk_id']};
+          return {
+            ...baris,
+            'produkId':
+                baris['produkId'] ?? baris['produk_id'] ?? baris['produk'],
+          };
         }).toList(),
         ekstraPilihan: ((j['ekstraPilihan'] as List?) ?? [])
             .map((e) => (e as num).toInt())
