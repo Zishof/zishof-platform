@@ -23,6 +23,7 @@ import 'services/face_onnx/pasang_provider_wajah.dart';
 import 'services/pengaturan_update.dart';
 import 'services/pengaturan_sesi_lokal.dart';
 import 'services/transaksi_outbox_service.dart';
+import 'services/master_offline.dart';
 import 'services/prefs_guard.dart';
 import 'services/server_config.dart';
 import 'theme/app_theme.dart';
@@ -116,6 +117,7 @@ void main() {
     };
 
     await AppThemeController.instance.muat();
+    MasterOffline.pastikanTimer();
     runApp(const EBisnisApp());
   }, (error, stack) {
     if (adalahJendelaKedua) {

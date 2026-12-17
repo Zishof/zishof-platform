@@ -17,6 +17,7 @@ import '../app_variant.dart';
 import '../services/master_offline.dart';
 import '../services/pengaturan_laci.dart';
 import '../services/pengaturan_struk.dart';
+import '../services/bluetooth_printer_service.dart';
 import '../services/print_util.dart';
 import '../services/transaksi_outbox_service.dart';
 import '../sesi.dart';
@@ -1004,6 +1005,143 @@ class StrukScreen extends StatelessWidget {
       }
       return;
     }
+    await _cetakStrukMobileAtauFallback(konteks);
+  }
+
+  Future<void> _cetakStrukMobileAtauFallback(BuildContext? konteks) async {
+    await PengaturanLaci.instance.muat();
+    await PengaturanStruk.instance.muat();
+
+    if (BluetoothPrinterService.didukung &&
+        PengaturanLaci.instance.pakaiBluetoothLangsung) {
+      var mac = PengaturanLaci.instance.alamatBluetooth.trim();
+      if (mac.isEmpty) {
+        try {
+          final daftar =
+              await BluetoothPrinterService.daftarPerangkatTerpasang();
+          final auto = BluetoothPrinterService.cariPrinterOtomatis(daftar);
+          if (auto != null) {
+            mac = auto.alamat;
+            await PengaturanLaci.instance.simpan(
+              namaPrinter: PengaturanLaci.instance.namaPrinter,
+              pinAlternatif: PengaturanLaci.instance.pinAlternatif,
+              modePrinterMobile: 'bluetooth',
+              alamatBluetooth: auto.alamat,
+              namaBluetooth: auto.nama,
+            );
+          }
+        } catch (_) {}
+      }
+      if (mac.isEmpty && konteks != null && konteks.mounted) {
+        final pilihan =
+            await BluetoothPrinterService.pilihPrinterBluetoothCepat(konteks);
+        if (pilihan == null) return;
+        if (pilihan == BluetoothPrinterService.sentinelCetakSistem) {
+          await _cetakStrukPdfViaDialogOs();
+          return;
+        }
+        mac = pilihan;
+      }
+      if (mac.isNotEmpty) {
+        try {
+          final logo = await _logoEscPos();
+          final bytes = _strukEscPos(logo);
+          await BluetoothPrinterService.cetakEscPosBluetooth(
+            alamat: mac,
+            bytes: bytes,
+            bukaLaci:
+                bukaLaciSaatCetak && PengaturanLaci.instance.bukaLaciMobile,
+            pinAlternatif: PengaturanLaci.instance.pinAlternatif,
+          );
+          if (konteks != null && konteks.mounted) {
+            final labelBt = PengaturanLaci.instance.namaBluetooth.isNotEmpty
+                ? PengaturanLaci.instance.namaBluetooth
+                : mac;
+            ScaffoldMessenger.of(konteks).showSnackBar(
+              SnackBar(
+                content: Text('Struk berhasil dikirim ke Bluetooth $labelBt.'),
+              ),
+            );
+          }
+          return;
+        } catch (e) {
+          if (konteks != null && konteks.mounted) {
+            final ganti =
+                await BluetoothPrinterService.pilihPrinterBluetoothCepat(
+                    konteks);
+            if (ganti == BluetoothPrinterService.sentinelCetakSistem) {
+              await _cetakStrukPdfViaDialogOs();
+              return;
+            }
+            if (ganti != null && ganti.isNotEmpty) {
+              try {
+                final logo = await _logoEscPos();
+                final bytes = _strukEscPos(logo);
+                await BluetoothPrinterService.cetakEscPosBluetooth(
+                  alamat: ganti,
+                  bytes: bytes,
+                  bukaLaci: bukaLaciSaatCetak &&
+                      PengaturanLaci.instance.bukaLaciMobile,
+                  pinAlternatif: PengaturanLaci.instance.pinAlternatif,
+                );
+                if (konteks.mounted) {
+                  ScaffoldMessenger.of(konteks).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                          'Struk berhasil dikirim ke Bluetooth ${PengaturanLaci.instance.namaBluetooth.isEmpty ? ganti : PengaturanLaci.instance.namaBluetooth}.'),
+                    ),
+                  );
+                }
+              } catch (e2) {
+                if (konteks.mounted) {
+                  ScaffoldMessenger.of(konteks).showSnackBar(
+                    SnackBar(content: Text('Gagal mencetak via Bluetooth: $e2')),
+                  );
+                }
+              }
+              return;
+            }
+            if (konteks.mounted) {
+              ScaffoldMessenger.of(konteks).showSnackBar(
+                SnackBar(content: Text('Gagal mencetak via Bluetooth: $e')),
+              );
+            }
+            return;
+          }
+        }
+      }
+    }
+
+    if (PengaturanLaci.instance.pakaiTcpLangsung) {
+      try {
+        final logo = await _logoEscPos();
+        final bytes = _strukEscPos(logo);
+        await cetakEscPosViaTcp(
+          host: PengaturanLaci.instance.ipPrinterMobile,
+          port: PengaturanLaci.instance.portPrinterMobile,
+          bytes: bytes,
+          bukaLaci: bukaLaciSaatCetak && PengaturanLaci.instance.bukaLaciMobile,
+          pinAlternatif: PengaturanLaci.instance.pinAlternatif,
+        );
+        if (konteks != null && konteks.mounted) {
+          ScaffoldMessenger.of(konteks).showSnackBar(
+            const SnackBar(
+              content: Text('Struk berhasil dikirim ke printer jaringan.'),
+            ),
+          );
+        }
+        return;
+      } catch (e) {
+        if (konteks != null && konteks.mounted) {
+          ScaffoldMessenger.of(konteks).showSnackBar(
+            SnackBar(
+              content: Text('Printer IP gagal dihubungi ($e), membuka PDF...'),
+            ),
+          );
+        }
+      }
+    }
+
     await _cetakStrukPdfKePrinterDefault();
   }
 

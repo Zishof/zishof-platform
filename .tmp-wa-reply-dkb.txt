@@ -1,16 +1,18 @@
 Assalamu'alaikum warahmatullahi wabarakatuh,
-Berikut kami sampaikan rilis terbaru aplikasi *DKB (AB Chicken) POS & Operations â€” Versi 2026.8.22 (build 319)*:
+Berikut kami sampaikan rilis terbaru aplikasi *DKB (AB Chicken) POS & Operations - Versi 2026.8.22 (build 319)*:
 
 *Server Produksi*:
 https://dkb.ebisnis.id/dkb/
 
-*Link Download Installer / Paket Resmi*:
-- *dkb-Setup-2026.8.22.exe* (86.60 MB):
+*Link Download Resmi (Versi Seragam Desktop & Android)*:
+- *Windows Desktop (.exe)* - *dkb-Setup-2026.8.22.exe* (86.60 MB):
   https://github.com/Zishof/zishof-platform/releases/download/dkb-v2026.8.22-build319/dkb-Setup-2026.8.22.exe
+- *Android Mobile (.apk)* - *dkb-2026.8.22.apk* (194.76 MB):
+  https://github.com/Zishof/zishof-platform/releases/download/dkb-v2026.8.22-build319/dkb-2026.8.22.apk
 
 *Halaman Rilis GitHub*:
 https://github.com/Zishof/zishof-platform/releases/tag/dkb-v2026.8.22-build319
 
-*Langkah Update Desktop Windows*:
-1. Jika aplikasi DKB versi sebelumnya sudah terbuka, klik tombol *Perbarui Otomatis* pada bilah notifikasi bawah; *atau*
-2. Tutup aplikasi DKB -> unduh dan jalankan *dkb-Setup-2026.8.22.exe* hingga selesai -> pastikan versi aplikasi tertulis *Versi 2026.8.22 (build 319)*.
+*Langkah Update*:
+- *Desktop Windows*: Klik *Perbarui Otomatis* pada bilah bawah aplikasi, atau tutup aplikasi DKB lalu jalankan *dkb-Setup-2026.8.22.exe* sampai selesai.
+- *Android (HP / Tablet Kasir)*: Unduh *dkb-2026.8.22.apk* dari tautan di atas -> buka berkas APK untuk memasang pembaruan -> pastikan tertulis *Versi 2026.8.22 (build 319)*.

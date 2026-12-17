@@ -130,6 +130,7 @@ List<Map<String, dynamic>> saringAnggotaUntukTemplateVoucher({
   required List<OpsiChecklistTemplateVoucher> satuanKerjaTerpilih,
   required bool semuaTipe,
   required List<OpsiChecklistTemplateVoucher> tipeTerpilih,
+  String filterKelamin = 'SEMUA',
 }) {
   final pakaiFilterSk = !semuaSatuanKerja && satuanKerjaTerpilih.isNotEmpty;
   final pakaiFilterTipe = !semuaTipe && tipeTerpilih.isNotEmpty;
@@ -153,6 +154,23 @@ List<Map<String, dynamic>> saringAnggotaUntukTemplateVoucher({
 
   return semuaAnggota.where((m) {
     if (m['aktif'] == false) return false;
+    if (filterKelamin == 'P' || filterKelamin == 'L') {
+      final jk = '${m['jenisKelamin'] ?? ''}'.trim().toUpperCase();
+      final info =
+          '${m['unit'] ?? ''} ${m['cabangNama'] ?? ''} ${m['satuanKerjaNama'] ?? ''} ${m['tipeNama'] ?? ''}'
+              .toLowerCase();
+      final isP = jk == 'P' ||
+          info.contains('banat') ||
+          info.contains('perempuan') ||
+          info.contains('putri') ||
+          info.contains('akhwat');
+      final isL = jk == 'L' ||
+          info.contains('banin') ||
+          info.contains('putra') ||
+          info.contains('ikhwan');
+      if (filterKelamin == 'P' && !isP) return false;
+      if (filterKelamin == 'L' && !isL) return false;
+    }
     if (pakaiFilterSk) {
       final mSkId = (m['satuanKerjaId'] as num?)?.toInt();
       final mSkNama = '${m['satuanKerjaNama'] ?? ''}'.trim().toLowerCase();
@@ -473,6 +491,7 @@ class _AnggotaTabTopupState extends State<AnggotaTabTopup> with JejakGalat {
         satuanKerjaTerpilih: skPilihan,
         semuaTipe: semuaTipe,
         tipeTerpilih: tipePilihan,
+        filterKelamin: konfirmasi.filterKelamin,
       );
 
       final ringkasSk = semuaSk || skPilihan.isEmpty
@@ -2784,12 +2803,14 @@ class _HasilPilihanTemplateVoucher {
   final List<OpsiChecklistTemplateVoucher> satuanKerjaTerpilih;
   final bool semuaTipe;
   final List<OpsiChecklistTemplateVoucher> tipeTerpilih;
+  final String filterKelamin;
 
   const _HasilPilihanTemplateVoucher({
     required this.semuaSatuanKerja,
     required this.satuanKerjaTerpilih,
     required this.semuaTipe,
     required this.tipeTerpilih,
+    this.filterKelamin = 'SEMUA',
   });
 }
 
@@ -2816,6 +2837,7 @@ class _DialogPilihTemplateVoucherState
   final Set<String> _tipeTerpilih = <String>{};
   bool _semuaSk = true;
   bool _semuaTipe = true;
+  String _filterKelamin = 'SEMUA';
 
   String _ringkasanPilihan({
     required bool semua,
@@ -3257,6 +3279,33 @@ class _DialogPilihTemplateVoucherState
                   }),
                 ),
               ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                // ignore: deprecated_member_use
+                value: _filterKelamin,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Filter Banin / Banat (Opsional)',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'SEMUA',
+                    child: Text('Semua (Banin & Banat)'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'P',
+                    child: Text('Banat (Perempuan)'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'L',
+                    child: Text('Banin (Laki-laki)'),
+                  ),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _filterKelamin = v);
+                },
+              ),
             ],
           ),
         ),
@@ -3274,6 +3323,7 @@ class _DialogPilihTemplateVoucherState
               satuanKerjaTerpilih: daftarSkTerpilih,
               semuaTipe: _semuaTipe || daftarTipeTerpilih.isEmpty,
               tipeTerpilih: daftarTipeTerpilih,
+              filterKelamin: _filterKelamin,
             ),
           ),
           icon: const Icon(Icons.download_outlined, size: 18),

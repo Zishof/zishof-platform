@@ -72,6 +72,8 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
   int _halaman = 1;
   int _total = 0;
   String _kataKunci = '';
+  String _filterKelaminMember = '';
+  String _filterCabangMember = '';
   Map<String, dynamic>? _statistik;
   bool _statistikDariCache = false;
   // Diff dari emisi server daftarCacheDulu -- menggerakkan kilau baris +
@@ -129,8 +131,10 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
       // ribuan baris) sudah terisi, halaman dibangun dari sana -- BUKAN dari
       // snapshot 15-baris terakhir. Paginasi + pencarian bekerja penuh
       // offline; hasil server tetap menyusul sbg pembaruan terotoritatif.
-      final jumlahLokal =
-          await CoreDb.instance.jumlahAnggotaCache(kataKunci: _kataKunci);
+      final jumlahLokal = (_filterKelaminMember.isNotEmpty ||
+              _filterCabangMember.isNotEmpty)
+          ? 0
+          : await CoreDb.instance.jumlahAnggotaCache(kataKunci: _kataKunci);
       final pakaiCachePenuh = jumlahLokal > 0;
       if (pakaiCachePenuh && mounted) {
         final barisLokal = await CoreDb.instance.cariAnggotaCache(_kataKunci,
@@ -150,6 +154,8 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
           'anggota_list',
           {
             'keyword': _kataKunci.isEmpty ? null : _kataKunci,
+            if (_filterKelaminMember.isNotEmpty) 'filter_kelamin': _filterKelaminMember,
+            if (_filterCabangMember.isNotEmpty) 'filter_cabang': _filterCabangMember,
             'page': _halaman,
             'page_size': _pageSize
           },
@@ -691,6 +697,21 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
                   debounce: const Duration(milliseconds: 450),
                   onChanged: _cariUlang,
                 ),
+              ),
+              const SizedBox(width: 8),
+              FilterChip(
+                selected: _filterCabangMember == 'cirebon 1' &&
+                    _filterKelaminMember == 'P',
+                label: const Text('Pejuang Banat Cirebon 1',
+                    style: TextStyle(fontSize: 12)),
+                onSelected: (aktif) {
+                  setStateIfMounted(() {
+                    _filterCabangMember = aktif ? 'cirebon 1' : '';
+                    _filterKelaminMember = aktif ? 'P' : '';
+                    _halaman = 1;
+                  });
+                  _muatDaftar();
+                },
               ),
               const SizedBox(width: 8),
               if (Sesi.instance.bolehDataSample) ...[

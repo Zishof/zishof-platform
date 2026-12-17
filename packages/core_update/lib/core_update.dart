@@ -166,7 +166,7 @@ class UpdateChecker {
         final assets = (e['assets'] as List?) ?? const [];
         cocokKanal = pilihAssetSesuaiVarian(
               assets,
-              ekstensi: const ['.exe', '.msix', '.zip'],
+              ekstensi: const ['.exe', '.msix', '.zip', '.apk'],
               keyword: keywordBersih,
             ) !=
             null;

@@ -603,6 +603,19 @@ bool bolehTampilMenu(MenuEBisnis kunci) {
   // Admin global harus dapat melihat SELURUH menu lintas varian dan lintas
   // role. Gerbang ini sengaja ditempatkan paling awal karena beberapa menu
   // dahulu sudah gugur pada filter varian sebelum pemeriksaan akses admin.
+  // Gerbang level-varian: menu khusus Inventory & Sales, Apotik, dan MitraInap
+  // tidak boleh bocor ke sidebar binary POS murni (albahjah / nahl) walau login Admin.
+  if (kunci == MenuEBisnis.berandaInventorySales ||
+      _kunciMenuIs.containsKey(kunci)) {
+    if (!AppProductProfile.aktif.isInventorySales) return false;
+  }
+  if (_menuKhususApotik.contains(kunci) && !AppProductProfile.aktif.isApotik) {
+    return false;
+  }
+  if (_menuKhususMitraInap.contains(kunci) &&
+      !AppProductProfile.aktif.isMitraInap) {
+    return false;
+  }
   if (Sesi.instance.isAdmin) return true;
   if (kunci == MenuEBisnis.hakAkses) return Sesi.instance.isAdmin;
   // Riwayat Audit menampilkan data TERHAPUS dari seluruh toko dan dapat

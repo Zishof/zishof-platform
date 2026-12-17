@@ -6,6 +6,7 @@ import 'package:core_device/core_device.dart';
 import 'package:core_update/core_update.dart';
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -26,6 +27,8 @@ import 'services/pengaturan_sesi_lokal.dart';
 import 'services/transaksi_outbox_service.dart';
 import 'services/server_config.dart';
 import 'theme/app_theme.dart';
+import 'app_setting.dart';
+import 'widgets/app_shell.dart';
 import 'widgets/safe_state.dart';
 
 /// <h3>Bootstrap bersama semua entrypoint varian (PERINTAH_MASTER §4.1).</h3>
@@ -110,6 +113,7 @@ Future<void> bootstrap(AppProductProfile profil) async {
     }
 
     if (argumenJendela.isNotEmpty) {
+      CoreDb.nonaktifkanCadanganOtomatis = true;
       final argumen = jsonDecode(argumenJendela) as Map<String, dynamic>;
       runApp(_LayarPelangganWindowApp(argumen: argumen));
       return;
@@ -214,14 +218,26 @@ class _EBisnisAppState extends State<EBisnisApp> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: AppThemeController.instance.mode,
-      builder: (context, mode, _) => MaterialApp(
-        navigatorKey: kunciNavigatorUtama,
-        title: AppProductProfile.aktif.namaAplikasi,
-        debugShowCheckedModeBanner: false,
-        themeMode: mode,
-        theme: AppTheme.light(),
-        darkTheme: AppTheme.dark(),
-        home: const _GerbangAwal(),
+      builder: (context, mode, _) => ValueListenableBuilder<AppThemeWarna>(
+        valueListenable: AppThemeController.instance.warna,
+        builder: (context, _, __) => MaterialApp(
+          navigatorKey: kunciNavigatorUtama,
+          title: AppProductProfile.aktif.namaAplikasi,
+          debugShowCheckedModeBanner: false,
+          scrollBehavior: const MaterialScrollBehavior().copyWith(
+            dragDevices: const {
+              PointerDeviceKind.touch,
+              PointerDeviceKind.mouse,
+              PointerDeviceKind.trackpad,
+              PointerDeviceKind.stylus,
+              PointerDeviceKind.unknown,
+            },
+          ),
+          themeMode: mode,
+          theme: AppTheme.light(),
+          darkTheme: AppTheme.dark(),
+          home: const _GerbangAwal(),
+        ),
       ),
     );
   }
@@ -264,33 +280,34 @@ class _GerbangAwalState extends State<_GerbangAwal> {
   }
 
   Future<void> _periksaToken() async {
-    // Alamat server WAJIB diatur dulu (sekali di awal) sebelum apa pun lain
-    // -- padanan gerbang setup.html/main.js desktop-pos-electron: satu
-    // APK/EXE eBisnis harus bisa dipakai institusi mana pun, jadi baseUrl
-    // TIDAK BOLEH hardcode (lihat ServerConfig/ApiClient.baseUrl).
-    await ServerConfig.instance.muat();
-    if (!ServerConfig.instance.sudahDiatur) {
-      if (mounted) setStateIfMounted(() => _perluSetupServer = true);
-      return;
-    }
-    await ApiClient.instance.muatTokenTersimpan();
-    if (ApiClient.instance.sudahLogin) {
-      // Batas waktu lokal MENGUNCI, tidak menghapus token. Token perangkat
-      // berlaku 30 hari di server (PosDeviceAuthApi.MASA_BERLAKU_HARI);
-      // membuangnya karena aplikasi lama tidak dibuka memaksa login daring
-      // pada saat yang paling buruk -- pagi hari saat server belum hidup --
-      // padahal seluruh jalur luring (katalog, antrean transaksi) siap. Token
-      // hanya dibuang bila pengguna keluar akun atau server menolaknya.
-      final kedaluwarsa = await PengaturanSesiLokal.instance.sudahKedaluwarsa();
-      if (kedaluwarsa) {
-        setStateIfMounted(() => _terkunci = true);
-      } else {
-        await PengaturanSesiLokal.instance.catatAktifSekarang();
-        TransaksiOutboxService.instance.mulai();
+    try {
+      await ServerConfig.instance.muat();
+      if (!ServerConfig.instance.sudahDiatur) {
+        if (mounted) setStateIfMounted(() => _perluSetupServer = true);
+        return;
       }
+      await ApiClient.instance.muatTokenTersimpan();
+      if (ApiClient.instance.sudahLogin) {
+        final kedaluwarsa =
+            await PengaturanSesiLokal.instance.sudahKedaluwarsa();
+        if (kedaluwarsa) {
+          setStateIfMounted(() => _terkunci = true);
+        } else {
+          await PengaturanSesiLokal.instance.catatAktifSekarang();
+          await muatKonfigurasiSesiAwal();
+          TransaksiOutboxService.instance.mulai();
+        }
+      }
+      await IdentitasMesin.instance.muat();
+    } catch (e, stack) {
+      unawaited(CoreDb.instance.catatErrorLog(
+          sumber: 'startup',
+          tingkat: 'ERROR',
+          pesan: 'Gagal periksa token awal: $e',
+          detail: stack.toString()));
+    } finally {
+      if (mounted) setStateIfMounted(() => _memeriksa = false);
     }
-    await IdentitasMesin.instance.muat();
-    if (mounted) setStateIfMounted(() => _memeriksa = false);
   }
 
   /// Cek rilis GitHub terbaru sekali per buka-app (non-blocking, tak

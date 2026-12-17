@@ -19,6 +19,40 @@ double _angkaSaldoVoucher(dynamic nilai) => (nilai as num?)?.toDouble() ?? 0;
 /// Mendukung data server baru yang menyertakan `kategoriVoucher` dan `tipeNama`
 /// sekaligus fallback cerdas pada cache/server lama agar filter **Santri / Siswa**
 /// dan **Pejuang / Pegawai** tetap akurat di seluruh mode.
+/// Menentukan kode jenis kelamin anggota (`'P'` untuk Banat/Perempuan, `'L'`
+/// untuk Banin/Laki-laki, atau `''` bila belum tercatat) dari field server
+/// `jenisKelamin` maupun fallback nama unit/cabang/tipe.
+String klasifikasiKelaminVoucher(Map<String, dynamic> baris) {
+  final jk = '${baris['jenisKelamin'] ?? ''}'.trim().toUpperCase();
+  if (jk == 'P' ||
+      jk.startsWith('PEREMPUAN') ||
+      jk.contains('BANAT') ||
+      jk.contains('PUTRI')) {
+    return 'P';
+  }
+  if (jk == 'L' ||
+      jk.startsWith('LAKI') ||
+      jk.contains('BANIN') ||
+      jk.contains('PUTRA')) {
+    return 'L';
+  }
+  final gabung =
+      '${baris['unitAnggota'] ?? baris['unit'] ?? ''} ${baris['cabangNama'] ?? ''} ${baris['tipeNama'] ?? ''} ${baris['jenisNama'] ?? ''}'
+          .toLowerCase();
+  if (gabung.contains('banat') ||
+      gabung.contains('putri') ||
+      gabung.contains('perempuan') ||
+      gabung.contains('akhwat')) {
+    return 'P';
+  }
+  if (gabung.contains('banin') ||
+      gabung.contains('putra') ||
+      gabung.contains('ikhwan')) {
+    return 'L';
+  }
+  return '';
+}
+
 String klasifikasiKategoriVoucher(Map<String, dynamic> baris) {
   final katRaw = '${baris['kategoriVoucher'] ?? ''}'.trim().toUpperCase();
   if (katRaw == 'SANTRI' || katRaw == 'PEJUANG') return katRaw;
@@ -80,6 +114,8 @@ List<Map<String, dynamic>> rekapSaldoVoucherDariMutasi(
               'idAnggota': m['idAnggota'],
               'namaAnggota': '${m['namaAnggota'] ?? '-'}',
               'unit': '${m['unitAnggota'] ?? m['unit'] ?? ''}',
+              'cabangNama': '${m['cabangNama'] ?? ''}',
+              'jenisKelamin': klasifikasiKelaminVoucher(m),
               'tipeNama': '${m['tipeNama'] ?? ''}',
               'jenisNama': '${m['jenisNama'] ?? ''}',
               'kategoriVoucher': klasifikasiKategoriVoucher(m),
@@ -102,6 +138,14 @@ List<Map<String, dynamic>> rekapSaldoVoucherDariMutasi(
     if ('${entri['jenisNama'] ?? ''}'.trim().isEmpty &&
         '${m['jenisNama'] ?? ''}'.trim().isNotEmpty) {
       entri['jenisNama'] = '${m['jenisNama']}'.trim();
+    }
+    if ('${entri['cabangNama'] ?? ''}'.trim().isEmpty &&
+        '${m['cabangNama'] ?? ''}'.trim().isNotEmpty) {
+      entri['cabangNama'] = '${m['cabangNama']}'.trim();
+    }
+    if ('${entri['jenisKelamin'] ?? ''}'.trim().isEmpty) {
+      final jkBaru = klasifikasiKelaminVoucher(m);
+      if (jkBaru.isNotEmpty) entri['jenisKelamin'] = jkBaru;
     }
     if ('${entri['kategoriVoucher'] ?? 'LAINNYA'}' == 'LAINNYA') {
       final katBaru = klasifikasiKategoriVoucher(m);
@@ -169,6 +213,8 @@ class _AnggotaTabSaldoVoucherState extends State<AnggotaTabSaldoVoucher> {
   /// `'SEMUA'`, `'SANTRI'` (Santri / Siswa), `'PEJUANG'` (Pejuang / Pegawai),
   /// `'LAINNYA'`, atau `'TIPE:<nama>'` untuk salah satu Tipe Member spesifik.
   String _filterKategori = 'SEMUA';
+  String _filterCabangUnit = 'SEMUA';
+  String _filterKelamin = 'SEMUA';
   bool _menyiapkanLaporan = false;
   bool _dataOffline = false;
   DateTime? _terakhirDiperbarui;
@@ -300,10 +346,50 @@ class _AnggotaTabSaldoVoucherState extends State<AnggotaTabSaldoVoucher> {
     return tipe.isNotEmpty ? tipe : 'Umum';
   }
 
+  List<String> get _daftarCabangUnitUnik {
+    final s = <String>{};
+    for (final r in _semuaSaldoPerAnggota) {
+      final u = '${r['unit'] ?? ''}'.trim();
+      final c = '${r['cabangNama'] ?? ''}'.trim();
+      if (u.isNotEmpty && u != '-') s.add(u);
+      if (c.isNotEmpty && c != '-') s.add(c);
+    }
+    final list = s.toList()..sort();
+    return list;
+  }
+
+  bool _cocokCabangDanKelamin(Map<String, dynamic> r) {
+    if (_filterKelamin == 'P' && '${r['jenisKelamin'] ?? ''}' != 'P') {
+      return false;
+    }
+    if (_filterKelamin == 'L' && '${r['jenisKelamin'] ?? ''}' != 'L') {
+      return false;
+    }
+    if (_filterCabangUnit != 'SEMUA') {
+      final u = '${r['unit'] ?? ''}'.trim().toLowerCase();
+      final c = '${r['cabangNama'] ?? ''}'.trim().toLowerCase();
+      if (_filterCabangUnit == 'PRESET:CIREBON1') {
+        if (!u.contains('cirebon 1') &&
+            !c.contains('cirebon 1') &&
+            !u.contains('cirebon1') &&
+            !c.contains('cirebon1')) {
+          return false;
+        }
+      } else {
+        final target = _filterCabangUnit.toLowerCase();
+        if (u != target && c != target) return false;
+      }
+    }
+    return true;
+  }
+
+  List<Map<String, dynamic>> get _semuaSesuaiCabangKelamin =>
+      _semuaSaldoPerAnggota.where(_cocokCabangDanKelamin).toList();
+
   /// Rekap per anggota: masuk/keluar dijumlahkan, saldo akhir diambil dari
   /// snapshot resmi server agar sama dengan saldo yang dipakai kasir.
   List<Map<String, dynamic>> get _saldoPerAnggota {
-    final daftar = _semuaSaldoPerAnggota
+    final daftar = _semuaSesuaiCabangKelamin
         .where((r) => _cocokFilterKategori(r, _filterKategori))
         .toList();
     final kunciCari = _cari.trim().toLowerCase();
@@ -496,7 +582,7 @@ class _AnggotaTabSaldoVoucherState extends State<AnggotaTabSaldoVoucher> {
 
   @override
   Widget build(BuildContext context) {
-    final semua = _semuaSaldoPerAnggota;
+    final semua = _semuaSesuaiCabangKelamin;
     final daftar = _saldoPerAnggota;
     final totalSaldo =
         daftar.fold<double>(0, (s, r) => s + (r['saldoAkhir'] as double));
@@ -590,6 +676,127 @@ class _AnggotaTabSaldoVoucherState extends State<AnggotaTabSaldoVoucher> {
                       }
                     },
             ),
+          ),
+          SizedBox(
+            width: 195,
+            child: DropdownButtonFormField<String>(
+              // ignore: deprecated_member_use
+              value: _filterCabangUnit != 'SEMUA' &&
+                      _filterCabangUnit != 'PRESET:CIREBON1' &&
+                      !_daftarCabangUnitUnik.contains(_filterCabangUnit)
+                  ? 'SEMUA'
+                  : _filterCabangUnit,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Cabang / Unit',
+                isDense: true,
+                contentPadding:
+                    EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                const DropdownMenuItem(
+                  value: 'SEMUA',
+                  child: Text('Semua Cabang / Unit',
+                      overflow: TextOverflow.ellipsis),
+                ),
+                const DropdownMenuItem(
+                  value: 'PRESET:CIREBON1',
+                  child: Text('Cirebon 1', overflow: TextOverflow.ellipsis),
+                ),
+                for (final cu in _daftarCabangUnitUnik)
+                  DropdownMenuItem(
+                    value: cu,
+                    child: Text(cu, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: _memuat
+                  ? null
+                  : (v) {
+                      if (v != null) {
+                        setStateIfMounted(() => _filterCabangUnit = v);
+                      }
+                    },
+            ),
+          ),
+          SizedBox(
+            width: 175,
+            child: DropdownButtonFormField<String>(
+              // ignore: deprecated_member_use
+              value: _filterKelamin,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Banin / Banat',
+                isDense: true,
+                contentPadding:
+                    EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                border: OutlineInputBorder(),
+              ),
+              items: const [
+                DropdownMenuItem(
+                  value: 'SEMUA',
+                  child: Text('Banin & Banat', overflow: TextOverflow.ellipsis),
+                ),
+                DropdownMenuItem(
+                  value: 'P',
+                  child: Text('Banat (Perempuan)',
+                      overflow: TextOverflow.ellipsis),
+                ),
+                DropdownMenuItem(
+                  value: 'L',
+                  child:
+                      Text('Banin (Laki-laki)', overflow: TextOverflow.ellipsis),
+                ),
+              ],
+              onChanged: _memuat
+                  ? null
+                  : (v) {
+                      if (v != null) {
+                        setStateIfMounted(() => _filterKelamin = v);
+                      }
+                    },
+            ),
+          ),
+          ActionChip(
+            avatar: Icon(
+              Icons.filter_alt_outlined,
+              size: 16,
+              color: (_filterKategori == 'PEJUANG' &&
+                      _filterCabangUnit == 'PRESET:CIREBON1' &&
+                      _filterKelamin == 'P')
+                  ? Colors.white
+                  : AppColors.primary,
+            ),
+            backgroundColor: (_filterKategori == 'PEJUANG' &&
+                    _filterCabangUnit == 'PRESET:CIREBON1' &&
+                    _filterKelamin == 'P')
+                ? AppColors.primary
+                : null,
+            label: Text(
+              'Pejuang Banat Cirebon 1',
+              style: TextStyle(
+                fontSize: 12,
+                color: (_filterKategori == 'PEJUANG' &&
+                        _filterCabangUnit == 'PRESET:CIREBON1' &&
+                        _filterKelamin == 'P')
+                    ? Colors.white
+                    : null,
+              ),
+            ),
+            onPressed: () => setStateIfMounted(() {
+              final aktifPreset = _filterKategori == 'PEJUANG' &&
+                  _filterCabangUnit == 'PRESET:CIREBON1' &&
+                  _filterKelamin == 'P';
+              if (aktifPreset) {
+                _filterKategori = 'SEMUA';
+                _filterCabangUnit = 'SEMUA';
+                _filterKelamin = 'SEMUA';
+              } else {
+                _filterKategori = 'PEJUANG';
+                _filterCabangUnit = 'PRESET:CIREBON1';
+                _filterKelamin = 'P';
+              }
+            }),
           ),
           OutlinedButton.icon(
               onPressed: _menyiapkanLaporan
@@ -717,7 +924,7 @@ class _AnggotaTabSaldoVoucherState extends State<AnggotaTabSaldoVoucher> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Klik kartu "Saldo Santri / Siswa" atau "Saldo Pejuang / Pegawai" di atas untuk menyaring daftar & mengunduh laporan khusus kategori tersebut. Saldo akhir mengikuti hitungan resmi server.',
+                  'Klik kartu "Saldo Santri / Siswa" atau "Saldo Pejuang / Pegawai" di atas untuk menyaring daftar & mengunduh laporan khusus kategori tersebut. Saldo akhir mengikuti hitungan resmi server (mencakup anggota yang memiliki mutasi pada rentang tanggal terpilih, bukan otomatis saldo seluruh anggota tanpa mutasi).',
                   style: TextStyle(
                       fontSize: 11,
                       color: Colors.grey.shade600,

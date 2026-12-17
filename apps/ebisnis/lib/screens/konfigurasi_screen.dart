@@ -11,7 +11,9 @@ import '../app_setting.dart';
 import '../app_variant.dart';
 import '../api_client.dart';
 import '../services/master_offline.dart';
+import '../services/bluetooth_printer_service.dart';
 import '../services/pengaturan_laci.dart';
+import '../services/print_util.dart';
 import '../services/pengaturan_nomor_struk.dart';
 import '../services/pengaturan_pembayaran.dart';
 import '../services/pengaturan_struk.dart';
@@ -196,6 +198,16 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
   bool _pinAlternatif = false;
   bool _menyimpanLaci = false;
   bool _tesLaciBerjalan = false;
+  String _modePrinterMobile = 'bluetooth';
+  String _alamatBluetooth = '';
+  String _namaBluetooth = '';
+  List<PerangkatBluetoothPrinter> _daftarBluetooth = const [];
+  bool _memuatBluetooth = false;
+  String? _infoBluetooth;
+  final _ipPrinterMobileCtrl = TextEditingController();
+  final _portPrinterMobileCtrl = TextEditingController(text: '9100');
+  bool _bukaLaciMobile = false;
+  double _lebarKertasMobile = 58;
   int? _caraBayarDefaultId;
   FormatNomorStruk _formatNomorStruk = FormatNomorStruk.defaultPos;
   bool _menyimpanPembayaran = false;
@@ -230,6 +242,8 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
     _timeoutSesiController.dispose();
     _kodeDeviceStrukController.removeListener(_segarkanContohNomorStruk);
     _kodeDeviceStrukController.dispose();
+    _ipPrinterMobileCtrl.dispose();
+    _portPrinterMobileCtrl.dispose();
     super.dispose();
   }
 
@@ -254,12 +268,20 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
     } catch (_) {
       // Default aman OFF (false) bila server belum dapat dihubungi.
     }
+    await PengaturanLaci.instance.muat();
+    await PengaturanStruk.instance.muat();
     if (defaultTargetPlatform == TargetPlatform.windows) {
-      await PengaturanLaci.instance.muat();
       try {
         _daftarPrinter = await Printing.listPrinters();
       } catch (_) {
         _daftarPrinter = [];
+      }
+    } else if (BluetoothPrinterService.didukung) {
+      try {
+        _daftarBluetooth =
+            await BluetoothPrinterService.daftarPerangkatTerpasang();
+      } catch (e) {
+        _infoBluetooth = '$e'.replaceFirst('Exception: ', '');
       }
     }
     if (mounted) {
@@ -267,6 +289,14 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
         _namaController.text = IdentitasMesin.instance.namaMesin;
         _printerLaci = PengaturanLaci.instance.namaPrinter;
         _pinAlternatif = PengaturanLaci.instance.pinAlternatif;
+        _modePrinterMobile = PengaturanLaci.instance.modePrinterMobile;
+        _alamatBluetooth = PengaturanLaci.instance.alamatBluetooth;
+        _namaBluetooth = PengaturanLaci.instance.namaBluetooth;
+        _ipPrinterMobileCtrl.text = PengaturanLaci.instance.ipPrinterMobile;
+        _portPrinterMobileCtrl.text =
+            PengaturanLaci.instance.portPrinterMobile.toString();
+        _bukaLaciMobile = PengaturanLaci.instance.bukaLaciMobile;
+        _lebarKertasMobile = PengaturanStruk.instance.lebarKertasMm;
         _caraBayarDefaultId = PengaturanPembayaran.instance.caraBayarDefaultId;
         _formatNomorStruk = PengaturanNomorStruk.instance.format;
         _kodeDeviceStrukController.text =
@@ -365,6 +395,305 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
           content: Text(
               'Preferensi POS tersimpan. Timeout sesi: ${PengaturanSesiLokal.instance.timeoutMenit} menit.')));
     }
+  }
+
+  Future<void> _segarkanBluetoothMobile() async {
+    setStateIfMounted(() {
+      _memuatBluetooth = true;
+      _infoBluetooth = null;
+    });
+    try {
+      final list = await BluetoothPrinterService.daftarPerangkatTerpasang();
+      if (!mounted) return;
+      setStateIfMounted(() {
+        _daftarBluetooth = list;
+        if (_alamatBluetooth.isEmpty) {
+          final auto = BluetoothPrinterService.cariPrinterOtomatis(list);
+          if (auto != null) {
+            _alamatBluetooth = auto.alamat;
+            _namaBluetooth = auto.nama;
+          }
+        }
+      });
+    } catch (e) {
+      if (mounted) {
+        setStateIfMounted(
+          () => _infoBluetooth = '$e'.replaceFirst('Exception: ', ''),
+        );
+      }
+    } finally {
+      if (mounted) setStateIfMounted(() => _memuatBluetooth = false);
+    }
+  }
+
+  Future<void> _simpanPrinterMobile() async {
+    setStateIfMounted(() => _menyimpanLaci = true);
+    try {
+      final port = int.tryParse(_portPrinterMobileCtrl.text.trim()) ?? 9100;
+      await PengaturanStruk.instance.simpanLebarKertas(_lebarKertasMobile);
+      await PengaturanLaci.instance.simpan(
+        namaPrinter: _printerLaci,
+        pinAlternatif: _pinAlternatif,
+        modePrinterMobile: _modePrinterMobile,
+        alamatBluetooth: _alamatBluetooth,
+        namaBluetooth: _namaBluetooth,
+        ipPrinterMobile: _ipPrinterMobileCtrl.text.trim(),
+        portPrinterMobile: port,
+        bukaLaciMobile: _bukaLaciMobile,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Pengaturan printer Tablet/Android tersimpan.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setStateIfMounted(() => _menyimpanLaci = false);
+    }
+  }
+
+  Future<void> _tesCetakPrinterMobile() async {
+    setStateIfMounted(() => _tesLaciBerjalan = true);
+    try {
+      await _simpanPrinterMobile();
+      final bytes = BluetoothPrinterService.buatBytesTesCetak(
+        namaToko: Sesi.instance.tokoNama,
+        namaPrinter:
+            _namaBluetooth.isEmpty ? 'Thermal Printer' : _namaBluetooth,
+        alamatPrinter: _modePrinterMobile == 'bluetooth'
+            ? _alamatBluetooth
+            : '${_ipPrinterMobileCtrl.text.trim()}:${_portPrinterMobileCtrl.text.trim()}',
+        lebarKertasMm: _lebarKertasMobile,
+      );
+      if (_modePrinterMobile == 'bluetooth') {
+        if (_alamatBluetooth.trim().isEmpty) {
+          throw Exception(
+            'Pilih perangkat printer Bluetooth terlebih dahulu dari daftar.',
+          );
+        }
+        await BluetoothPrinterService.cetakEscPosBluetooth(
+          alamat: _alamatBluetooth,
+          bytes: bytes,
+          bukaLaci: _bukaLaciMobile,
+          pinAlternatif: _pinAlternatif,
+        );
+      } else if (_modePrinterMobile == 'tcp') {
+        await cetakEscPosViaTcp(
+          host: _ipPrinterMobileCtrl.text.trim(),
+          port: int.tryParse(_portPrinterMobileCtrl.text.trim()) ?? 9100,
+          bytes: bytes,
+          bukaLaci: _bukaLaciMobile,
+          pinAlternatif: _pinAlternatif,
+        );
+      } else {
+        throw Exception(
+          'Untuk mode Layanan Cetak Sistem / PDF, silakan uji langsung lewat tombol Cetak Struk pada transaksi.',
+        );
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Tes cetak struk berhasil dikirim!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Tes cetak gagal: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setStateIfMounted(() => _tesLaciBerjalan = false);
+    }
+  }
+
+  /// Kartu pengaturan Printer Struk & Laci Kasir khusus Tablet/HP Android.
+  /// Menerapkan Responsive Width Containment menggunakan [Wrap] dan
+  /// `isExpanded: true` agar aman di layar sempit maupun tablet lanskap.
+  Widget _bangunKartuPrinterMobile(BuildContext context) {
+    final adaTerpilihDiList =
+        _daftarBluetooth.any((d) => d.alamat == _alamatBluetooth);
+    return AppFormSection(
+      judul: 'Printer Struk & Laci Kasir (Bluetooth / Tablet)',
+      deskripsi:
+          'Atur printer thermal Bluetooth atau jaringan untuk cetak struk langsung dari Tablet/HP Android tanpa aplikasi tambahan.',
+      children: [
+        DropdownButtonFormField<String>(
+          value: const ['bluetooth', 'tcp', 'sistem']
+                  .contains(_modePrinterMobile)
+              ? _modePrinterMobile
+              : 'bluetooth',
+          isExpanded: true,
+          decoration:
+              const InputDecoration(labelText: 'Metode Koneksi Printer'),
+          items: const [
+            DropdownMenuItem(
+              value: 'bluetooth',
+              child: Text('Bluetooth Thermal Langsung (Rekomendasi Tablet)',
+                  overflow: TextOverflow.ellipsis),
+            ),
+            DropdownMenuItem(
+              value: 'tcp',
+              child: Text('Printer Thermal Jaringan LAN / Wi-Fi (Port 9100)',
+                  overflow: TextOverflow.ellipsis),
+            ),
+            DropdownMenuItem(
+              value: 'sistem',
+              child: Text('Layanan Cetak Sistem Android / Ekspor PDF',
+                  overflow: TextOverflow.ellipsis),
+            ),
+          ],
+          onChanged: (v) {
+            if (v != null) setStateIfMounted(() => _modePrinterMobile = v);
+          },
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<double>(
+          value: PengaturanStruk.opsiLebarKertasMm.contains(_lebarKertasMobile)
+              ? _lebarKertasMobile
+              : 58,
+          isExpanded: true,
+          decoration:
+              const InputDecoration(labelText: 'Ukuran Kertas Struk Thermal'),
+          items: PengaturanStruk.opsiLebarKertasMm
+              .map(
+                (mm) => DropdownMenuItem<double>(
+                  value: mm,
+                  child: Text(
+                    mm == 58
+                        ? '58 mm (Umum untuk Printer Bluetooth Portable/Tablet)'
+                        : '${mm.toInt()} mm',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              )
+              .toList(),
+          onChanged: (v) {
+            if (v != null) setStateIfMounted(() => _lebarKertasMobile = v);
+          },
+        ),
+        if (_modePrinterMobile == 'bluetooth') ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: _alamatBluetooth.isEmpty ? '' : _alamatBluetooth,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Perangkat Printer Bluetooth (Paired)',
+            ),
+            items: [
+              const DropdownMenuItem<String>(
+                value: '',
+                child: Text('(Otomatis deteksi / Tanya saat Cetak Struk)',
+                    overflow: TextOverflow.ellipsis),
+              ),
+              if (_alamatBluetooth.isNotEmpty && !adaTerpilihDiList)
+                DropdownMenuItem<String>(
+                  value: _alamatBluetooth,
+                  child: Text(
+                    '${_namaBluetooth.isEmpty ? 'Printer Tersimpan' : _namaBluetooth} ($_alamatBluetooth)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ..._daftarBluetooth.map(
+                (d) => DropdownMenuItem<String>(
+                  value: d.alamat,
+                  child: Text(d.labelTampil, overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ],
+            onChanged: (v) {
+              final addr = v ?? '';
+              PerangkatBluetoothPrinter? match;
+              for (final d in _daftarBluetooth) {
+                if (d.alamat == addr) {
+                  match = d;
+                  break;
+                }
+              }
+              setStateIfMounted(() {
+                _alamatBluetooth = addr;
+                if (match != null) _namaBluetooth = match.nama;
+              });
+            },
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _memuatBluetooth ? null : _segarkanBluetoothMobile,
+                icon: const Icon(Icons.refresh, size: 16),
+                label: Text(
+                  _memuatBluetooth
+                      ? 'Memuat Bluetooth...'
+                      : 'Muat / Izinkan Bluetooth',
+                ),
+              ),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    BluetoothPrinterService.bukaPengaturanBluetoothOs(),
+                icon: const Icon(Icons.bluetooth_searching, size: 16),
+                label: const Text('Buka Pengaturan Bluetooth Tablet'),
+              ),
+            ],
+          ),
+          if (_infoBluetooth != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _infoBluetooth!,
+              style: const TextStyle(fontSize: 12, color: Colors.orange),
+            ),
+          ],
+        ] else if (_modePrinterMobile == 'tcp') ...[
+          const SizedBox(height: 12),
+          AppFormTextField(
+            label: 'Alamat IP Printer Thermal (mis. 192.168.1.200)',
+            controller: _ipPrinterMobileCtrl,
+          ),
+          AppFormTextField(
+            label: 'Port TCP (Default: 9100)',
+            controller: _portPrinterMobileCtrl,
+            keyboardType: TextInputType.number,
+          ),
+        ],
+        const SizedBox(height: 10),
+        AppFormSwitchTile(
+          title: 'Buka Laci Kasir Otomatis Saat Cetak Struk',
+          subtitle:
+              'Aktifkan bila laci uang (RJ11) terhubung ke printer thermal ini.',
+          value: _bukaLaciMobile,
+          onChanged: (v) => setStateIfMounted(() => _bukaLaciMobile = v),
+        ),
+        if (_bukaLaciMobile)
+          AppFormSwitchTile(
+            title: 'Pin Alternatif Laci (Pin 5)',
+            subtitle: 'Gunakan bila laci tidak terbuka dengan Pin 2 standar.',
+            value: _pinAlternatif,
+            onChanged: (v) => setStateIfMounted(() => _pinAlternatif = v),
+          ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          children: [
+            AppTombolAksi(
+              icon: Icons.save_outlined,
+              label: 'Simpan Pengaturan Printer',
+              warna: AppColors.teal,
+              onPressed: _menyimpanLaci ? null : _simpanPrinterMobile,
+            ),
+            if (_modePrinterMobile != 'sistem')
+              AppTombolAksi(
+                icon: Icons.print_outlined,
+                label: _tesLaciBerjalan ? 'Mencetak...' : 'Tes Cetak Struk',
+                warna: AppColors.warning,
+                onPressed: _tesLaciBerjalan ? null : _tesCetakPrinterMobile,
+              ),
+          ],
+        ),
+      ],
+    );
   }
 
   Future<void> _tesLaci() async {
@@ -803,6 +1132,10 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
               ),
             ],
           ),
+        ],
+        if (defaultTargetPlatform != TargetPlatform.windows) ...[
+          const SizedBox(height: 16),
+          _bangunKartuPrinterMobile(context),
         ],
       ],
     );

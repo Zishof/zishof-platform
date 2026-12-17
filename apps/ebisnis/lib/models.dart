@@ -842,6 +842,8 @@ class Anggota {
   final int? tipeAnggotaKoperasiId;
   final String tipeNama;
   final String unit;
+  final String cabangNama;
+  final String jenisKelamin;
   final String? tanggalKadaluarsa;
   final String userid;
   final String fotoUrl;
@@ -871,6 +873,8 @@ class Anggota {
     this.tipeAnggotaKoperasiId,
     this.tipeNama = '',
     this.unit = '',
+    this.cabangNama = '',
+    this.jenisKelamin = '',
     this.tanggalKadaluarsa,
     this.userid = '',
     this.fotoUrl = '',
@@ -904,6 +908,8 @@ class Anggota {
         tipeAnggotaKoperasiId: j['tipeAnggotaKoperasiId'] as int?,
         tipeNama: (j['tipeNama'] ?? '') as String,
         unit: (j['unit'] ?? j['unitNama'] ?? '') as String,
+        cabangNama: (j['cabangNama'] ?? '') as String,
+        jenisKelamin: (j['jenisKelamin'] ?? '') as String,
         tanggalKadaluarsa: j['tanggalKadaluarsa'] as String?,
         userid: (j['userid'] ?? '') as String,
         fotoUrl: (j['fotoUrl'] ?? '') as String,
