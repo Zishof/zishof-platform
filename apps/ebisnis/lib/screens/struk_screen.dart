@@ -18,6 +18,7 @@ import '../services/master_offline.dart';
 import '../services/pengaturan_laci.dart';
 import '../services/pengaturan_struk.dart';
 import '../services/bluetooth_printer_service.dart';
+import '../services/face_onnx/pasang_provider_wajah.dart' show kunciNavigatorUtama;
 import '../services/print_util.dart';
 import '../services/transaksi_outbox_service.dart';
 import '../sesi.dart';

@@ -281,9 +281,8 @@ class BluetoothPrinterService {
   }
 
   static String _bersihAscii(String v) => v
-      .replaceAll('', ' ')
-      .replaceAll('
-', ' ')
+      .replaceAll('\r', ' ')
+      .replaceAll('\n', ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .replaceAll('–', '-')
       .replaceAll('—', '-')
