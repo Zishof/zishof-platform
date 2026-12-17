@@ -158,6 +158,24 @@ class _KasirScreenState extends State<KasirScreen> {
   List<Produk> _semuaProduk = [];
   List<Kategori> _kategori = [];
   int? _kategoriTerpilih; // null = "Semua"
+
+  /// Menentukan label kategori untuk ditampilkan di pojok kiri atas kartu produk.
+  /// Mengutamakan `produk.kategoriNama`, dengan fallback otomatis ke daftar
+  /// `_kategori` berdasarkan `produk.kategoriId` agar tetap tampil saat offline.
+  String _namaKategoriUntukKartu(Produk p) {
+    final langsung = p.kategoriNama.trim();
+    if (langsung.isNotEmpty && langsung != '-') return langsung;
+    final idKat = p.kategoriId;
+    if (idKat != null) {
+      for (final k in _kategori) {
+        final nm = k.nama.trim();
+        if (k.id == idKat && nm.isNotEmpty && nm != '-') {
+          return nm;
+        }
+      }
+    }
+    return '';
+  }
   final _scrollKategoriKasirCtrl = ScrollController();
   String _kataKunci = '';
   final _kataKunciController = TextEditingController();
@@ -3458,7 +3476,7 @@ class _KasirScreenState extends State<KasirScreen> {
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 90),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: kolom,
-                  childAspectRatio: 0.92,
+                  childAspectRatio: 0.74,
                   crossAxisSpacing: 10,
                   mainAxisSpacing: 10,
                 ),
@@ -3466,6 +3484,7 @@ class _KasirScreenState extends State<KasirScreen> {
                 itemBuilder: (context, i) => _KartuProduk(
                   key: ValueKey<int>(produkTampil[i].id),
                   produk: produkTampil[i],
+                  namaKategori: _namaKategoriUntukKartu(produkTampil[i]),
                   hargaEfektifKanal: _hargaKanal[produkTampil[i].id],
                   labelKanalAktif: _jenisPenjualan == 'TOKO'
                       ? null
@@ -3841,11 +3860,13 @@ class _BarisHasilPencarian extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(produk.nama,
-                      maxLines: 1,
+                      softWrap: true,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                           fontWeight: FontWeight.w600,
                           fontSize: 13,
+                          height: 1.2,
                           color: AppColors.textPrimaryOf(context))),
                   Text(
                       () {
@@ -3900,6 +3921,7 @@ class _KartuProduk extends StatefulWidget {
   final double? cashback;
   final double? hargaEfektifKanal;
   final String? labelKanalAktif;
+  final String? namaKategori;
 
   /// Tekan-lama = pemilih kemasan (Fase A); null bila produk tanpa preset.
   final VoidCallback? onPilihKemasan;
@@ -3912,6 +3934,7 @@ class _KartuProduk extends StatefulWidget {
       this.cashback,
       this.hargaEfektifKanal,
       this.labelKanalAktif,
+      this.namaKategori,
       this.onPilihKemasan});
 
   @override
@@ -4205,6 +4228,56 @@ class _KartuProdukState extends State<_KartuProduk> {
                               ),
                             ),
                     ),
+                    if ((widget.namaKategori ?? produk.kategoriNama)
+                        .trim()
+                        .isNotEmpty)
+                      Positioned(
+                        top: 6,
+                        left: 6,
+                        right: 68,
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2.5),
+                            decoration: BoxDecoration(
+                              color: AppColors.gelap(context)
+                                  ? const Color(0xD90F172A)
+                                  : const Color(0xF5FFFFFF),
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: AppColors.gelap(context)
+                                    ? Colors.white24
+                                    : const Color(0xFFCBD5E1),
+                                width: 0.8,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.08),
+                                  blurRadius: 3,
+                                  offset: const Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                            child: Text(
+                              (widget.namaKategori ?? produk.kategoriNama)
+                                  .trim(),
+                              softWrap: true,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 9.0,
+                                fontWeight: FontWeight.w700,
+                                height: 1.1,
+                                letterSpacing: 0.1,
+                                color: AppColors.gelap(context)
+                                    ? Colors.white
+                                    : const Color(0xFF1E293B),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     Positioned(
                       top: 6,
                       right: 6,
@@ -4269,11 +4342,13 @@ class _KartuProdukState extends State<_KartuProduk> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(produk.nama,
-                        maxLines: 1,
+                        softWrap: true,
+                        maxLines: 4,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                             fontWeight: FontWeight.w600,
-                            fontSize: 13,
+                            fontSize: 12.5,
+                            height: 1.22,
                             color: AppColors.textPrimaryOf(context))),
                     const SizedBox(height: 6),
                     Row(
