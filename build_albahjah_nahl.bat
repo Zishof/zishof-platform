@@ -3,13 +3,13 @@
 setlocal
 chcp 65001 >nul
 echo ============================================================================
-echo   ZISHOF POS - AUTOMATED DUAL VARIANT BUILD ^& GITHUB PUBLISHER (v3)
+echo   ZISHOF POS - AUTOMATED DUAL VARIANT BUILD ^& GITHUB PUBLISHER (v4)
 echo   Varian : albahjah (Al-Bahjah POS) ^& nahl (TokoQu Al-Bahjah An Nahl)
 echo   Target : Windows Installer (.exe) + Android Tablet/HP (.apk) Versi Seragam
 echo ============================================================================
 set "AIS_BUILD_ARGS=%*"
 set "AIS_SCRIPT_PATH=%~f0"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = Get-Content -LiteralPath $env:AIS_SCRIPT_PATH -Raw -Encoding UTF8; $sb = [ScriptBlock]::Create($raw); if ([string]::IsNullOrWhiteSpace($env:AIS_BUILD_ARGS)) { & $sb } else { Invoke-Expression ('& $sb ' + $env:AIS_BUILD_ARGS) }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = [System.IO.File]::ReadAllText($env:AIS_SCRIPT_PATH, [System.Text.Encoding]::UTF8); $sb = [ScriptBlock]::Create($raw); if ([string]::IsNullOrWhiteSpace($env:AIS_BUILD_ARGS)) { & $sb } else { Invoke-Expression ('& $sb ' + $env:AIS_BUILD_ARGS) }"
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" (
     echo.
@@ -86,7 +86,7 @@ function Get-JavaMajorVersion {
     if (-not (Test-Path -LiteralPath $javaExe)) { return 0 }
     $relFile = Join-Path $JdkHome 'release'
     if (Test-Path -LiteralPath $relFile) {
-        $relRaw = Get-Content -LiteralPath $relFile -Raw -ErrorAction SilentlyContinue
+        $relRaw = [System.IO.File]::ReadAllText($relFile)
         if ($relRaw -match 'JAVA_VERSION="1\.(\d+)') { return [int]$Matches[1] }
         if ($relRaw -match 'JAVA_VERSION="(\d+)')    { return [int]$Matches[1] }
     }
@@ -101,20 +101,25 @@ function Get-JavaMajorVersion {
 
 # ============================================================================
 # Deteksi Repo Root & Auto-Sync bila ZIP diekstrak ke dalam subfolder
-# (Menangani perilaku "Extract All..." Windows Explorer secara otomatis)
+# Menggunakan [System.IO.Path]::GetDirectoryName (kompatibel penuh PS 5.1 & 7+)
 # ============================================================================
 $scriptDir = if (-not [string]::IsNullOrWhiteSpace($env:AIS_SCRIPT_PATH)) {
-    Split-Path -LiteralPath $env:AIS_SCRIPT_PATH -Parent
+    [System.IO.Path]::GetDirectoryName($env:AIS_SCRIPT_PATH)
 } else {
     (Get-Location).Path
+}
+$scriptParentDir = if (-not [string]::IsNullOrWhiteSpace($scriptDir)) {
+    [System.IO.Path]::GetDirectoryName($scriptDir)
+} else {
+    ''
 }
 
 $repoRoot = (Get-Location).Path
 if (-not (Test-Path -LiteralPath (Join-Path $repoRoot '.git'))) {
     if ($scriptDir -and (Test-Path -LiteralPath (Join-Path $scriptDir '.git'))) {
         $repoRoot = $scriptDir
-    } elseif ($scriptDir -and (Test-Path -LiteralPath (Join-Path (Split-Path $scriptDir -Parent) '.git'))) {
-        $repoRoot = Split-Path $scriptDir -Parent
+    } elseif ($scriptParentDir -and (Test-Path -LiteralPath (Join-Path $scriptParentDir '.git'))) {
+        $repoRoot = $scriptParentDir
     } elseif (Test-Path -LiteralPath 'C:\opt\CodeBaseDesktopDanMobile\.git') {
         $repoRoot = 'C:\opt\CodeBaseDesktopDanMobile'
     }
@@ -132,8 +137,9 @@ $patchSubdirs = @()
 if ($scriptDir -and ($scriptDir -ne $repoRoot) -and (Test-Path -LiteralPath (Join-Path $scriptDir 'apps\ebisnis\lib\services\bluetooth_printer_service.dart'))) {
     $patchSubdirs += (Get-Item -LiteralPath $scriptDir)
 }
-$foundSubdirs = @(Get-ChildItem -LiteralPath $repoRoot -Directory -ErrorAction SilentlyContinue |
+$foundSubdirs = @(Get-ChildItem -LiteralPath $repoRoot -ErrorAction SilentlyContinue |
     Where-Object {
+        $_.PSIsContainer -and
         ($_.Name -like 'patch_albahjah_nahl*' -or $_.Name -like 'update_albahjah_nahl*') -and
         (Test-Path -LiteralPath (Join-Path $_.FullName 'apps\ebisnis'))
     } | Sort-Object LastWriteTimeUtc -Descending)
@@ -149,7 +155,7 @@ if ($patchSubdirs.Count -gt 0) {
     foreach ($subName in @('apps', 'packages')) {
         $srcSub = Join-Path $activePatchDir $subName
         if (Test-Path -LiteralPath $srcSub) {
-            Copy-Item -Path $srcSub -Destination $repoRoot -Recurse -Force
+            Copy-Item -LiteralPath $srcSub -Destination $repoRoot -Recurse -Force
         }
     }
     $batInSub = Join-Path $activePatchDir 'build_albahjah_nahl.bat'
@@ -161,7 +167,6 @@ if ($patchSubdirs.Count -gt 0) {
         Copy-Item -LiteralPath $javaPatch -Destination 'C:\opt\AIS\ais\src\main\src\ais\action\servlet\api\KantinHelper.java' -Force
         Write-Host ">> Backend KantinHelper.java otomatis disalin ke C:\opt\AIS\ais\src\main\..." -ForegroundColor Green
     }
-    # Bersihkan subfolder ekstraksi di dalam repo agar tidak mengotori working tree Git
     foreach ($sd in $foundSubdirs) {
         if ($sd.FullName.StartsWith($repoRoot, [System.StringComparison]::OrdinalIgnoreCase) -and ($sd.FullName -ne $scriptDir)) {
             try { Remove-Item -LiteralPath $sd.FullName -Recurse -Force } catch {}
@@ -187,13 +192,13 @@ if (Test-Path -LiteralPath $tsvCheckPath) {
 
 $flutterCmd = Get-Command flutter -ErrorAction SilentlyContinue
 $flutterExe = if ($flutterCmd) { $flutterCmd.Source }
-              elseif (Test-Path 'C:\opt\flutter\bin\flutter.bat') { 'C:\opt\flutter\bin\flutter.bat' }
+              elseif (Test-Path -LiteralPath 'C:\opt\flutter\bin\flutter.bat') { 'C:\opt\flutter\bin\flutter.bat' }
               else { throw 'Flutter CLI tidak ditemukan di PATH maupun C:\opt\flutter\bin\flutter.bat.' }
 
 $ghCmd = Get-Command gh -ErrorAction SilentlyContinue
 $ghExe = if ($ghCmd) { $ghCmd.Source }
-         elseif (Test-Path 'C:\Program Files\GitHub CLI\gh.exe') { 'C:\Program Files\GitHub CLI\gh.exe' }
-         elseif (Test-Path "$env:LOCALAPPDATA\Programs\GitHub CLI\gh.exe") { "$env:LOCALAPPDATA\Programs\GitHub CLI\gh.exe" }
+         elseif (Test-Path -LiteralPath 'C:\Program Files\GitHub CLI\gh.exe') { 'C:\Program Files\GitHub CLI\gh.exe' }
+         elseif (Test-Path -LiteralPath "$env:LOCALAPPDATA\Programs\GitHub CLI\gh.exe") { "$env:LOCALAPPDATA\Programs\GitHub CLI\gh.exe" }
          else { throw 'GitHub CLI (gh.exe) tidak ditemukan. Pastikan GitHub CLI terpasang dan login.' }
 
 if (-not $SkipPush) {
@@ -231,7 +236,7 @@ if ($bangunAndroid) {
     if ($env:ANDROID_HOME)     { $sdkCandidates += $env:ANDROID_HOME }
     $localPropsPath = Join-Path $repoRoot 'apps\ebisnis\android\local.properties'
     if (Test-Path -LiteralPath $localPropsPath) {
-        foreach ($lpLine in (Get-Content -LiteralPath $localPropsPath -ErrorAction SilentlyContinue)) {
+        foreach ($lpLine in ([System.IO.File]::ReadAllLines($localPropsPath))) {
             if ($lpLine -match '^\s*sdk\.dir\s*=\s*(.+)$') {
                 $sdkCandidates += ($Matches[1].Trim() -replace '\\:', ':' -replace '\\\\', '\' -replace '/', '\')
             }
@@ -240,7 +245,7 @@ if ($bangunAndroid) {
     foreach ($fsPath in @((Join-Path $env:USERPROFILE '.flutter_settings'), (Join-Path $env:APPDATA '.flutter_settings'))) {
         if ($fsPath -and (Test-Path -LiteralPath $fsPath)) {
             try {
-                $fsJson = Get-Content -LiteralPath $fsPath -Raw | ConvertFrom-Json
+                $fsJson = [System.IO.File]::ReadAllText($fsPath) | ConvertFrom-Json
                 if ($fsJson.'android-sdk') { $sdkCandidates += [string]$fsJson.'android-sdk' }
                 if ($fsJson.'jdk-dir')     { $flutterJdkSetting = [string]$fsJson.'jdk-dir' }
             } catch {}
@@ -259,7 +264,9 @@ if ($bangunAndroid) {
     if ($env:JAVA_HOME)     { $jdkCandidates += $env:JAVA_HOME }
     foreach ($rootJdk in @('C:\Program Files\Eclipse Adoptium', 'C:\Program Files\Java', 'C:\Program Files\Microsoft', 'C:\Program Files\BellSoft', 'C:\opt')) {
         if (Test-Path -LiteralPath $rootJdk) {
-            $dirs = @(Get-ChildItem -LiteralPath $rootJdk -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '17|21' } | Sort-Object Name -Descending)
+            $dirs = @(Get-ChildItem -LiteralPath $rootJdk -ErrorAction SilentlyContinue |
+                Where-Object { $_.PSIsContainer -and ($_.Name -match '17|21') } |
+                Sort-Object Name -Descending)
             foreach ($d in $dirs) { $jdkCandidates += $d.FullName }
         }
     }
@@ -336,7 +343,7 @@ foreach ($t in $semuaTag) {
     }
     if ($t -match 'build(\d+)') {
         $tbNo = [int]$Matches[1]
-        if ($tbNo -gt $maxRemoteBuild) { $tbNoMax = $tbNo; $maxRemoteBuild = $tbNoMax }
+        if ($tbNo -gt $maxRemoteBuild) { $maxRemoteBuild = $tbNo }
     }
 }
 
@@ -423,7 +430,7 @@ Write-Host ">> Versi     : $versi (build $buildNo)" -ForegroundColor Cyan
 # ============================================================================
 if (-not $SkipTests) {
     Write-Host "`n[1/5] Menjalankan kontrak & regresi Flutter test untuk varian: $daftarVarian..." -ForegroundColor Yellow
-    Push-Location (Join-Path $repoRoot 'apps\ebisnis')
+    Push-Location -LiteralPath (Join-Path $repoRoot 'apps\ebisnis')
     try {
         $daftarBerkasTes = @(
             'test/product_profile_test.dart',
@@ -494,7 +501,7 @@ foreach ($vk in $varianList) {
         }
         $exeShaPath = "$exePath.sha256.txt"
         $hExe = (Get-FileHash -LiteralPath $exePath -Algorithm SHA256).Hash.ToLower()
-        "$hExe  $($m.SetupName)" | Set-Content -LiteralPath $exeShaPath -Encoding ascii
+        [System.IO.File]::WriteAllText($exeShaPath, "$hExe  $($m.SetupName)`r`n", [System.Text.Encoding]::ASCII)
         $listBerkas += $exePath, $exeShaPath
         $infoArtefak += [pscustomobject]@{
             Platform = 'Windows Desktop (.exe)'
@@ -514,7 +521,7 @@ foreach ($vk in $varianList) {
         Copy-Item -LiteralPath $rawApkPath -Destination $outApkPath -Force
         $apkShaPath = "$outApkPath.sha256.txt"
         $hApk = (Get-FileHash -LiteralPath $outApkPath -Algorithm SHA256).Hash.ToLower()
-        "$hApk  $($m.OutApk)" | Set-Content -LiteralPath $apkShaPath -Encoding ascii
+        [System.IO.File]::WriteAllText($apkShaPath, "$hApk  $($m.OutApk)`r`n", [System.Text.Encoding]::ASCII)
         $listBerkas += $outApkPath, $apkShaPath
         $infoArtefak += [pscustomobject]@{
             Platform = 'Android Tablet/HP (.apk)'
