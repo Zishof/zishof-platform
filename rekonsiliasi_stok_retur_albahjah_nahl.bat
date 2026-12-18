@@ -4,7 +4,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 
 echo ============================================================================
-echo   REKONSILIASI LIVE STOK RETUR PENJUALAN (AL-BAHJAH ^& AN-NAHL)
+echo   REKONSILIASI LIVE STOK RETUR PENJUALAN (v3 - AL-BAHJAH ^& AN-NAHL)
 echo   Tanpa Restart Tomcat - Memakai Otorisasi C:\opt\key.txt
 echo ============================================================================
 

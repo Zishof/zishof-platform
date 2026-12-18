@@ -24,8 +24,6 @@ function Invoke-DbApi {
         [switch]$Write,
         [int]$MaxRows = 500
     )
-    # Ratakan baris baru (\r\n) menjadi spasi tunggal agar validator server_db_query
-    # (startsWith("SELECT ") maupun regex String.matches tanpa DOTALL) selalu mengenali query baca/tulis.
     $sqlNormalized = (($Sql -replace '[\r\n\t]+', ' ') -replace ' {2,}', ' ').Trim()
 
     $body = @{
@@ -47,36 +45,53 @@ function Invoke-DbApi {
 $sqlCekNota = @"
 SELECT rp.id AS retur_id, COALESCE(rp.kodetransaksiasal,'') AS nota_asal, rp.qty AS qty_retur,
        rp.kembalikan_ke_stok, COALESCE(rp.kondisibarang,'') AS kondisi,
-       p.id AS produk_id, p.nama AS nama_produk, COALESCE(p.stok, 0) AS stok_master, p.toko AS toko_id
+       p.id AS produk_id, p.nama AS nama_produk, COALESCE(p.stok, 0) AS stok_master,
+       COALESCE((SELECT SUM(rps.stok) FROM koperasi.rak_produk_stok rps WHERE rps.produk = p.id AND rps.toko = p.toko), COALESCE(p.stok, 0)) AS total_stok_rak,
+       p.toko AS toko_id
 FROM koperasi.retur_penjualan rp
 JOIN koperasi.produk p ON p.id = rp.produk
-WHERE rp.kodetransaksiasal = 'AB2612161032560VNQ'
+WHERE COALESCE(rp.kodetransaksiasal,'') ILIKE '%AB2612161032560VNQ%'
+   OR p.nama ILIKE '%DEL MONTE SACHET EXTRA HOT%'
+ORDER BY rp.id DESC LIMIT 20
+"@
+
+$sqlCekNotaTanpaRak = @"
+SELECT rp.id AS retur_id, COALESCE(rp.kodetransaksiasal,'') AS nota_asal, rp.qty AS qty_retur,
+       rp.kembalikan_ke_stok, COALESCE(rp.kondisibarang,'') AS kondisi,
+       p.id AS produk_id, p.nama AS nama_produk, COALESCE(p.stok, 0) AS stok_master,
+       p.toko AS toko_id
+FROM koperasi.retur_penjualan rp
+JOIN koperasi.produk p ON p.id = rp.produk
+WHERE COALESCE(rp.kodetransaksiasal,'') ILIKE '%AB2612161032560VNQ%'
    OR p.nama ILIKE '%DEL MONTE SACHET EXTRA HOT%'
 ORDER BY rp.id DESC LIMIT 20
 "@
 
 foreach ($ep in $Endpoints) {
     Write-Host "`n============================================================================" -ForegroundColor Cyan
-    Write-Host "  REKONSILIASI STOK RETUR PENJUALAN (v2) -> $ep" -ForegroundColor Cyan
+    Write-Host "  REKONSILIASI STOK RETUR PENJUALAN (v3) -> $ep" -ForegroundColor Cyan
     Write-Host "============================================================================" -ForegroundColor Cyan
     try {
         $cekTbl = Invoke-DbApi -Url $ep -Sql @"
 SELECT
   (EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'koperasi' AND table_name = 'mutasi_stok_produksi')) AS ada_produksi,
-  (EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'koperasi' AND table_name = 'rak_produk_stok')) AS ada_rak
+  (EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'koperasi' AND table_name = 'rak_produk_stok')) AS ada_rak,
+  (EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'koperasi' AND table_name = 'produk' AND column_name = 'tanggal_dirubah')) AS produk_ada_tgl_dirubah
 "@
-        $adaProduksi = ($cekTbl.rows -and "$($cekTbl.rows[0].ada_produksi)" -match '^(?i:true|t|1)$')
-        $adaRak      = ($cekTbl.rows -and "$($cekTbl.rows[0].ada_rak)" -match '^(?i:true|t|1)$')
+        $adaProduksi     = ($cekTbl.rows -and "$($cekTbl.rows[0].ada_produksi)" -match '^(?i:true|t|1)$')
+        $adaRak          = ($cekTbl.rows -and "$($cekTbl.rows[0].ada_rak)" -match '^(?i:true|t|1)$')
+        $produkTglRubah  = ($cekTbl.rows -and "$($cekTbl.rows[0].produk_ada_tgl_dirubah)" -match '^(?i:true|t|1)$')
 
-        $cekAwal = Invoke-DbApi -Url $ep -Sql $sqlCekNota
+        $queryCek = if ($adaRak) { $sqlCekNota } else { $sqlCekNotaTanpaRak }
+        $cekAwal = Invoke-DbApi -Url $ep -Sql $queryCek
         if ($cekAwal.rows -and $cekAwal.rows.Count -gt 0) {
-            Write-Host ">> Data Retur Nota AB2612161032560VNQ / DEL MONTE (SEBELUM Rekonsiliasi):" -ForegroundColor Yellow
+            Write-Host ">> Data Retur Nota AB2612161032560VNQ / DEL MONTE (SEBELUM Sinkron Rak):" -ForegroundColor Yellow
             $cekAwal.rows | Format-Table -AutoSize | Out-Host
             foreach ($r in $cekAwal.rows) {
                 $kondisiUpper = "$($r.kondisi)".Trim().ToUpper()
                 $bukanRusak   = ($kondisiUpper -notmatch 'RUSAK|KEDALUWARSA|EXPIRED|BOCOR')
                 $kembaliAktif = ("$($r.kembalikan_ke_stok)" -match '^(?i:true|t|1)$')
-                if ("$($r.nota_asal)" -eq 'AB2612161032560VNQ' -and (-not $kembaliAktif) -and $bukanRusak) {
+                if ("$($r.nota_asal)" -match 'AB2612161032560VNQ' -and (-not $kembaliAktif) -and $bukanRusak) {
                     Write-Host ">> Mengaktifkan kembalikan_ke_stok = true pada retur nota AB2612161032560VNQ (id=$($r.retur_id))..." -ForegroundColor Magenta
                     Invoke-DbApi -Url $ep -Write -Sql "UPDATE koperasi.retur_penjualan SET kembalikan_ke_stok = true WHERE id = $([long]$r.retur_id)" | Out-Null
                 }
@@ -89,11 +104,11 @@ SELECT
             "UNION ALL SELECT x.produk, COALESCE(x.qty_masuk,0) - COALESCE(x.qty_keluar,0) FROM koperasi.mutasi_stok_produksi x WHERE x.produk IN (SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL)"
         } else { "" }
 
-        # Diawali langsung dengan kata kunci UPDATE (bukan WITH ... UPDATE) agar lolos seluruh versi validator server_db_query
+        $setTglProduk = if ($produkTglRubah) { ", tanggal_dirubah = NOW()" } else { "" }
+
         $sqlPerbaikiStok = @"
 UPDATE koperasi.produk AS p
-SET stok = l.stok_seharusnya,
-    tanggal_dirubah = NOW()
+SET stok = l.stok_seharusnya $setTglProduk
 FROM (
     SELECT pr.produk AS produk_id, COALESCE(SUM(m.qty), 0) AS stok_seharusnya
     FROM (SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL) pr
@@ -125,13 +140,13 @@ WHERE p.id = l.produk_id
         Write-Host "[OK] Master stok produk ber-retur diselaraskan: $($updProd.affectedRows) produk diperbarui." -ForegroundColor Green
 
         if ($adaRak) {
+            # koperasi.rak_produk_stok tidak memiliki kolom tanggal_dirubah; cukup perbarui kolom stok
             $sqlSinkronRak = @"
 UPDATE koperasi.rak_produk_stok AS rps
 SET stok = p.stok - COALESCE((
         SELECT SUM(r2.stok) FROM koperasi.rak_produk_stok r2
         WHERE r2.produk = p.id AND r2.toko = p.toko AND r2.id <> rps.id
-    ), 0),
-    tanggal_dirubah = NOW()
+    ), 0)
 FROM koperasi.produk p
 WHERE rps.produk = p.id
   AND rps.toko = p.toko
@@ -147,8 +162,8 @@ WHERE rps.produk = p.id
         }
 
         if ($cekAwal.rows -and $cekAwal.rows.Count -gt 0) {
-            $cekAkhir = Invoke-DbApi -Url $ep -Sql $sqlCekNota
-            Write-Host ">> Data Retur Nota AB2612161032560VNQ / DEL MONTE (SESUDAH Rekonsiliasi):" -ForegroundColor Green
+            $cekAkhir = Invoke-DbApi -Url $ep -Sql $queryCek
+            Write-Host ">> Data Retur Nota AB2612161032560VNQ / DEL MONTE (SESUDAH Rekonsiliasi Penuh):" -ForegroundColor Green
             $cekAkhir.rows | Format-Table -AutoSize | Out-Host
         }
     } catch {
