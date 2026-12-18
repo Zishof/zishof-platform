@@ -24,11 +24,15 @@ function Invoke-DbApi {
         [switch]$Write,
         [int]$MaxRows = 500
     )
+    # Ratakan baris baru (\r\n) menjadi spasi tunggal agar validator server_db_query
+    # (startsWith("SELECT ") maupun regex String.matches tanpa DOTALL) selalu mengenali query baca/tulis.
+    $sqlNormalized = (($Sql -replace '[\r\n\t]+', ' ') -replace ' {2,}', ' ').Trim()
+
     $body = @{
         action         = 'server_db_query'
         key            = $dbKey
         operation      = if ($Write) { 'execute' } else { 'query' }
-        sql            = $Sql
+        sql            = $sqlNormalized
         timeoutSeconds = 60
     }
     if ($Write) { $body['allowWrite'] = 'true' } else { $body['maxRows'] = $MaxRows }
@@ -53,13 +57,13 @@ ORDER BY rp.id DESC LIMIT 20
 
 foreach ($ep in $Endpoints) {
     Write-Host "`n============================================================================" -ForegroundColor Cyan
-    Write-Host "  REKONSILIASI STOK RETUR PENJUALAN -> $ep" -ForegroundColor Cyan
+    Write-Host "  REKONSILIASI STOK RETUR PENJUALAN (v2) -> $ep" -ForegroundColor Cyan
     Write-Host "============================================================================" -ForegroundColor Cyan
     try {
         $cekTbl = Invoke-DbApi -Url $ep -Sql @"
 SELECT
-  (to_regclass('koperasi.mutasi_stok_produksi') IS NOT NULL) AS ada_produksi,
-  (to_regclass('koperasi.rak_produk_stok') IS NOT NULL)      AS ada_rak
+  (EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'koperasi' AND table_name = 'mutasi_stok_produksi')) AS ada_produksi,
+  (EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'koperasi' AND table_name = 'rak_produk_stok')) AS ada_rak
 "@
         $adaProduksi = ($cekTbl.rows -and "$($cekTbl.rows[0].ada_produksi)" -match '^(?i:true|t|1)$')
         $adaRak      = ($cekTbl.rows -and "$($cekTbl.rows[0].ada_rak)" -match '^(?i:true|t|1)$')
@@ -77,44 +81,42 @@ SELECT
                     Invoke-DbApi -Url $ep -Write -Sql "UPDATE koperasi.retur_penjualan SET kembalikan_ke_stok = true WHERE id = $([long]$r.retur_id)" | Out-Null
                 }
             }
+        } else {
+            Write-Host ">> Tidak ditemukan nota AB2612161032560VNQ pada endpoint ini; memeriksa seluruh produk ber-retur..." -ForegroundColor DarkGray
         }
 
         $unionProduksi = if ($adaProduksi) {
-            "UNION ALL SELECT x.produk, COALESCE(x.qty_masuk,0) - COALESCE(x.qty_keluar,0) FROM koperasi.mutasi_stok_produksi x JOIN produk_retur pr ON pr.produk = x.produk"
+            "UNION ALL SELECT x.produk, COALESCE(x.qty_masuk,0) - COALESCE(x.qty_keluar,0) FROM koperasi.mutasi_stok_produksi x WHERE x.produk IN (SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL)"
         } else { "" }
 
+        # Diawali langsung dengan kata kunci UPDATE (bukan WITH ... UPDATE) agar lolos seluruh versi validator server_db_query
         $sqlPerbaikiStok = @"
-WITH produk_retur AS (
-    SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL
-),
-mutasi AS (
-    SELECT x.produk AS produk_id, COALESCE(x.qty, 0) AS qty FROM koperasi.pengadaan_produk x JOIN produk_retur pr ON pr.produk = x.produk
-    UNION ALL
-    SELECT x.produk, COALESCE(x.selisih, 0) FROM koperasi.stok_opname x JOIN produk_retur pr ON pr.produk = x.produk
-    UNION ALL
-    SELECT x.produk, -COALESCE(x.qty, 0) FROM koperasi.pembelian x JOIN produk_retur pr ON pr.produk = x.produk
-    UNION ALL
-    SELECT x.produk, -COALESCE(x.qty, 0) FROM koperasi.pemakaian_bahan_baku x JOIN produk_retur pr ON pr.produk = x.produk
-    UNION ALL
-    SELECT x.produk, COALESCE(x.qty, 0) FROM koperasi.retur_penjualan x JOIN produk_retur pr ON pr.produk = x.produk WHERE COALESCE(x.kembalikan_ke_stok, true) = true
-    UNION ALL
-    SELECT x.produk_tujuan, COALESCE(x.qty, 0) FROM koperasi.mutasi_stok_toko x JOIN produk_retur pr ON pr.produk = x.produk_tujuan WHERE x.produk_tujuan IS NOT NULL
-    UNION ALL
-    SELECT x.produk_asal, -COALESCE(x.qty, 0) FROM koperasi.mutasi_stok_toko x JOIN produk_retur pr ON pr.produk = x.produk_asal WHERE x.produk_asal IS NOT NULL
-    UNION ALL
-    SELECT x.produk, -COALESCE(x.qty, 0) FROM koperasi.retur_pembelian x JOIN produk_retur pr ON pr.produk = x.produk
-    $unionProduksi
-),
-ledger AS (
-    SELECT pr.produk AS produk_id, COALESCE(SUM(m.qty), 0) AS stok_seharusnya
-    FROM produk_retur pr
-    LEFT JOIN mutasi m ON m.produk_id = pr.produk
-    GROUP BY pr.produk
-)
 UPDATE koperasi.produk AS p
 SET stok = l.stok_seharusnya,
     tanggal_dirubah = NOW()
-FROM ledger l
+FROM (
+    SELECT pr.produk AS produk_id, COALESCE(SUM(m.qty), 0) AS stok_seharusnya
+    FROM (SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL) pr
+    LEFT JOIN (
+        SELECT x.produk AS produk_id, COALESCE(x.qty, 0) AS qty FROM koperasi.pengadaan_produk x WHERE x.produk IN (SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL)
+        UNION ALL
+        SELECT x.produk, COALESCE(x.selisih, 0) FROM koperasi.stok_opname x WHERE x.produk IN (SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL)
+        UNION ALL
+        SELECT x.produk, -COALESCE(x.qty, 0) FROM koperasi.pembelian x WHERE x.produk IN (SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL)
+        UNION ALL
+        SELECT x.produk, -COALESCE(x.qty, 0) FROM koperasi.pemakaian_bahan_baku x WHERE x.produk IN (SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL)
+        UNION ALL
+        SELECT x.produk, COALESCE(x.qty, 0) FROM koperasi.retur_penjualan x WHERE x.produk IN (SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL) AND COALESCE(x.kembalikan_ke_stok, true) = true
+        UNION ALL
+        SELECT x.produk_tujuan, COALESCE(x.qty, 0) FROM koperasi.mutasi_stok_toko x WHERE x.produk_tujuan IN (SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL)
+        UNION ALL
+        SELECT x.produk_asal, -COALESCE(x.qty, 0) FROM koperasi.mutasi_stok_toko x WHERE x.produk_asal IN (SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL)
+        UNION ALL
+        SELECT x.produk, -COALESCE(x.qty, 0) FROM koperasi.retur_pembelian x WHERE x.produk IN (SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL)
+        $unionProduksi
+    ) m ON m.produk_id = pr.produk
+    GROUP BY pr.produk
+) AS l
 WHERE p.id = l.produk_id
   AND ABS(COALESCE(p.stok, 0) - l.stok_seharusnya) > 0.0001
 "@
