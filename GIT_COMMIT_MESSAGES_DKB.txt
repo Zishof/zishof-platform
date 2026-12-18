@@ -1,0 +1,29 @@
+=== [1] PESAN COMMIT GIT (CodeBaseDesktopDanMobile - Flutter) ===
+feat(produk,kasir,dkb): editor Harga Jual per Kanal Penjualan di form Produk, badge kategori & wrap kartu Kasir, serta kunci versi build DKB
+
+Latar Belakang (Why):
+- Pengaturan harga jual per Kanal Penjualan (Dine In, Take Away, Satelit, GoFood, GrabFood, ShopeeFood, TikTok, QPON, Bazar, Online Lain) sebelumnya hanya bisa diakses dari menu terpisah (Master & Analisis Harga -> Harga per Kanal), belum terintegrasi langsung di form Tambah/Ubah Produk.
+- Kartu produk di Kasir/POS memerlukan label kategori ringkas di kiri atas dan pembungkusan teks nama produk panjang ke bawah.
+- Pembaruan artefak APK & .exe DKB perlu menjaga nomor versi tetap pada rilis aktif tanpa menaikkan versi secara otomatis.
+
+Perubahan (How):
+- Tambah kartu 'Harga Jual per Kanal Penjualan' langsung di bawah 'Harga & Stok' pada form Tambah/Ubah Produk (produk_screen.dart) dengan tata letak baris sepadan 'Bahan Baku (Resep) & HPP Otomatis', tombol '+ Semua Kanal' / '+ Tambah', penyamaan 1-klik Ojol (GoFood/GrabFood/ShopeeFood), opsi sebar ke seluruh outlet aktif, pembaruan cache lokal Kasir 0 ms, dan sinkronisasi server.
+- Daftarkan harga_kanal_efektif dan si_selling_price_channel_* ke penyisipan toko_id otomatis di api_client.dart serta prioritaskan pencocokan kode SKU di kasir_screen.dart.
+- Setel default $NoBump = $true dan $ForceRebuild = $true pada build_dkb.bat & build_dkb_apk.bat agar build ulang memperbarui APK & .exe pada versi aktif yang sama.
+
+Verifikasi:
+- Uji kontrak produk_harga_kanal_editor_test.dart, produk_resep_hpp_fallback_test.dart, kasir_kartu_kategori_wrap_test.dart, dan toko_id_payload_test.dart.
+
+=== [2] PESAN COMMIT SVN (Backend Java AIS - src/ @ svn://103.168.147.58) ===
+feat(pos,tenant,laporan): sinkronisasi harga_kanal atomik pada produkSimpan, izin harga supervisor outlet, serta perbaikan resolusi subdomain & laporan cabang tenant
+
+Latar Belakang (Why):
+- Penyimpanan form Master Produk (produk_simpan) perlu menyimpan daftar harga_kanal secara atomik ke koperasi.harga_jual_kanal dan <schema>.harga_jual_kanal, termasuk bagi akun SUPERVISOR_OUTLET pada outlet-nya sendiri.
+- Subdomain dkb.ebisnis.id memerlukan dukungan kesetaraan alias rebranding (dkb/abchicken/abchiken) dan adapter laporan pnj_per_cabang pada schema tenant.
+
+Perubahan (How):
+- Tambah KanalPenjualanHargaHelper.sinkronDariFormProduk & KanalPenjualanHargaTenant.sinkronDariFormProdukTenant (kompatibel PostgreSQL 9.3+ pola UPDATE lalu INSERT), fallback pemetaan kode produk di simpanTenant, integrasi di KantinHelper.produkSimpan, serta izin TULIS AREA_HARGA untuk SUPERVISOR_OUTLET di TenantRbac.
+- Perbaiki TenantHostResolver, TenantSchemaLocator, TenantDemoSeedService, LaporanKantinUtil, RestaurantNetworkZkReportHelper, dan PosApi.
+
+Verifikasi:
+- Kompatibilitas penuh Java -source 1.6 / 1.7 tanpa diamond operator, lambda, try-with-resources, maupun java.time.

@@ -3515,6 +3515,32 @@ class _FormProduk extends StatefulWidget {
 /// identitas tampilan (server tak memakainya utk hitungan, lihat JavaDoc
 /// [Produk.bahanBaku]), `qty`/`harga` adalah yg benar-benar dijumlahkan
 /// server jadi hargaBeli produk induk.
+/// Daftar 11 Kanal Penjualan (selain `TOKO` Standar) yang tampil pada pemilih
+/// Kanal Penjualan di layar Kasir/POS.
+const Map<String, String> kLabelKanalPenjualanProduk = <String, String>{
+  'DINE_IN': 'Dine In',
+  'TAKEAWAY': 'Take Away',
+  'SATELIT': 'Satelit',
+  'GOFOOD': 'GoFood',
+  'GRABFOOD': 'GrabFood',
+  'SHOPEEFOOD': 'ShopeeFood',
+  'TIKTOK': 'TikTok',
+  'QPON': 'QPON',
+  'BAZAR_EVENT': 'Bazar Event',
+  'BAZAR_MINGGUAN': 'Bazar Mingguan',
+  'ONLINE_LAIN': 'Online Lain',
+};
+
+class _HargaKanalBaris {
+  String kanal;
+  final TextEditingController harga;
+
+  _HargaKanalBaris({required this.kanal, String hargaAwal = ''})
+      : harga = TextEditingController(text: hargaAwal);
+
+  void dispose() => harga.dispose();
+}
+
 class _BahanBakuBaris {
   int? produkId;
   String nama;
@@ -3633,6 +3659,11 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
   bool _izinHargaModalTinggi = false;
   String? _pesanError;
   final List<_BahanBakuBaris> _bahanBaku = [];
+  final List<_HargaKanalBaris> _hargaKanalBaris = [];
+  final Set<String> _kanalAwalTersimpan = <String>{};
+  bool _memuatHargaKanal = false;
+  bool _hargaKanalDiubahUser = false;
+  bool _sebarkanHargaKanalSemuaOutlet = false;
   final List<_KemasanBaris> _kemasan = [];
 
   /// Pilihan Produk Ekstra (add-on/modifier) -- cuma daftar id (beda dari
@@ -3741,6 +3772,9 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
         aktif: k['aktif'] != false,
       ));
     }
+    if (p != null) {
+      unawaited(_muatHargaKanalProdukAwal());
+    }
   }
 
   @override
@@ -3756,6 +3790,9 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
     _hargaPack.dispose();
     for (final b in _bahanBaku) {
       b.dispose();
+    }
+    for (final hk in _hargaKanalBaris) {
+      hk.dispose();
     }
     for (final k in _kemasan) {
       k.dispose();
@@ -4130,6 +4167,222 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
     b.dispose();
   }
 
+  String _kunciCacheHargaKanalToko() =>
+      'pos:harga_kanal_semua:${Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId ?? 0}';
+
+  Future<void> _muatHargaKanalProdukAwal() async {
+    final p = widget.produk;
+    if (p == null) return;
+    setStateIfMounted(() => _memuatHargaKanal = true);
+    try {
+      final cacheKey = _kunciCacheHargaKanalToko();
+      final lokal = await MasterOffline.ambilObjekTersimpan(cacheKey);
+      if (lokal != null && !_hargaKanalDiubahUser) {
+        _terapkanDataHargaKanalKeForm(p, lokal);
+      }
+      final segar = await MasterOffline.objekDenganCache(
+        'harga_kanal_efektif',
+        const <String, dynamic>{},
+        cacheKey,
+      );
+      if (mounted && !_hargaKanalDiubahUser) {
+        _terapkanDataHargaKanalKeForm(p, segar);
+      }
+    } catch (_) {
+      // Tetap non-blocking bila perangkat sedang luring penuh.
+    } finally {
+      if (mounted) setStateIfMounted(() => _memuatHargaKanal = false);
+    }
+  }
+
+  void _terapkanDataHargaKanalKeForm(Produk p, Map<String, dynamic> respons) {
+    final kodeTarget = p.kode.trim().toUpperCase();
+    final peta = <String, double>{};
+    for (final raw in (respons['data'] as List?) ?? const []) {
+      if (raw is! Map) continue;
+      if (raw['aktif'] == false) continue;
+      final idRow = (raw['produkId'] as num?)?.toInt();
+      final kodeRow = '${raw['produkKode'] ?? ''}'.trim().toUpperCase();
+      final cocok = (kodeTarget.isNotEmpty && kodeRow.isNotEmpty)
+          ? (kodeRow == kodeTarget)
+          : (idRow == p.id);
+      if (!cocok) continue;
+      final kanal = '${raw['kanal'] ?? ''}'.trim().toUpperCase();
+      final harga = (raw['harga'] as num?)?.toDouble() ?? 0;
+      if (kLabelKanalPenjualanProduk.containsKey(kanal) && harga > 0) {
+        peta[kanal] = harga;
+      }
+    }
+    setStateIfMounted(() {
+      for (final lama in _hargaKanalBaris) {
+        lama.dispose();
+      }
+      _hargaKanalBaris.clear();
+      _kanalAwalTersimpan
+        ..clear()
+        ..addAll(peta.keys);
+      for (final kodeKanal in kLabelKanalPenjualanProduk.keys) {
+        final h = peta[kodeKanal];
+        if (h != null && h > 0) {
+          _hargaKanalBaris.add(_HargaKanalBaris(
+            kanal: kodeKanal,
+            hargaAwal: _formatHargaResepAwal(h),
+          ));
+        }
+      }
+    });
+  }
+
+  void _tambahHargaKanalBaris() {
+    final terpakai = _hargaKanalBaris.map((e) => e.kanal).toSet();
+    String? kandidat;
+    for (final k in kLabelKanalPenjualanProduk.keys) {
+      if (!terpakai.contains(k)) {
+        kandidat = k;
+        break;
+      }
+    }
+    if (kandidat == null) return;
+    final defaultHarga = _angka(_hargaJual.text);
+    setStateIfMounted(() {
+      _hargaKanalDiubahUser = true;
+      _hargaKanalBaris.add(_HargaKanalBaris(
+        kanal: kandidat!,
+        hargaAwal: defaultHarga > 0 ? _formatHargaResepAwal(defaultHarga) : '',
+      ));
+    });
+  }
+
+  void _isiSemuaKanalPenjualan() {
+    final terpakai = _hargaKanalBaris.map((e) => e.kanal).toSet();
+    final defaultHarga = _angka(_hargaJual.text);
+    final teksDefault =
+        defaultHarga > 0 ? _formatHargaResepAwal(defaultHarga) : '';
+    setStateIfMounted(() {
+      _hargaKanalDiubahUser = true;
+      for (final k in kLabelKanalPenjualanProduk.keys) {
+        if (!terpakai.contains(k)) {
+          _hargaKanalBaris
+              .add(_HargaKanalBaris(kanal: k, hargaAwal: teksDefault));
+        }
+      }
+    });
+  }
+
+  void _samakanHargaOjolDari(_HargaKanalBaris sumber) {
+    final nilaiTeks = sumber.harga.text.trim();
+    setStateIfMounted(() {
+      _hargaKanalDiubahUser = true;
+      for (final ojol in const ['GOFOOD', 'GRABFOOD', 'SHOPEEFOOD']) {
+        final idx = _hargaKanalBaris.indexWhere((e) => e.kanal == ojol);
+        if (idx >= 0) {
+          _hargaKanalBaris[idx].harga.text = nilaiTeks;
+        } else {
+          _hargaKanalBaris
+              .add(_HargaKanalBaris(kanal: ojol, hargaAwal: nilaiTeks));
+        }
+      }
+    });
+  }
+
+  void _hapusHargaKanalBaris(_HargaKanalBaris baris) {
+    setStateIfMounted(() {
+      _hargaKanalDiubahUser = true;
+      _hargaKanalBaris.remove(baris);
+    });
+    baris.dispose();
+  }
+
+  Future<void> _sinkronkanHargaKanalPascaSimpan({
+    required int idProdukLokal,
+    required String kodeProduk,
+    required String namaProduk,
+    required List<Map<String, dynamic>> daftarKanalAktif,
+    required Map<String, dynamic> hasilSimpanProduk,
+  }) async {
+    if (!Sesi.instance.bolehUbahHarga) return;
+    if (!_hargaKanalDiubahUser && _kanalAwalTersimpan.isEmpty) return;
+
+    // 1. Perbarui cache lokal Kasir/POS secara instan (Optimistic UI 0 ms)
+    final cacheKey = _kunciCacheHargaKanalToko();
+    try {
+      final lama = await MasterOffline.ambilObjekTersimpan(cacheKey);
+      final kodeUpper = kodeProduk.trim().toUpperCase();
+      final sisa = <Map<String, dynamic>>[];
+      for (final raw in (lama?['data'] as List?) ?? const []) {
+        if (raw is! Map) continue;
+        final row = Map<String, dynamic>.from(raw);
+        final idRow = (row['produkId'] as num?)?.toInt();
+        final kdRow = '${row['produkKode'] ?? ''}'.trim().toUpperCase();
+        final milikProdukIni = (kodeUpper.isNotEmpty && kdRow.isNotEmpty)
+            ? (kdRow == kodeUpper)
+            : (idRow == idProdukLokal);
+        if (!milikProdukIni) sisa.add(row);
+      }
+      final tglHariIni = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      for (final item in daftarKanalAktif) {
+        sisa.add(<String, dynamic>{
+          'produkId': idProdukLokal,
+          'produkKode': kodeProduk,
+          'produkNama': namaProduk,
+          'kanal': item['kanal'],
+          'harga': item['harga'],
+          'tanggalEfektif': tglHariIni,
+          'aktif': true,
+        });
+      }
+      await CoreDb.instance.simpanCacheReferensi(
+        cacheKey,
+        jsonEncode(<String, dynamic>{'status': '00', 'data': sisa}),
+      );
+      MasterOffline.revisiBaris.value++;
+    } catch (_) {}
+
+    // 2. Fallback sinkron langsung ke endpoint si_selling_price_channel_bulk_save
+    //    bila server belum mereturn flag hargaKanalTersinkron (sebelum restart Tomcat malam).
+    if (hasilSimpanProduk['offline'] == true ||
+        hasilSimpanProduk['hargaKanalTersinkron'] == true ||
+        daftarKanalAktif.isEmpty) {
+      return;
+    }
+    try {
+      int targetProdukId = idProdukLokal;
+      if (kodeProduk.isNotEmpty) {
+        try {
+          final analisis = await ApiClient.instance.aksi('si_price_analysis', {
+            'keyword': kodeProduk,
+          });
+          for (final r in (analisis['data'] as List?) ?? const []) {
+            if (r is Map &&
+                '${r['kode'] ?? ''}'.trim().toUpperCase() ==
+                    kodeProduk.toUpperCase()) {
+              final idAn = (r['produkId'] ?? r['id']) as num?;
+              if (idAn != null) targetProdukId = idAn.toInt();
+              break;
+            }
+          }
+        } catch (_) {}
+      }
+      final tgl = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      await ApiClient.instance.aksi('si_selling_price_channel_bulk_save', {
+        'tanggal_efektif': tgl,
+        'keterangan': 'Ubah harga kanal dari form Master Produk',
+        if (_sebarkanHargaKanalSemuaOutlet) 'semua_toko': true,
+        'items': daftarKanalAktif
+            .map((e) => <String, dynamic>{
+                  'produk_id': targetProdukId,
+                  'produk_kode': kodeProduk,
+                  'kanal': e['kanal'],
+                  'harga': e['harga'],
+                  'tanggal_efektif': tgl,
+                })
+            .toList(),
+      });
+    } catch (_) {
+      // Cache lokal & payload outbox produk_simpan sudah tersimpan aman.
+    }
+  }
+
   void _tambahKemasan() =>
       setStateIfMounted(() => _kemasan.add(_KemasanBaris()));
 
@@ -4475,6 +4728,13 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
     try {
       final ubah = widget.produk != null;
       final idProduk = _idProdukEfektif;
+      final hargaKanalPayload = _hargaKanalBaris
+          .where((b) => _angka(b.harga.text) > 0)
+          .map((b) => <String, dynamic>{
+                'kanal': b.kanal,
+                'harga': _angka(b.harga.text),
+              })
+          .toList();
       final hasil = await prosesSimpanMaster(
         context,
         aksi: 'produk_simpan',
@@ -4522,6 +4782,10 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
                     'harga': _angka(b.harga.text)
                   })
               .toList(),
+          if (_jenisItem != 'BAHAN' &&
+              (_hargaKanalDiubahUser || _hargaKanalBaris.isNotEmpty))
+            'harga_kanal': hargaKanalPayload,
+          if (_sebarkanHargaKanalSemuaOutlet) 'harga_kanal_semua_toko': true,
           'ekstra_pilihan': _ekstraPilihan,
           'kemasan': _kemasan
               .map((k) => {
@@ -4646,6 +4910,15 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
           'izinkanJualMinusStok': _izinkanJualMinusStok,
         })
       ]);
+      if (_jenisItem != 'BAHAN') {
+        await _sinkronkanHargaKanalPascaSimpan(
+          idProdukLokal: idProdukCache,
+          kodeProduk: _kode.text.trim(),
+          namaProduk: _nama.text.trim(),
+          daftarKanalAktif: hargaKanalPayload,
+          hasilSimpanProduk: hasil,
+        );
+      }
       // Produk baru: baris foto yg ditahan di memori (id==null, blm pernah
       // diunggah krn belum ada produk_id) diunggah SEKARANG pakai id baru
       // dari respons ini -- lihat JavaDoc _foto/_pilihFoto.
@@ -5200,6 +5473,172 @@ class _FormProdukState extends State<_FormProduk> with JejakGalat {
                   ),
                 ],
               ),
+              if (_jenisItem != 'BAHAN') ...[
+                const SizedBox(height: 12),
+                AppSectionCard(
+                  judul: 'Harga Jual per Kanal Penjualan',
+                  aksiJudul: Sesi.instance.bolehUbahHarga
+                      ? Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_hargaKanalBaris.length <
+                                kLabelKanalPenjualanProduk.length)
+                              TextButton.icon(
+                                onPressed: _isiSemuaKanalPenjualan,
+                                icon: const Icon(Icons.playlist_add, size: 16),
+                                label: const Text('Semua Kanal'),
+                              ),
+                            if (_hargaKanalBaris.length <
+                                kLabelKanalPenjualanProduk.length)
+                              TextButton.icon(
+                                onPressed: _tambahHargaKanalBaris,
+                                icon: const Icon(Icons.add, size: 16),
+                                label: const Text('Tambah'),
+                              ),
+                          ],
+                        )
+                      : null,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_memuatHargaKanal && _hargaKanalBaris.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.only(bottom: 8),
+                          child: LinearProgressIndicator(minHeight: 2),
+                        ),
+                      if (_hargaKanalBaris.isEmpty)
+                        Text(
+                          'Belum ada harga khusus kanal -- semua kanal reguler otomatis mengikuti Harga Jual Toko (Standar). Tambahkan kanal di sini untuk mengatur harga berbeda di Dine In, Take Away, Satelit, GoFood, GrabFood, ShopeeFood, TikTok, QPON, atau Bazar.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondaryOf(context),
+                          ),
+                        )
+                      else
+                        ..._hargaKanalBaris.map((hk) {
+                          final terpakaiLain = _hargaKanalBaris
+                              .where((x) => !identical(x, hk))
+                              .map((x) => x.kanal)
+                              .toSet();
+                          final adalahOjol = hk.kanal == 'GOFOOD' ||
+                              hk.kanal == 'GRABFOOD' ||
+                              hk.kanal == 'SHOPEEFOOD';
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  flex: 4,
+                                  child: DropdownButtonFormField<String>(
+                                    // ignore: deprecated_member_use
+                                    value: hk.kanal,
+                                    isExpanded: true,
+                                    decoration: AppFormStyle.fieldDecoration(
+                                      context,
+                                      labelText: 'Kanal Penjualan',
+                                      isDense: true,
+                                    ),
+                                    items: kLabelKanalPenjualanProduk.entries
+                                        .where((e) =>
+                                            e.key == hk.kanal ||
+                                            !terpakaiLain.contains(e.key))
+                                        .map((e) => DropdownMenuItem<String>(
+                                              value: e.key,
+                                              child: Text(
+                                                e.value,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                    fontSize: 13),
+                                              ),
+                                            ))
+                                        .toList(),
+                                    onChanged: Sesi.instance.bolehUbahHarga
+                                        ? (v) {
+                                            if (v == null) return;
+                                            setStateIfMounted(() {
+                                              _hargaKanalDiubahUser = true;
+                                              hk.kanal = v;
+                                            });
+                                          }
+                                        : null,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  flex: 3,
+                                  child: TextField(
+                                    controller: hk.harga,
+                                    enabled: Sesi.instance.bolehUbahHarga,
+                                    keyboardType: TextInputType.number,
+                                    decoration: AppFormStyle.fieldDecoration(
+                                      context,
+                                      labelText: 'Harga Jual Kanal',
+                                      isDense: true,
+                                    ),
+                                    onChanged: (_) => setStateIfMounted(
+                                        () => _hargaKanalDiubahUser = true),
+                                  ),
+                                ),
+                                if (adalahOjol && Sesi.instance.bolehUbahHarga)
+                                  IconButton(
+                                    icon: const Icon(Icons.sync_alt, size: 18),
+                                    tooltip:
+                                        'Samakan harga ke GoFood, GrabFood & ShopeeFood',
+                                    onPressed: () => _samakanHargaOjolDari(hk),
+                                  ),
+                                IconButton(
+                                  icon: const Icon(Icons.close, size: 18),
+                                  tooltip: 'Hapus harga kanal ini',
+                                  onPressed: Sesi.instance.bolehUbahHarga
+                                      ? () => _hapusHargaKanalBaris(hk)
+                                      : null,
+                                ),
+                              ],
+                            ),
+                          );
+                        }),
+                      if (_hargaKanalBaris.isNotEmpty &&
+                          (Sesi.instance.isAdmin || Sesi.instance.multiToko))
+                        CheckboxListTile(
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          controlAffinity: ListTileControlAffinity.leading,
+                          value: _sebarkanHargaKanalSemuaOutlet,
+                          onChanged: Sesi.instance.bolehUbahHarga
+                              ? (v) => setStateIfMounted(() =>
+                                  _sebarkanHargaKanalSemuaOutlet = v ?? false)
+                              : null,
+                          title: const Text(
+                            'Terapkan harga kanal produk ini ke seluruh outlet aktif',
+                            style: TextStyle(
+                                fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      const Divider(),
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _hargaJual,
+                        builder: (context, val, _) => Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text(
+                              'Harga Toko (Standar)',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold, fontSize: 12.5),
+                            ),
+                            Text(
+                              _formatRupiah.format(_angka(val.text)),
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               AppSectionCard(
                 judul: _jenisItem == 'PAKET'

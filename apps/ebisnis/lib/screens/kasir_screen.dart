@@ -414,6 +414,17 @@ class _KasirScreenState extends State<KasirScreen> {
   void _saatStokLokalBerubah() {
     if (!mounted) return;
     unawaited(_muatProdukDariCacheAktif());
+    unawaited(_segarkanHargaKanalDariCacheLokal());
+  }
+
+  Future<void> _segarkanHargaKanalDariCacheLokal() async {
+    final lokal =
+        await MasterOffline.ambilObjekTersimpan(_kunciCacheHargaKanal());
+    if (lokal == null || !mounted) return;
+    _uraiSemuaHargaKanalDariRespons(lokal);
+    if (_jenisPenjualan != 'TOKO') {
+      _terapkanKanalKeState(_jenisPenjualan);
+    }
   }
 
   Future<void> _muatProdukDariCacheAktif() async {
@@ -534,12 +545,13 @@ class _KasirScreenState extends State<KasirScreen> {
     final byId = _semuaHargaKanal[kanal] ?? const <int, double>{};
     final byKode = _semuaHargaKanalByKode[kanal] ?? const <String, double>{};
     if (byId.isEmpty && byKode.isEmpty) return const <int, double>{};
-    final hasil = <int, double>{...byId};
+    final hasil = <int, double>{};
     for (final p in _semuaProduk) {
-      if (hasil.containsKey(p.id)) continue;
       final kd = p.kode.trim().toUpperCase();
       if (kd.isNotEmpty && byKode.containsKey(kd)) {
         hasil[p.id] = byKode[kd]!;
+      } else if (byId.containsKey(p.id)) {
+        hasil[p.id] = byId[p.id]!;
       }
     }
     for (final item in _keranjang) {
@@ -548,6 +560,8 @@ class _KasirScreenState extends State<KasirScreen> {
       final kd = item.produk.kode.trim().toUpperCase();
       if (kd.isNotEmpty && byKode.containsKey(kd)) {
         hasil[pid] = byKode[kd]!;
+      } else if (byId.containsKey(pid)) {
+        hasil[pid] = byId[pid]!;
       }
     }
     return hasil;

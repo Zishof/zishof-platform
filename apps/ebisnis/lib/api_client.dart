@@ -181,6 +181,8 @@ class ApiClient {
       namaAksi.startsWith('kulakan_') ||
       namaAksi.startsWith('diskon_') ||
       namaAksi.startsWith('harga_grosir_') ||
+      namaAksi.startsWith('harga_kanal_') ||
+      namaAksi.startsWith('si_selling_price_channel_') ||
       namaAksi.startsWith('cara_bayar_') ||
       namaAksi.startsWith('mutasi_') ||
       namaAksi.startsWith('hutang_') ||
@@ -216,6 +218,11 @@ class ApiClient {
     'pedagang_list',
     'akun_tambah',
     'produk_simpan',
+    'harga_kanal_efektif',
+    'si_selling_price_channel_list',
+    'si_selling_price_channel_effective_list',
+    'si_selling_price_channel_save',
+    'si_selling_price_channel_bulk_save',
     'produk_ekspor_excel',
     'produk_impor_excel',
     'produk_impor_excel_preview',
@@ -404,6 +411,8 @@ class ApiClient {
       namaAksi.startsWith('kulakan_') ||
       namaAksi.startsWith('diskon_') ||
       namaAksi.startsWith('harga_grosir_') ||
+      namaAksi.startsWith('harga_kanal_') ||
+      namaAksi.startsWith('si_selling_price_channel_') ||
       namaAksi.startsWith('cara_bayar_') ||
       namaAksi.startsWith('mutasi_') ||
       namaAksi.startsWith('hutang_') ||

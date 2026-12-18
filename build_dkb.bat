@@ -8,7 +8,8 @@ echo   Mode   : Windows Installer (.exe) + Android (.apk) Versi Seragam
 echo   Varian : abchicken / dkb (https://dkb.ebisnis.id/dkb/)
 echo ============================================================================
 set "AIS_BUILD_ARGS=%*"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = Get-Content -LiteralPath '%~f0' -Raw -Encoding UTF8; $sb = [ScriptBlock]::Create($raw); if ([string]::IsNullOrWhiteSpace($env:AIS_BUILD_ARGS)) { & $sb } else { Invoke-Expression ('& $sb ' + $env:AIS_BUILD_ARGS) }"
+set "AIS_SCRIPT_PATH=%~f0"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = [System.IO.File]::ReadAllText($env:AIS_SCRIPT_PATH, [System.Text.Encoding]::UTF8); $sb = [ScriptBlock]::Create($raw); if ([string]::IsNullOrWhiteSpace($env:AIS_BUILD_ARGS)) { & $sb } else { Invoke-Expression ('& $sb ' + $env:AIS_BUILD_ARGS) }"
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" (
     echo.
@@ -26,13 +27,13 @@ param(
     [switch]$SkipWindows,
     [switch]$SkipAndroid,
     [switch]$SyncExe,
-    [switch]$NoBump,
+    [switch]$NoBump = $true,
     [switch]$ForceBump,
     [string]$Versi = '',
     [string]$Catatan = '',
     [switch]$AllowUnsigned,
     [switch]$RequireSigned,
-    [switch]$ForceRebuild,
+    [switch]$ForceRebuild = $true,
     [switch]$SkipTests,
     [switch]$SkipPush,
     [string]$Repo = 'Zishof/zishof-platform'
@@ -393,9 +394,10 @@ if (-not [string]::IsNullOrWhiteSpace($Versi)) {
     if ($targetVerStr -ne $curVerStr -or $targetBuild -ne $curBuild) {
         $versiDiubah = $true
     }
-} elseif ($NoBump.IsPresent) {
+} elseif ($NoBump -and (-not $ForceBump.IsPresent)) {
     $targetVerStr = $curVerStr
     $targetBuild  = $curBuild
+    Write-Host ">> Mengunci versi tetap pada versi sebelumnya (tanpa menaikkan versi): $targetVerStr+$targetBuild" -ForegroundColor Green
 } elseif ($SyncExe.IsPresent -and (-not $ForceBump.IsPresent) -and (-not [string]::IsNullOrWhiteSpace($latestExeStr))) {
     # Mode SyncExe: kunci versi APK sama persis dengan versi dkb-Setup-*.exe terbaru
     $targetVerStr = $latestExeStr
@@ -474,7 +476,7 @@ $versionedApkPath = Join-Path $artifactDir $versionedApk
 $perluBuildWin = $bangunWindows
 $perluBuildApk = $bangunAndroid
 
-if ((-not $ForceRebuild.IsPresent) -and (-not $versiDiubah) -and (Test-Path -LiteralPath $artifactDir) -and $kodeBersih) {
+if ((-not $ForceRebuild) -and (-not $versiDiubah) -and (Test-Path -LiteralPath $artifactDir) -and $kodeBersih) {
     $epochRes = Invoke-NativeCapture -Command {
         & git log -1 --format=%ct -- 'apps/ebisnis/lib' 'apps/ebisnis/android' 'apps/ebisnis/installer/abchicken.iss' 'apps/ebisnis/windows' 'packages'
     }
@@ -535,6 +537,15 @@ if ((-not $SkipTests) -and ($perluBuildWin -or $perluBuildApk)) {
         if ((Test-Path -LiteralPath $soTestPath) -and
             ((Get-Content -LiteralPath $soTestPath -Raw) -notmatch "AppTableColumn\('Sisa Stok Saat Ini'")) {
             $daftarTesDkb += 'test/so_harian_contract_test.dart'
+        }
+        foreach ($extraTest in @(
+            'test/kasir_kartu_kategori_wrap_test.dart',
+            'test/produk_resep_hpp_fallback_test.dart',
+            'test/produk_harga_kanal_editor_test.dart'
+        )) {
+            if (Test-Path -LiteralPath ($extraTest -replace '/', '\')) {
+                $daftarTesDkb += $extraTest
+            }
         }
 
         Invoke-NativeCommand -ErrorMessage 'Flutter test varian DKB gagal! Perbaiki kegagalan tes sebelum rilis.' -Command {
@@ -648,7 +659,7 @@ if (Test-Path -LiteralPath $setupExePath) {
         Url      = "https://github.com/$Repo/releases/download/$tag/$setupExeName"
     }
     if ($bangunWindows) {
-        $perluUploadExe = $perluBuildWin -or (-not $existingRemoteAssets.ContainsKey($setupExeName)) -or (-not $existingRemoteAssets.ContainsKey("$setupExeName.sha256.txt"))
+        $perluUploadExe = $perluBuildWin -or (-not $existingRemoteAssets.ContainsKey($setupExeName)) -or (-not $existingRemoteAssets.ContainsKey("$setupExeName.sha256.txt")) -or [bool]$ForceRebuild
         if ($perluUploadExe) {
             $uploadPaths += $setupExePath, $setupShaPath
         }
@@ -682,7 +693,7 @@ if (Test-Path -LiteralPath $versionedApkPath) {
         Url      = "https://github.com/$Repo/releases/download/$tag/$versionedApk"
     }
     if ($bangunAndroid) {
-        $perluUploadApk = $perluBuildApk -or (-not $existingRemoteAssets.ContainsKey($versionedApk)) -or (-not $existingRemoteAssets.ContainsKey("$versionedApk.sha256.txt")) -or $ForceRebuild.IsPresent
+        $perluUploadApk = $perluBuildApk -or (-not $existingRemoteAssets.ContainsKey($versionedApk)) -or (-not $existingRemoteAssets.ContainsKey("$versionedApk.sha256.txt")) -or [bool]$ForceRebuild
         if ($perluUploadApk) {
             $uploadPaths += $versionedApkPath, $apkShaPath
         }
