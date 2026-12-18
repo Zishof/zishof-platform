@@ -1,0 +1,21 @@
+Assalamu'alaikum Mas Kurnia,
+Sudah kami buatkan 3 akun untuk outlet *DR Semplak* (2 Kasir & 1 Supervisor) sebagai berikut:
+
+1. *Niken* (Kasir - DR Semplak)
+   - Username : niken_semplak
+   - Password : Dkb@2026
+
+2. *Hendar* (Kasir - DR Semplak)
+   - Username : hendar_semplak
+   - Password : Dkb@2026
+
+3. *Kurnia Fazri* (Supervisor - DR Semplak)
+   - Username : kurnia_semplak
+   - Password : DkbSpv@2026
+
+*Catatan Penggunaan*:
+- Ketiga akun sudah aktif dan otomatis terkunci ke outlet *DR Semplak* (bisa langsung login di aplikasi *DKB* Desktop Windows, Android/Tablet, maupun Web https://dkb.ebisnis.id/dkb/).
+- Demi keamanan, masing-masing pengguna dapat mengganti password awal kapan saja melalui menu *Akun Saya -> Ganti Kata Sandi* setelah login.
+- Saat pergantian shift kasir di perangkat yang sama, pastikan kasir sebelumnya melakukan *Tutup Kas* terlebih dahulu sebelum kasir berikutnya login dan *Buka Kas*.
+
+Silakan dicoba Mas Kurnia, kabari ya bila ada yang perlu disesuaikan. Terima kasih.

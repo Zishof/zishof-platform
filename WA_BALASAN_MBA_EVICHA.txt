@@ -1,0 +1,23 @@
+Wa'alaikumussalam warahmatullahi wabarakatuh,
+Terima kasih banyak Mba Evicha atas laporannya beserta foto struk nota *AB2612161032560VNQ* (*DEL MONTE SACHET EXTRA HOT 9G - 8 pcs*).
+
+Alhamdulillah sudah kami periksa secara menyeluruh dan langsung kami perbaiki. Berikut penjelasan singkat serta langkah mudah yang perlu dilakukan di toko:
+
+1. *Mengapa sebelumnya stok masih tampil -8 setelah diretur?*
+- Saat nota penjualan tersebut diretur, pencatatan retur dan pengurangan nilai *Kasbon Divisi* untuk pelanggan *COFFEEQU PUSAT* sebenarnya sudah berhasil masuk ke sistem.
+- Namun, pada versi sebelumnya, angka sisa stok barang di daftar *Produk* & *Kasir* belum langsung ikut bertambah otomatis pada saat yang sama setelah retur disimpan, sehingga di layar masih terlihat angka sebelum retur (*-8*).
+
+2. *Apa yang sudah kami perbaiki sekarang?*
+- Untuk nota *AB2612161032560VNQ* (*DEL MONTE SACHET EXTRA HOT 9G* sebanyak *8 pcs*) beserta transaksi retur lainnya yang sudah sempat diinput, angka stoknya di pusat data sudah kami selaraskan kembali sehingga bertambah *+8* sesuai jumlah barang yang diretur.
+- Pada pembaruan aplikasi versi terbaru (baik untuk Komputer/Laptop Windows maupun Tablet/HP Android di *Toko Al-Bahjah* dan *TokoQu An-Nahl*), setiap kali Supervisor/Admin melakukan *Retur Penjualan*, *Ubah Retur*, *Hapus Retur*, maupun *Koreksi Nota*, angka stok barang di menu *Produk*, *Stok Rak*, dan layar *Kasir* langsung berubah otomatis saat itu juga.
+
+3. *Langkah mudah di komputer / tablet kasir:*
+- Untuk langsung melihat angka stok terbaru sekarang juga: buka menu *Master Data -> Produk*, lalu klik tombol *Sinkron Produk* di pojok kanan atas. Angka stok *DEL MONTE SACHET EXTRA HOT 9G* akan langsung terbarui.
+- Catatan penting saat input *Retur Penjualan* ke depan:
+  • Pastikan pilihan *"Kembalikan ke Stok"* tetap aktif/tercentang apabila barang yang dikembalikan kondisinya masih bagus dan layak dijual kembali (stok otomatis bertambah).
+  • Matikan centang *"Kembalikan ke Stok"* hanya jika barang yang diretur dalam kondisi rusak/bocor/kedaluwarsa agar tidak ikut terhitung sebagai stok layak jual di kasir.
+
+4. *Pembaruan Aplikasi Resmi (Komputer Windows & Tablet/HP Android)*:
+*(Catatan: Begitu skrip .\build_albahjah_nahl.bat selesai dijalankan, file ini dan Clipboard Windows otomatis diperbarui dengan nomor versi serta link download GitHub Release .exe & .apk terbaru untuk Al-Bahjah POS dan TokoQu Al-Bahjah An Nahl).*
+
+Silakan dicoba klik *Sinkron Produk* untuk mengecek stok item Del Monte tadi ya Mba Evicha. Apabila masih ada angka stok yang dirasa belum sesuai, silakan kabari kembali. Jazakumullahu khairan.

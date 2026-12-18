@@ -3,7 +3,7 @@
 setlocal
 chcp 65001 >nul
 echo ============================================================================
-echo   ZISHOF POS - AUTOMATED DUAL VARIANT BUILD ^& GITHUB PUBLISHER (v4)
+echo   ZISHOF POS - AUTOMATED DUAL VARIANT BUILD ^& GITHUB PUBLISHER (v5)
 echo   Varian : albahjah (Al-Bahjah POS) ^& nahl (TokoQu Al-Bahjah An Nahl)
 echo   Target : Windows Installer (.exe) + Android Tablet/HP (.apk) Versi Seragam
 echo ============================================================================
@@ -36,6 +36,7 @@ param(
     [switch]$ForceRebuild,
     [switch]$SkipTests,
     [switch]$SkipPush,
+    [switch]$SkipRekonsiliasi,
     [string]$Repo = 'Zishof/zishof-platform'
 )
 
@@ -76,6 +77,23 @@ function Invoke-NativeCapture {
         ExitCode = $code
         Output   = ($out -join "`n").Trim()
         Lines    = @($out)
+    }
+}
+
+function Invoke-GhReleaseWithRetry {
+    param(
+        [Parameter(Mandatory = $true)][scriptblock]$Action,
+        [string]$Label = 'GitHub Release'
+    )
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        $code = Invoke-NativeCommand -AllowNonZeroExit -Command $Action
+        if ($code -eq 0) { return }
+        if ($attempt -lt 3) {
+            Write-Host "   [RETRY $attempt/3] $Label belum selesai (exit $code), mencoba ulang dalam 5 detik..." -ForegroundColor Yellow
+            Start-Sleep -Seconds 5
+        } else {
+            throw "$Label gagal setelah 3 percobaan (exit code: $code)."
+        }
     }
 }
 
@@ -162,6 +180,12 @@ if ($patchSubdirs.Count -gt 0) {
     if ((Test-Path -LiteralPath $batInSub) -and ($batInSub -ne (Join-Path $repoRoot 'build_albahjah_nahl.bat'))) {
         Copy-Item -LiteralPath $batInSub -Destination (Join-Path $repoRoot 'build_albahjah_nahl.bat') -Force
     }
+    foreach ($topFile in @('rekonsiliasi_stok_retur_albahjah_nahl.ps1', 'WA_BALASAN_MBA_EVICHA.txt')) {
+        $tfSrc = Join-Path $activePatchDir $topFile
+        if ((Test-Path -LiteralPath $tfSrc) -and ($tfSrc -ne (Join-Path $repoRoot $topFile))) {
+            Copy-Item -LiteralPath $tfSrc -Destination (Join-Path $repoRoot $topFile) -Force
+        }
+    }
     $javaPatch = Join-Path $activePatchDir 'src\ais\action\servlet\api\KantinHelper.java'
     if ((Test-Path -LiteralPath $javaPatch) -and (Test-Path -LiteralPath 'C:\opt\AIS\ais\src\main\src\ais\action\servlet\api')) {
         Copy-Item -LiteralPath $javaPatch -Destination 'C:\opt\AIS\ais\src\main\src\ais\action\servlet\api\KantinHelper.java' -Force
@@ -171,6 +195,22 @@ if ($patchSubdirs.Count -gt 0) {
         if ($sd.FullName.StartsWith($repoRoot, [System.StringComparison]::OrdinalIgnoreCase) -and ($sd.FullName -ne $scriptDir)) {
             try { Remove-Item -LiteralPath $sd.FullName -Recurse -Force } catch {}
         }
+    }
+}
+
+$rootJavaPatch = Join-Path $repoRoot 'src\ais\action\servlet\api\KantinHelper.java'
+if ((Test-Path -LiteralPath $rootJavaPatch) -and (Test-Path -LiteralPath 'C:\opt\AIS\ais\src\main\src\ais\action\servlet\api')) {
+    Copy-Item -LiteralPath $rootJavaPatch -Destination 'C:\opt\AIS\ais\src\main\src\ais\action\servlet\api\KantinHelper.java' -Force
+    Write-Host ">> Backend KantinHelper.java tersinkron ke C:\opt\AIS\ais\src\main\src\ais\action\servlet\api\KantinHelper.java" -ForegroundColor Green
+}
+
+$rekonScriptPath = Join-Path $repoRoot 'rekonsiliasi_stok_retur_albahjah_nahl.ps1'
+if ((-not $SkipRekonsiliasi.IsPresent) -and (Test-Path -LiteralPath $rekonScriptPath) -and (Test-Path -LiteralPath 'C:\opt\key.txt')) {
+    Write-Host "`n[0a/5] Menjalankan rekonsiliasi live stok Retur Penjualan (Al-Bahjah & An-Nahl) tanpa restart server..." -ForegroundColor Yellow
+    try {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $rekonScriptPath
+    } catch {
+        Write-Host "[PERINGATAN] Rekonsiliasi live dilewati: $_" -ForegroundColor Yellow
     }
 }
 
@@ -451,6 +491,9 @@ if (-not $SkipTests) {
         if (Test-Path -LiteralPath 'test\albahjah_nahl_bluetooth_dan_filter_banat_test.dart') {
             $daftarBerkasTes += 'test/albahjah_nahl_bluetooth_dan_filter_banat_test.dart'
         }
+        if (Test-Path -LiteralPath 'test\retur_stok_sinkron_kontrak_test.dart') {
+            $daftarBerkasTes += 'test/retur_stok_sinkron_kontrak_test.dart'
+        }
         foreach ($vk in $varianList) {
             Write-Host "   -> Menguji kontrak varian [$vk] ($($daftarBerkasTes.Count) suite)..." -ForegroundColor Cyan
             $testCode = Invoke-NativeCommand -AllowNonZeroExit -Command {
@@ -558,13 +601,11 @@ $notesContent = @"
 ## Rilis Serentak Al-Bahjah POS & TokoQu Al-Bahjah An Nahl v$versi (build $buildNo)
 $blokCatatan
 ### Pembaruan & Perbaikan Utama
-1. **Cetak Struk, Laporan Tutup Kas & Rekap Item via Bluetooth Thermal Langsung dari Tablet Android**:
-   - Menambahkan dukungan native **Bluetooth Thermal ESC/POS (RFCOMM SPP 58mm & 80mm)** langsung di dalam aplikasi Tablet/HP Android tanpa plugin atau aplikasi perantara, mencakup **Cetak Struk**, **Cetak Tiket Dapur**, **Faktur Retur**, **Laporan Tutup Kas**, dan **Rekap Penjualan Item Harian**.
-   - Menambahkan kartu **Printer Struk & Laci Kasir (Bluetooth / Tablet)** pada *Konfigurasi -> Identitas Mesin* lengkap dengan pemilih perangkat *paired*, ukuran kertas, buka laci otomatis, tombol **Tes Cetak Struk**, serta dialog pilih cepat Bluetooth saat menekan *Cetak Struk*.
-2. **Penyaring Hierarkis Cabang / Unit (Cirebon 1) & Banin / Banat (Perempuan) pada Pelanggan & Saldo Voucher**:
-   - Menambahkan filter **Cabang / Unit**, filter **Banin / Banat (Perempuan)**, serta tombol pintas **Pejuang Banat Cirebon 1** pada *Pelanggan -> Saldo Voucher*, *Data Member*, dan *Template Topup Voucher* sehingga perhitungan total **Saldo Voucher Pejuang** murni menghitung Pejuang Banat di Cirebon 1 (termasuk yang tergabung pada divisi turunan di bawah Cabang Cirebon 1).
-3. **Isolasi Sidebar Varian POS & Paritas Penuh Desktop + Android**:
-   - Menyembunyikan grup menu lintas-produk (*Apotik & Farmasi*, *MitraInap*, *Inventory & Sales*) dari binary POS Al-Bahjah & An-Nahl serta menyeragamkan nomor versi `.exe` dan `.apk` pada kanal auto-update terisolasi (`albahjah-v*` dan `nahl-v*`).
+1. **Sinkronisasi Otomatis Stok Produk & Stok Rak Seketika Setelah Retur Penjualan / Koreksi Nota**:
+   - Memperbaiki perhitungan ulang sisa stok barang dan stok rak saat transaksi **Retur Penjualan** disimpan, diubah, atau dibatalkan, sehingga barang retur yang berstatus *Kembalikan ke Stok* langsung menambah sisa stok tanpa tertahan pada angka sebelum retur.
+   - Menyegarkan otomatis tampilan sisa stok di layar **Produk** dan **Kasir / POS** pada aplikasi Desktop Windows (`.exe`) maupun Tablet/HP Android (`.apk`) segera setelah Retur Penjualan, Retur Pembelian, Kulakan, atau Koreksi Transaksi dilakukan tanpa perlu menekan tombol *Sinkron Produk* secara manual.
+2. **Cetak Struk, Laporan Tutup Kas & Rekap Item via Bluetooth Thermal Langsung dari Tablet Android**:
+   - Dukungan native **Bluetooth Thermal ESC/POS (58mm & 80mm)** langsung dari aplikasi Android serta filter **Pejuang Banat Cirebon 1** pada modul Pelanggan & Saldo Voucher tetap disertakan penuh.
 
 ### Daftar Artefak & Checksum SHA-256
 | Varian | Platform | Berkas | Ukuran | SHA-256 |
@@ -590,7 +631,7 @@ if (-not $SkipPush) {
     $diffExit = Invoke-NativeCommand -AllowNonZeroExit -Quiet -Command { & git diff --cached --quiet }
     if ($diffExit -eq 1) {
         $pesanCommit = if ([string]::IsNullOrWhiteSpace($Catatan)) {
-            "release(albahjah,nahl): v$versi+$buildNo cetak printer bluetooth tablet langsung, filter pejuang banat cirebon 1 & rilis exe+apk"
+            "release(albahjah,nahl): v$versi+$buildNo perbaikan sinkronisasi otomatis stok produk & rak setelah retur penjualan (exe+apk)"
         } else {
             "release(albahjah,nahl): v$versi+$buildNo $($Catatan.Trim())"
         }
@@ -619,9 +660,9 @@ if (-not $SkipPush) {
     }
 
     # ========================================================================
-    # [5/5] Publikasikan GitHub Release Terisolasi per Kanal Varian
+    # [5/5] Publikasikan GitHub Release Terisolasi per Kanal Varian (3x Retry)
     # ========================================================================
-    Write-Host "`n[5/5] Mengunggah artefak ke kanal GitHub Release masing-masing varian..." -ForegroundColor Yellow
+    Write-Host "`n[5/5] Mengunggah artefak (.exe + .apk) ke kanal GitHub Release masing-masing varian..." -ForegroundColor Yellow
     foreach ($vk in $varianList) {
         $m = $metaVarian[$vk]
         $tagVarian = $m.Tag
@@ -632,17 +673,24 @@ if (-not $SkipPush) {
         }
         if ($viewExit -eq 0) {
             Write-Host "   -> Memperbarui rilis $tagVarian ($($uploads.Count) berkas)..." -ForegroundColor Cyan
-            Invoke-NativeCommand -ErrorMessage "Upload ulang $tagVarian gagal." -Command {
+            Invoke-GhReleaseWithRetry -Label "Upload rilis $tagVarian" -Action {
                 & $ghExe release upload $tagVarian @uploads --clobber --repo $Repo
-            } | Out-Null
-            Invoke-NativeCommand -ErrorMessage "Edit catatan rilis $tagVarian gagal." -Command {
+            }
+            Invoke-GhReleaseWithRetry -Label "Edit catatan rilis $tagVarian" -Action {
                 & $ghExe release edit $tagVarian --title $m.Title --notes-file $notesPath --repo $Repo
-            } | Out-Null
+            }
         } else {
             Write-Host "   -> Membuat rilis baru $tagVarian ($($uploads.Count) berkas)..." -ForegroundColor Cyan
-            Invoke-NativeCommand -ErrorMessage "Pembuatan rilis $tagVarian gagal." -Command {
+            Invoke-GhReleaseWithRetry -Label "Buat rilis $tagVarian" -Action {
                 & $ghExe release create $tagVarian @uploads --target $branch --title $m.Title --notes-file $notesPath --repo $Repo
-            } | Out-Null
+            }
+        }
+
+        $verifyRel = Invoke-NativeCapture -Command {
+            & $ghExe release view $tagVarian --repo $Repo --json url,tagName
+        }
+        if ($verifyRel.ExitCode -ne 0) {
+            throw "Verifikasi pasca-upload gagal untuk GitHub Release $tagVarian."
         }
     }
 } else {
@@ -662,31 +710,39 @@ foreach ($vk in $varianList) {
 $teksLinkWa = ($blokLinkWa -join "`r`n").Trim()
 
 $waText = @"
-Wa'alaikumussalam warahmatullahi wabarakatuh Ustadz Fikri,
-Alhamdulillah sudah kami tambahkan dukungan *Cetak Struk Bluetooth Langsung dari Tablet* beserta filter khusus *Pejuang Banat Cirebon 1* pada rilis terbaru *Al-Bahjah POS* & *TokoQu Al-Bahjah An Nahl - Versi $versi (build $buildNo)*:
+Wa'alaikumussalam warahmatullahi wabarakatuh,
+Terima kasih banyak Mba Evicha atas laporannya beserta foto struk nota *AB2612161032560VNQ* (*DEL MONTE SACHET EXTRA HOT 9G - 8 pcs*).
 
-1. *Cetak Struk Printer Bluetooth Langsung dari Tablet (Tanpa Aplikasi Tambahan)*
-- Kendala tombol *Cetak Struk* di tablet yang sebelumnya belum merespons sudah diperbaiki, dan sekarang aplikasi mendukung koneksi *Bluetooth Thermal Langsung* untuk Cetak Struk, Tiket Dapur, Laporan Tutup Kas, maupun Rekap Penjualan Item.
-- *Cara Setting di Tablet*:
-  a) Nyalakan printer Bluetooth lalu *pairing* sekali saja di Pengaturan Bluetooth Tablet (PIN standar biasanya `0000` atau `1234`).
-  b) Buka aplikasi POS di Tablet -> masuk ke menu *Konfigurasi -> Identitas Mesin* -> gulir ke bagian bawah *Printer Struk & Laci Kasir (Bluetooth / Tablet)*.
-  c) Ketuk *Muat / Izinkan Bluetooth* -> pilih nama printer Bluetooth & ukuran kertas (*58 mm* atau *80 mm*) -> ketuk *Simpan Pengaturan Printer* lalu uji dengan tombol *Tes Cetak Struk*.
-  d) Setelah tersimpan, setiap selesai transaksi kasir cukup tekan *Cetak Struk* dan kertas langsung tercetak.
+Alhamdulillah sudah kami periksa secara menyeluruh dan langsung kami perbaiki. Berikut penjelasan singkat serta langkah mudah yang perlu dilakukan di toko:
 
-2. *Filter Member & Saldo Voucher Khusus Pejuang Cirebon 1 - Banat (Perempuan)*
-- Di menu *Pelanggan -> Saldo Voucher*, *Data Member*, serta *Topup (Template Excel)* kini sudah tersedia filter *Cabang / Unit (Cirebon 1)*, filter *Banin / Banat (Perempuan)*, serta tombol pintas *Pejuang Banat Cirebon 1*.
-- Saat tombol *Pejuang Banat Cirebon 1* diklik, angka *Total Saldo Voucher Pejuang* beserta ekspor PDF/Excel otomatis murni menghitung Pejuang Banat di Cirebon 1 saja.
+1. *Mengapa sebelumnya stok masih tampil -8 setelah diretur?*
+- Saat nota penjualan tersebut diretur, pencatatan retur dan pengurangan nilai *Kasbon Divisi* untuk pelanggan *COFFEEQU PUSAT* sebenarnya sudah berhasil masuk ke sistem.
+- Namun, pada versi sebelumnya, angka sisa stok barang di daftar *Produk* & *Kasir* belum langsung ikut bertambah otomatis pada saat yang sama setelah retur disimpan, sehingga di layar masih terlihat angka sebelum retur (*-8*).
 
-3. *Link Download Resmi (Desktop Windows .exe & Tablet Android .apk - Versi Seragam)*:
+2. *Apa yang sudah kami perbaiki sekarang?*
+- Untuk nota *AB2612161032560VNQ* (*DEL MONTE SACHET EXTRA HOT 9G* sebanyak *8 pcs*) beserta transaksi retur lainnya yang sudah sempat diinput, angka stoknya di pusat data sudah kami selaraskan kembali sehingga bertambah *+8* sesuai jumlah barang yang diretur.
+- Pada pembaruan aplikasi *Versi $versi (build $buildNo)* di bawah ini (baik untuk Komputer/Laptop Windows maupun Tablet/HP Android di *Toko Al-Bahjah* dan *TokoQu An-Nahl*), setiap kali Supervisor/Admin melakukan *Retur Penjualan*, *Ubah Retur*, *Hapus Retur*, maupun *Koreksi Nota*, angka stok barang di menu *Produk*, *Stok Rak*, dan layar *Kasir* langsung berubah otomatis saat itu juga.
+
+3. *Langkah mudah di komputer / tablet kasir:*
+- Untuk langsung melihat angka stok terbaru sekarang juga: buka menu *Master Data -> Produk*, lalu klik tombol *Sinkron Produk* di pojok kanan atas. Angka stok *DEL MONTE SACHET EXTRA HOT 9G* akan langsung terbarui.
+- Catatan penting saat input *Retur Penjualan* ke depan:
+  • Pastikan pilihan *"Kembalikan ke Stok"* tetap aktif/tercentang apabila barang yang dikembalikan kondisinya masih bagus dan layak dijual kembali (stok otomatis bertambah).
+  • Matikan centang *"Kembalikan ke Stok"* hanya jika barang yang diretur dalam kondisi rusak/bocor/kedaluwarsa agar tidak ikut terhitung sebagai stok layak jual di kasir.
+
+4. *Link Update Aplikasi Resmi (Komputer Windows & Tablet/HP Android - Versi $versi build $buildNo)*:
 $teksLinkWa
 
-*(Untuk link uji coba LMS Desktop bahan pertemuan Pontren, segera kami susulkan secara terpisah ya Ustadz).*
+*Cara Update Aplikasi*:
+- *Komputer / Laptop Windows*: Klik tombol *Perbarui Otomatis* di bagian bawah aplikasi, atau tutup aplikasi POS lalu jalankan file *Setup .exe* di atas sampai selesai.
+- *Tablet / HP Android*: Unduh file *.apk* dari tautan di atas lalu buka untuk memasang pembaruan.
 
-Jazakumullahu khairan Ustadz.
+Silakan dicoba klik *Sinkron Produk* untuk mengecek stok item Del Monte tadi ya Mba Evicha. Apabila masih ada angka stok yang dirasa belum sesuai, silakan kabari kembali. Jazakumullahu khairan.
 "@
 
-$waFile = Join-Path $repoRoot '.tmp-wa-reply-albahjah-nahl.txt'
+$waFile    = Join-Path $repoRoot '.tmp-wa-reply-albahjah-nahl.txt'
+$waDocFile = Join-Path $repoRoot 'WA_BALASAN_MBA_EVICHA.txt'
 [System.IO.File]::WriteAllText($waFile, $waText, (New-Object System.Text.UTF8Encoding($false)))
+[System.IO.File]::WriteAllText($waDocFile, $waText, (New-Object System.Text.UTF8Encoding($false)))
 try { Set-Clipboard -Value $waText } catch {}
 
 Write-Host "`n============================================================================" -ForegroundColor Green

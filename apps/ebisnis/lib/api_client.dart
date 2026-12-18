@@ -4,7 +4,9 @@ import 'package:core_auth/core_auth.dart';
 import 'package:core_db/core_db.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'models.dart';
 import 'sesi.dart';
+import 'services/master_offline.dart';
 import 'services/pengaturan_sesi_lokal.dart';
 import 'services/server_config.dart';
 import 'widgets/app_error_info.dart';
@@ -680,7 +682,113 @@ class ApiClient {
       }
       throw gagal;
     }
+    if (_aksiMutasiStokServer.contains(namaAksi)) {
+      unawaited(_segarkanCacheStokPascaMutasi(namaAksi, payload, json));
+    }
     return json;
+  }
+
+  static const Set<String> _aksiMutasiStokServer = <String>{
+    'retur_penjualan_simpan',
+    'retur_penjualan_ubah',
+    'retur_penjualan_hapus',
+    'retur_pembelian_simpan',
+    'retur_pembelian_ubah',
+    'retur_pembelian_hapus',
+    'edit_transaksi',
+    'batalkan_transaksi',
+    'kulakan_simpan',
+    'kulakan_hapus',
+    'kulakan_faktur_simpan',
+    'kulakan_faktur_batal',
+    'mutasi_stok_simpan',
+    'mutasi_stok_hapus',
+  };
+
+  /// Menyegarkan cache stok SQLite lokal (`produk_cache`) serta memberi tahu
+  /// layar Produk & Kasir (`MasterOffline.revisiBaris`) segera setelah server
+  /// menerima mutasi stok (Retur Penjualan/Pembelian, Koreksi/Batal Transaksi,
+  /// Kulakan, atau Mutasi Antar Outlet).
+  Future<void> _segarkanCacheStokPascaMutasi(
+    String namaAksi,
+    Map<String, dynamic> payload,
+    Map<String, dynamic> respons,
+  ) async {
+    try {
+      var adaPerubahanLokal = false;
+
+      // 1. Terapkan peta stokTerbaru { "<produkId>": <stok> } dari server (0 ms)
+      final stokMap = respons['stokTerbaru'];
+      if (stokMap is Map) {
+        for (final e in stokMap.entries) {
+          final pid = int.tryParse('${e.key}'.trim());
+          final val = e.value is num
+              ? (e.value as num)
+              : num.tryParse('${e.value}'.trim());
+          if (pid != null && pid > 0 && val != null) {
+            await CoreDb.instance.produkCachePerbaruiStok(pid, val);
+            adaPerubahanLokal = true;
+          }
+        }
+      }
+
+      // 2. Terapkan array stokProdukAkhir [{ "produkId": ..., "stokAkhir": ... }] (kulakan_faktur_simpan)
+      final stokArr = respons['stokProdukAkhir'];
+      if (stokArr is List) {
+        for (final raw in stokArr) {
+          if (raw is! Map) continue;
+          final pid = (raw['produkId'] as num?)?.toInt();
+          final val = raw['stokAkhir'] as num?;
+          if (pid != null && pid > 0 && val != null) {
+            await CoreDb.instance.produkCachePerbaruiStok(pid, val);
+            adaPerubahanLokal = true;
+          }
+        }
+      }
+
+      // 3. Fallback optimistik bila server lama belum mengembalikan stokTerbaru pada retur_penjualan_simpan
+      if (!adaPerubahanLokal && namaAksi == 'retur_penjualan_simpan') {
+        final items = payload['items'];
+        if (items is List) {
+          for (final raw in items) {
+            if (raw is! Map) continue;
+            final kembali = raw['kembalikan_ke_stok'] != false;
+            final pid = (raw['produk_id'] as num?)?.toInt();
+            final qty = (raw['qty'] as num?)?.toDouble() ?? 0;
+            if (!kembali || pid == null || qty <= 0) continue;
+            final rows = await CoreDb.instance.produkCacheResolveByIds([pid]);
+            if (rows.isNotEmpty) {
+              final stokLama = (rows.first['stok'] as num?)?.toDouble() ?? 0;
+              await CoreDb.instance
+                  .produkCachePerbaruiStok(pid, stokLama + qty);
+              adaPerubahanLokal = true;
+            }
+          }
+        }
+      }
+
+      if (adaPerubahanLokal) {
+        MasterOffline.revisiBaris.value++;
+      }
+
+      // 4. Segarkan katalog aktif dari server di latar agar daftar Produk & Kasir selaras penuh
+      final idToko = Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId;
+      final segarkan = await aksi('katalog', <String, dynamic>{
+        'page': 1,
+        'page_size': 100,
+        if (idToko != null && idToko > 0) 'toko_id': idToko,
+      });
+      final daftarProduk = ((segarkan['produk'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Produk.baseKeCacheRow(Map<String, dynamic>.from(e)))
+          .toList(growable: false);
+      if (daftarProduk.isNotEmpty) {
+        await CoreDb.instance.upsertProdukCache(daftarProduk, tokoId: idToko);
+        MasterOffline.revisiBaris.value++;
+      }
+    } catch (_) {
+      // Penyegaran cache latar bersifat best-effort dan tidak mengganggu alur utama.
+    }
   }
 
   /// HTTP yang menyatakan server/gateway belum dapat melayani permintaan,

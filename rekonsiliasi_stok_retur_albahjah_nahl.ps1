@@ -1,0 +1,155 @@
+param(
+    [string]$KeyPath = 'C:\opt\key.txt',
+    [string[]]$Endpoints = @(
+        'https://ecampus.staialbahjah.ac.id/albahjah/Api',
+        'https://an-nahl.santri.info/nahl/Api'
+    )
+)
+
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+if (-not (Test-Path -LiteralPath $KeyPath)) {
+    throw "Berkas otorisasi C:\opt\key.txt tidak ditemukan."
+}
+$dbKey = ([System.IO.File]::ReadAllText($KeyPath)).Trim()
+if ([string]::IsNullOrWhiteSpace($dbKey)) {
+    throw "Berkas $KeyPath kosong."
+}
+
+function Invoke-DbApi {
+    param(
+        [Parameter(Mandatory = $true)][string]$Url,
+        [Parameter(Mandatory = $true)][string]$Sql,
+        [switch]$Write,
+        [int]$MaxRows = 500
+    )
+    $body = @{
+        action         = 'server_db_query'
+        key            = $dbKey
+        operation      = if ($Write) { 'execute' } else { 'query' }
+        sql            = $Sql
+        timeoutSeconds = 60
+    }
+    if ($Write) { $body['allowWrite'] = 'true' } else { $body['maxRows'] = $MaxRows }
+    $json = $body | ConvertTo-Json -Depth 6 -Compress
+    $resp = Invoke-RestMethod -Uri $Url -Method Post -ContentType 'application/json; charset=UTF-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($json))
+    if ("$($resp.status)" -ne '00') {
+        throw "API DB menolak perintah (status=$($resp.status)): $($resp.description) $($resp.message)"
+    }
+    return $resp
+}
+
+$sqlCekNota = @"
+SELECT rp.id AS retur_id, COALESCE(rp.kodetransaksiasal,'') AS nota_asal, rp.qty AS qty_retur,
+       rp.kembalikan_ke_stok, COALESCE(rp.kondisibarang,'') AS kondisi,
+       p.id AS produk_id, p.nama AS nama_produk, COALESCE(p.stok, 0) AS stok_master, p.toko AS toko_id
+FROM koperasi.retur_penjualan rp
+JOIN koperasi.produk p ON p.id = rp.produk
+WHERE rp.kodetransaksiasal = 'AB2612161032560VNQ'
+   OR p.nama ILIKE '%DEL MONTE SACHET EXTRA HOT%'
+ORDER BY rp.id DESC LIMIT 20
+"@
+
+foreach ($ep in $Endpoints) {
+    Write-Host "`n============================================================================" -ForegroundColor Cyan
+    Write-Host "  REKONSILIASI STOK RETUR PENJUALAN -> $ep" -ForegroundColor Cyan
+    Write-Host "============================================================================" -ForegroundColor Cyan
+    try {
+        $cekTbl = Invoke-DbApi -Url $ep -Sql @"
+SELECT
+  (to_regclass('koperasi.mutasi_stok_produksi') IS NOT NULL) AS ada_produksi,
+  (to_regclass('koperasi.rak_produk_stok') IS NOT NULL)      AS ada_rak
+"@
+        $adaProduksi = ($cekTbl.rows -and "$($cekTbl.rows[0].ada_produksi)" -match '^(?i:true|t|1)$')
+        $adaRak      = ($cekTbl.rows -and "$($cekTbl.rows[0].ada_rak)" -match '^(?i:true|t|1)$')
+
+        $cekAwal = Invoke-DbApi -Url $ep -Sql $sqlCekNota
+        if ($cekAwal.rows -and $cekAwal.rows.Count -gt 0) {
+            Write-Host ">> Data Retur Nota AB2612161032560VNQ / DEL MONTE (SEBELUM Rekonsiliasi):" -ForegroundColor Yellow
+            $cekAwal.rows | Format-Table -AutoSize | Out-Host
+            foreach ($r in $cekAwal.rows) {
+                $kondisiUpper = "$($r.kondisi)".Trim().ToUpper()
+                $bukanRusak   = ($kondisiUpper -notmatch 'RUSAK|KEDALUWARSA|EXPIRED|BOCOR')
+                $kembaliAktif = ("$($r.kembalikan_ke_stok)" -match '^(?i:true|t|1)$')
+                if ("$($r.nota_asal)" -eq 'AB2612161032560VNQ' -and (-not $kembaliAktif) -and $bukanRusak) {
+                    Write-Host ">> Mengaktifkan kembalikan_ke_stok = true pada retur nota AB2612161032560VNQ (id=$($r.retur_id))..." -ForegroundColor Magenta
+                    Invoke-DbApi -Url $ep -Write -Sql "UPDATE koperasi.retur_penjualan SET kembalikan_ke_stok = true WHERE id = $([long]$r.retur_id)" | Out-Null
+                }
+            }
+        }
+
+        $unionProduksi = if ($adaProduksi) {
+            "UNION ALL SELECT x.produk, COALESCE(x.qty_masuk,0) - COALESCE(x.qty_keluar,0) FROM koperasi.mutasi_stok_produksi x JOIN produk_retur pr ON pr.produk = x.produk"
+        } else { "" }
+
+        $sqlPerbaikiStok = @"
+WITH produk_retur AS (
+    SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL
+),
+mutasi AS (
+    SELECT x.produk AS produk_id, COALESCE(x.qty, 0) AS qty FROM koperasi.pengadaan_produk x JOIN produk_retur pr ON pr.produk = x.produk
+    UNION ALL
+    SELECT x.produk, COALESCE(x.selisih, 0) FROM koperasi.stok_opname x JOIN produk_retur pr ON pr.produk = x.produk
+    UNION ALL
+    SELECT x.produk, -COALESCE(x.qty, 0) FROM koperasi.pembelian x JOIN produk_retur pr ON pr.produk = x.produk
+    UNION ALL
+    SELECT x.produk, -COALESCE(x.qty, 0) FROM koperasi.pemakaian_bahan_baku x JOIN produk_retur pr ON pr.produk = x.produk
+    UNION ALL
+    SELECT x.produk, COALESCE(x.qty, 0) FROM koperasi.retur_penjualan x JOIN produk_retur pr ON pr.produk = x.produk WHERE COALESCE(x.kembalikan_ke_stok, true) = true
+    UNION ALL
+    SELECT x.produk_tujuan, COALESCE(x.qty, 0) FROM koperasi.mutasi_stok_toko x JOIN produk_retur pr ON pr.produk = x.produk_tujuan WHERE x.produk_tujuan IS NOT NULL
+    UNION ALL
+    SELECT x.produk_asal, -COALESCE(x.qty, 0) FROM koperasi.mutasi_stok_toko x JOIN produk_retur pr ON pr.produk = x.produk_asal WHERE x.produk_asal IS NOT NULL
+    UNION ALL
+    SELECT x.produk, -COALESCE(x.qty, 0) FROM koperasi.retur_pembelian x JOIN produk_retur pr ON pr.produk = x.produk
+    $unionProduksi
+),
+ledger AS (
+    SELECT pr.produk AS produk_id, COALESCE(SUM(m.qty), 0) AS stok_seharusnya
+    FROM produk_retur pr
+    LEFT JOIN mutasi m ON m.produk_id = pr.produk
+    GROUP BY pr.produk
+)
+UPDATE koperasi.produk AS p
+SET stok = l.stok_seharusnya,
+    tanggal_dirubah = NOW()
+FROM ledger l
+WHERE p.id = l.produk_id
+  AND ABS(COALESCE(p.stok, 0) - l.stok_seharusnya) > 0.0001
+"@
+
+        $updProd = Invoke-DbApi -Url $ep -Write -Sql $sqlPerbaikiStok
+        Write-Host "[OK] Master stok produk ber-retur diselaraskan: $($updProd.affectedRows) produk diperbarui." -ForegroundColor Green
+
+        if ($adaRak) {
+            $sqlSinkronRak = @"
+UPDATE koperasi.rak_produk_stok AS rps
+SET stok = p.stok - COALESCE((
+        SELECT SUM(r2.stok) FROM koperasi.rak_produk_stok r2
+        WHERE r2.produk = p.id AND r2.toko = p.toko AND r2.id <> rps.id
+    ), 0),
+    tanggal_dirubah = NOW()
+FROM koperasi.produk p
+WHERE rps.produk = p.id
+  AND rps.toko = p.toko
+  AND COALESCE(rps.utama, false) = true
+  AND p.id IN (SELECT DISTINCT produk FROM koperasi.retur_penjualan WHERE produk IS NOT NULL)
+  AND ABS(COALESCE(rps.stok, 0) - (p.stok - COALESCE((
+        SELECT SUM(r2.stok) FROM koperasi.rak_produk_stok r2
+        WHERE r2.produk = p.id AND r2.toko = p.toko AND r2.id <> rps.id
+    ), 0))) > 0.0001
+"@
+            $updRak = Invoke-DbApi -Url $ep -Write -Sql $sqlSinkronRak
+            Write-Host "[OK] Stok Rak Utama diselaraskan: $($updRak.affectedRows) baris rak diperbarui." -ForegroundColor Green
+        }
+
+        if ($cekAwal.rows -and $cekAwal.rows.Count -gt 0) {
+            $cekAkhir = Invoke-DbApi -Url $ep -Sql $sqlCekNota
+            Write-Host ">> Data Retur Nota AB2612161032560VNQ / DEL MONTE (SESUDAH Rekonsiliasi):" -ForegroundColor Green
+            $cekAkhir.rows | Format-Table -AutoSize | Out-Host
+        }
+    } catch {
+        Write-Host "[PERINGATAN] Gagal memproses $ep : $_" -ForegroundColor Red
+    }
+}
