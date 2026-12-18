@@ -11,6 +11,8 @@
 4. **Arsitektur Local-First & Pembaruan Otomatis**: Pembacaan cache SQLite instan per `toko_id`, antrean outbox transaksi idempoten saat koneksi terputus, serta deteksi pembaruan rilis `dkb-v*` otomatis di Windows dan Android.
 
 ### Riwayat Commit Terakhir (sejak `dkb-v2026.8.22-build319`)
+- `0bbbade === [1] PESAN COMMIT GIT (CodeBaseDesktopDanMobile - Flutter) === feat(produk,kasir,dkb): editor Harga Jual per Kanal Penjualan di form Produk, badge kategori & wrap kartu Kasir, serta kunci versi build DKB`
+- `0bb4a23 release(dkb): v2026.8.23+324 build & publish exe & apk varian abchicken/dkb`
 - `72fc138 === [1] PESAN COMMIT GIT (CodeBaseDesktopDanMobile - Flutter) === feat(kasir,produk): badge kategori kiri atas & wrap kartu kasir, serta hidrasi presisi HPP satuan resep DKB`
 - `1f39e77 === [1] PESAN COMMIT GIT (CodeBaseDesktopDanMobile - Flutter) === feat(kasir): tampilkan badge kategori kecil di kiri atas kartu produk & wrap nama produk panjang ke bawah`
 - `267a541 release(albahjah,nahl): v1.34.158+323 cetak printer bluetooth tablet langsung, filter pejuang banat cirebon 1 & rilis exe+apk`
@@ -25,5 +27,5 @@
 ### Artefak & Checksum SHA-256
 | Platform | Berkas | Ukuran | SHA-256 |
 | :--- | :--- | :---: | :--- |
-| Windows Desktop (.exe) | `dkb-Setup-2026.8.23.exe` | 86.61 MB | `65bb06f1d8340b0ffe0cbdc50a0554c6233faa8c8005e1cae154d06ad1b87fcc` |
-| Android Mobile (.apk) | `dkb-2026.8.23.apk` | 195.05 MB | `4cec9ff2223526cce2e5ab05f75ee455e786249cfd70b045cf913290219d72e1` |
+| Windows Desktop (.exe) | `dkb-Setup-2026.8.23.exe` | 86.63 MB | `a70b1d6659a8823fdcbbd1cbc324bbb8f2577d4b4da953f31e1669972f66ecef` |
+| Android Mobile (.apk) | `dkb-2026.8.23.apk` | 195.20 MB | `c09132bce2a377538c991ece9b257f75249aa5d7dbf99468a39cc3ffb12ff7a5` |
