@@ -9,7 +9,7 @@ Alhamdulillah sudah kami periksa secara menyeluruh dan langsung kami perbaiki. B
 
 2. *Apa yang sudah kami perbaiki sekarang?*
 - Untuk nota *AB2612161032560VNQ* (*DEL MONTE SACHET EXTRA HOT 9G* sebanyak *8 pcs*) beserta transaksi retur lainnya yang sudah sempat diinput, angka stoknya di pusat data sudah kami selaraskan kembali sehingga bertambah *+8* sesuai jumlah barang yang diretur.
-- Pada pembaruan aplikasi versi terbaru (baik untuk Komputer/Laptop Windows maupun Tablet/HP Android di *Toko Al-Bahjah* dan *TokoQu An-Nahl*), setiap kali Supervisor/Admin melakukan *Retur Penjualan*, *Ubah Retur*, *Hapus Retur*, maupun *Koreksi Nota*, angka stok barang di menu *Produk*, *Stok Rak*, dan layar *Kasir* langsung berubah otomatis saat itu juga.
+- Pada pembaruan aplikasi *Versi 1.34.161 (build 327)* di bawah ini (baik untuk Komputer/Laptop Windows maupun Tablet/HP Android di *Toko Al-Bahjah* dan *TokoQu An-Nahl*), setiap kali Supervisor/Admin melakukan *Retur Penjualan*, *Ubah Retur*, *Hapus Retur*, maupun *Koreksi Nota*, angka stok barang di menu *Produk*, *Stok Rak*, dan layar *Kasir* langsung berubah otomatis saat itu juga.
 
 3. *Langkah mudah di komputer / tablet kasir:*
 - Untuk langsung melihat angka stok terbaru sekarang juga: buka menu *Master Data -> Produk*, lalu klik tombol *Sinkron Produk* di pojok kanan atas. Angka stok *DEL MONTE SACHET EXTRA HOT 9G* akan langsung terbarui.
@@ -17,7 +17,21 @@ Alhamdulillah sudah kami periksa secara menyeluruh dan langsung kami perbaiki. B
   • Pastikan pilihan *"Kembalikan ke Stok"* tetap aktif/tercentang apabila barang yang dikembalikan kondisinya masih bagus dan layak dijual kembali (stok otomatis bertambah).
   • Matikan centang *"Kembalikan ke Stok"* hanya jika barang yang diretur dalam kondisi rusak/bocor/kedaluwarsa agar tidak ikut terhitung sebagai stok layak jual di kasir.
 
-4. *Pembaruan Aplikasi Resmi (Komputer Windows & Tablet/HP Android)*:
-*(Catatan: Begitu skrip .\build_albahjah_nahl.bat selesai dijalankan, file ini dan Clipboard Windows otomatis diperbarui dengan nomor versi serta link download GitHub Release .exe & .apk terbaru untuk Al-Bahjah POS dan TokoQu Al-Bahjah An Nahl).*
+4. *Link Update Aplikasi Resmi (Komputer Windows & Tablet/HP Android - Versi 1.34.161 build 327)*:
+*Al-Bahjah POS - Versi 1.34.161 (build 327)*:
+- Windows Desktop (.exe) (86.42 MB):
+  https://github.com/Zishof/zishof-platform/releases/download/albahjah-v1.34.161-build327/Al-Bahjah-POS-Setup-1.34.161.exe
+- Android Tablet/HP (.apk) (194.99 MB):
+  https://github.com/Zishof/zishof-platform/releases/download/albahjah-v1.34.161-build327/Al-Bahjah-POS-1.34.161.apk
+
+*TokoQu Al-Bahjah An Nahl - Versi 1.34.161 (build 327)*:
+- Windows Desktop (.exe) (86.57 MB):
+  https://github.com/Zishof/zishof-platform/releases/download/nahl-v1.34.161-build327/TokoQu-Al-Bahjah-An-Nahl-Setup-1.34.161.exe
+- Android Tablet/HP (.apk) (194.98 MB):
+  https://github.com/Zishof/zishof-platform/releases/download/nahl-v1.34.161-build327/TokoQu-Al-Bahjah-An-Nahl-1.34.161.apk
+
+*Cara Update Aplikasi*:
+- *Komputer / Laptop Windows*: Klik tombol *Perbarui Otomatis* di bagian bawah aplikasi, atau tutup aplikasi POS lalu jalankan file *Setup .exe* di atas sampai selesai.
+- *Tablet / HP Android*: Unduh file *.apk* dari tautan di atas lalu buka untuk memasang pembaruan.
 
 Silakan dicoba klik *Sinkron Produk* untuk mengecek stok item Del Monte tadi ya Mba Evicha. Apabila masih ada angka stok yang dirasa belum sesuai, silakan kabari kembali. Jazakumullahu khairan.

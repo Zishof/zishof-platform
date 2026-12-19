@@ -147,7 +147,15 @@ class KasirScreen extends StatefulWidget {
   State<KasirScreen> createState() => _KasirScreenState();
 }
 
-enum _AksiKasirMobile { transaksiBaru, kas, rekapItem, sinkron, muatUlang, akun, keluar }
+enum _AksiKasirMobile {
+  transaksiBaru,
+  kas,
+  rekapItem,
+  sinkron,
+  muatUlang,
+  akun,
+  keluar
+}
 
 class _KasirScreenState extends State<KasirScreen> {
   bool _memuat = true;
@@ -176,6 +184,7 @@ class _KasirScreenState extends State<KasirScreen> {
     }
     return '';
   }
+
   final _scrollKategoriKasirCtrl = ScrollController();
   String _kataKunci = '';
   final _kataKunciController = TextEditingController();
@@ -191,6 +200,7 @@ class _KasirScreenState extends State<KasirScreen> {
   int _versiTransaksi = 0;
   String _jenisPenjualan = 'TOKO';
   Map<int, double> _hargaKanal = {};
+
   /// Cache seluruh harga per Sales Type (`kanal -> {produkId: harga}`) beserta
   /// kamus cadangan berdasarkan `produkKode` (`kanal -> {kodeUpper: harga}`).
   ///
@@ -262,6 +272,11 @@ class _KasirScreenState extends State<KasirScreen> {
   String _namaPerangkatSesiLain = '';
   String _pesanSesiKas = '';
   double _modalAwalKas = 0;
+
+  /// Pemeriksaan `sesi_kas_status` yang sedang berjalan (atau null bila belum).
+  /// Dipakai agar tombol "Cek Kas" tidak mati ketika status belum terbaca dan
+  /// agar tidak ada dua request status bersamaan (pemuatan awal + tap kasir).
+  Future<void>? _cekKasSesiBerjalan;
 
   /// Sinkron latar BERKALA (30 detik, pola PERSIS `mulaiSinkronSesiKasBerkala`
   /// versi Electron main.js) selama layar Kasir terbuka -- gap-closure: SEBELUMNYA
@@ -496,9 +511,14 @@ class _KasirScreenState extends State<KasirScreen> {
         }
         return;
       }
+      // Mulai pemeriksaan sesi sesudah akses Kasir dikonfirmasi, sebelum harga
+      // dimuat: kasir tidak perlu menunggu harga untuk tahu status tombol Kas.
+      // Future ini diawait sebelum buka shift otomatis supaya keputusan otomatis
+      // memakai status server yang sudah final.
+      final cekKasAwal = _periksaSesiKas();
       await _muatHargaKanal(_jenisPenjualan, paksaSegarkan: true);
       try {
-        await _periksaSesiKas();
+        await cekKasAwal;
       } catch (e) {
         if (kDebugMode) debugPrint('Pemeriksaan sesi kas awal tertunda: $e');
       }
@@ -580,7 +600,8 @@ class _KasirScreenState extends State<KasirScreen> {
     _siarkanKeranjangKasir();
   }
 
-  Future<void> _muatHargaKanal(String kanal, {bool paksaSegarkan = false}) async {
+  Future<void> _muatHargaKanal(String kanal,
+      {bool paksaSegarkan = false}) async {
     final cacheKey = _kunciCacheHargaKanal();
     if (_semuaHargaKanal.isEmpty) {
       final lokal = await MasterOffline.ambilObjekTersimpan(cacheKey);
@@ -1077,7 +1098,27 @@ class _KasirScreenState extends State<KasirScreen> {
     });
   }
 
-  Future<void> _periksaSesiKas() async {
+  /// Satu-satunya titik masuk pemeriksaan sesi kas. Bila sudah ada pemeriksaan
+  /// berjalan (mis. pemuatan awal), panggilan berikutnya menunggu hasil yang
+  /// sama -- mencegah dua request `sesi_kas_status` bersamaan dan membuat tombol
+  /// "Cek Kas" tetap punya aksi saat status belum terbaca.
+  Future<void> _periksaSesiKas() {
+    final berjalan = _cekKasSesiBerjalan;
+    if (berjalan != null) return berjalan;
+    final future = _jalankanPemeriksaanKas();
+    _cekKasSesiBerjalan = future;
+    return future;
+  }
+
+  Future<void> _jalankanPemeriksaanKas() async {
+    try {
+      await _periksaSesiKasInternal();
+    } finally {
+      _cekKasSesiBerjalan = null;
+    }
+  }
+
+  Future<void> _periksaSesiKasInternal() async {
     // Beri kesempatan sesi lokal yang masih pending (mis. baru dibuka di layar
     // Kasir SEBELUMNYA, gagal sinkron, lalu kasir pindah menu & kembali lagi)
     // utk sinkron DULU sebelum status "tertutup" dari server dipercaya --
@@ -1549,8 +1590,8 @@ class _KasirScreenState extends State<KasirScreen> {
   double _hargaProdukAktif(Produk p) => _hargaKanal[p.id] ?? p.hargaJual;
 
   List<Produk> get _produkTersaring {
-    final filterEksklusif = _kanalEksklusif.contains(_jenisPenjualan) &&
-        _hargaKanal.isNotEmpty;
+    final filterEksklusif =
+        _kanalEksklusif.contains(_jenisPenjualan) && _hargaKanal.isNotEmpty;
     return _semuaProduk.where((p) {
       if (filterEksklusif && !_hargaKanal.containsKey(p.id)) {
         return false;
@@ -2443,6 +2484,8 @@ class _KasirScreenState extends State<KasirScreen> {
                   _bukaDialogTutupKas();
                 } else if (_kasTerbuka == false) {
                   _bukaDialogBukaKas();
+                } else if (_kasTerbuka == null) {
+                  unawaited(_periksaSesiKas());
                 }
                 return;
               case _AksiKasirMobile.rekapItem:
@@ -2475,11 +2518,15 @@ class _KasirScreenState extends State<KasirScreen> {
             const PopupMenuDivider(),
             PopupMenuItem(
               value: _AksiKasirMobile.kas,
-              enabled: _kasTerbuka == true || _bolehMembukaKas,
+              enabled: _kasTerbuka == true ||
+                  _kasTerbuka == null ||
+                  _bolehMembukaKas,
               child: ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.point_of_sale_outlined),
-                title: Text(_kasTerbuka == true ? 'Tutup Kas' : 'Buka Kas'),
+                title: Text(_kasTerbuka == true
+                    ? 'Tutup Kas'
+                    : (_kasTerbuka == null ? 'Cek Kas' : 'Buka Kas')),
               ),
             ),
             const PopupMenuItem(
@@ -2684,19 +2731,45 @@ class _KasirScreenState extends State<KasirScreen> {
           ),
         ],
         _tombolToolbar(
-          icon: const Icon(Icons.point_of_sale_outlined, size: 18),
-          label: _kasTerbuka == true
-              ? 'Kas'
-              : (_kasTerbuka == null ? 'Cek Kas' : 'Buka Kas'),
-          onPressed:
-              _kasTerbuka == null || (_kasTerbuka == false && !_bolehMembukaKas)
-                  ? null
-                  : (_kasTerbuka == true
+          icon: _cekKasSesiBerjalan != null
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.point_of_sale_outlined, size: 18),
+          label: _cekKasSesiBerjalan != null
+              ? 'Memeriksa...'
+              : _kasTerbuka == true
+                  ? 'Kas'
+                  : (_kasTerbuka == null ? 'Cek Kas' : 'Buka Kas'),
+          onPressed: _cekKasSesiBerjalan != null
+              ? null
+              : _kasTerbuka == null
+                  ? () {
+                      // Status belum terbaca (pemuatan awal/server lambat):
+                      // tombol HARUS bisa ditekan ulang, bukan mati.
+                      unawaited(_periksaSesiKas().catchError((Object e) {
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Gagal memeriksa status kas: $e'),
+                          ),
+                        );
+                      }));
+                      setStateIfMounted(() {});
+                    }
+                  : _kasTerbuka == true
                       ? _bukaDialogTutupKas
-                      : _bukaDialogBukaKas),
+                      : _bolehMembukaKas
+                          ? _bukaDialogBukaKas
+                          : null,
           tooltip: _kasTerbuka == true
               ? 'Sesi Kasir / Tutup Kas'
-              : 'Buka sesi kasir',
+              : _kasTerbuka == null
+                  ? 'Periksa status sesi kas (tekan untuk mencoba lagi)'
+                  : _sesiKasDiPerangkatLain
+                      ? 'Kas aktif di perangkat lain -- lihat pesan di layar'
+                      : 'Buka sesi kasir',
         ),
         _tombolToolbar(
           icon: Badge(
@@ -3381,8 +3454,8 @@ class _KasirScreenState extends State<KasirScreen> {
                           ? event.scrollDelta.dx
                           : event.scrollDelta.dy;
                       final pos = _scrollKategoriKasirCtrl.position;
-                      _scrollKategoriKasirCtrl.jumpTo((pos.pixels + delta)
-                          .clamp(0.0, pos.maxScrollExtent));
+                      _scrollKategoriKasirCtrl.jumpTo(
+                          (pos.pixels + delta).clamp(0.0, pos.maxScrollExtent));
                     }
                   },
                   child: ListView(
@@ -3702,6 +3775,20 @@ class _OverlayBukaKasState extends State<_OverlayBukaKas> {
                           fontSize: 12.5,
                           color: AppColors.textSecondaryOf(context)),
                     ),
+                    if (widget.sesiDiPerangkatLain && !widget.bolehAmbilAlih)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Jika perangkat tersebut dipakai kasir lain, hubungi '
+                          'supervisor/pegawai shift untuk menutup sesi, lalu tekan '
+                          '"Periksa Ulang Status Kas".',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.textSecondaryOf(context),
+                          ),
+                        ),
+                      ),
                     const SizedBox(height: 14),
                     if (!widget.sesiDiPerangkatLain)
                       TextField(
@@ -3758,8 +3845,8 @@ class _OverlayBukaKasState extends State<_OverlayBukaKas> {
                                   }
                                 },
                           icon: const Icon(Icons.restore_rounded, size: 18),
-                          label: const Text(
-                              'Lanjutkan Sesi Kas di Perangkat Ini'),
+                          label:
+                              const Text('Lanjutkan Sesi Kas di Perangkat Ini'),
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -3780,9 +3867,8 @@ class _OverlayBukaKasState extends State<_OverlayBukaKas> {
                               : (widget.sesiDiPerangkatLain
                                   ? widget.onPeriksaUlang
                                   : () {
-                                      final modal = double.tryParse(_controller
-                                              .text
-                                              .replaceAll(
+                                      final modal = double.tryParse(
+                                              _controller.text.replaceAll(
                                                   RegExp('[^0-9.]'), '')) ??
                                           0;
                                       widget.onBuka(modal,
@@ -3882,23 +3968,22 @@ class _BarisHasilPencarian extends StatelessWidget {
                           fontSize: 13,
                           height: 1.2,
                           color: AppColors.textPrimaryOf(context))),
-                  Text(
-                      () {
-                        final bc = produk.barcode.trim();
-                        final kd = produk.kode.trim();
-                        final labelKode = bc.isNotEmpty
-                            ? (kd.isNotEmpty && kd != bc ? '$bc · SKU $kd' : bc)
-                            : kd;
-                        final labelStok = habis
-                            ? (bolehDijual
-                                ? 'Stok ${produk.stok} (Minus OK)'
-                                : 'Stok ${produk.stok} (Habis)')
-                            : 'Stok ${produk.stok}';
-                        return [
-                          if (labelKode.isNotEmpty) labelKode,
-                          labelStok,
-                        ].join(' · ');
-                      }(),
+                  Text(() {
+                    final bc = produk.barcode.trim();
+                    final kd = produk.kode.trim();
+                    final labelKode = bc.isNotEmpty
+                        ? (kd.isNotEmpty && kd != bc ? '$bc · SKU $kd' : bc)
+                        : kd;
+                    final labelStok = habis
+                        ? (bolehDijual
+                            ? 'Stok ${produk.stok} (Minus OK)'
+                            : 'Stok ${produk.stok} (Habis)')
+                        : 'Stok ${produk.stok}';
+                    return [
+                      if (labelKode.isNotEmpty) labelKode,
+                      labelStok,
+                    ].join(' · ');
+                  }(),
                       style: TextStyle(
                           fontSize: 11,
                           color: habis && !bolehDijual
@@ -4375,9 +4460,7 @@ class _KartuProdukState extends State<_KartuProduk> {
                                         CrossAxisAlignment.start,
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text(
-                                          _formatRupiah.format(
-                                              hargaBasis),
+                                      Text(_formatRupiah.format(hargaBasis),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
