@@ -2482,6 +2482,11 @@ class _KasirScreenState extends State<KasirScreen> {
               case _AksiKasirMobile.kas:
                 if (_kasTerbuka == true) {
                   _bukaDialogTutupKas();
+                } else if (_kasTerbuka == false && _sesiKasDiPerangkatLain) {
+                  // Sesi masih terikat perangkat lain: arahkan ke pemeriksaan
+                  // ulang status (overlay menjelaskan kondisi & tombol ambil alih
+                  // bila diizinkan), bukan dialog Buka Kas polos yang menyesatkan.
+                  unawaited(_periksaSesiKas());
                 } else if (_kasTerbuka == false) {
                   _bukaDialogBukaKas();
                 } else if (_kasTerbuka == null) {
@@ -2518,15 +2523,18 @@ class _KasirScreenState extends State<KasirScreen> {
             const PopupMenuDivider(),
             PopupMenuItem(
               value: _AksiKasirMobile.kas,
-              enabled: _kasTerbuka == true ||
-                  _kasTerbuka == null ||
-                  _bolehMembukaKas,
+              // Selalu aktif agar kasir dapat memeriksa ulang / menutup kas
+              // saat ganti shift, termasuk ketika sesi masih terikat perangkat
+              // lain (_sesiKasDiPerangkatLain) -- lihat _AksiKasirMobile.kas.
+              enabled: true,
               child: ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.point_of_sale_outlined),
                 title: Text(_kasTerbuka == true
                     ? 'Tutup Kas'
-                    : (_kasTerbuka == null ? 'Cek Kas' : 'Buka Kas')),
+                    : (_kasTerbuka == null
+                        ? 'Cek Kas'
+                        : (_sesiKasDiPerangkatLain ? 'Cek Kas' : 'Buka Kas'))),
               ),
             ),
             const PopupMenuItem(
@@ -2762,7 +2770,22 @@ class _KasirScreenState extends State<KasirScreen> {
                       ? _bukaDialogTutupKas
                       : _bolehMembukaKas
                           ? _bukaDialogBukaKas
-                          : null,
+                          // Sesi kas masih tertutup tetapi tidak dapat dibuka
+                          // di perangkat ini (mis. masih terbuka di perangkat
+                          // lain). Alih-alih membiarkan tombol mati total, tombol
+                          // tetap aktif untuk memeriksa ulang status -- kasir
+                          // selalu punya jalan ke depan saat berganti shift.
+                          : () {
+                              unawaited(_periksaSesiKas().catchError((Object e) {
+                                if (!mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text('Gagal memeriksa status kas: $e'),
+                                  ),
+                                );
+                              }));
+                              setStateIfMounted(() {});
+                            },
           tooltip: _kasTerbuka == true
               ? 'Sesi Kasir / Tutup Kas'
               : _kasTerbuka == null
