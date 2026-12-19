@@ -601,10 +601,13 @@ $notesContent = @"
 ## Rilis Serentak Al-Bahjah POS & TokoQu Al-Bahjah An Nahl v$versi (build $buildNo)
 $blokCatatan
 ### Pembaruan & Perbaikan Utama
-1. **Sinkronisasi Otomatis Stok Produk & Stok Rak Seketika Setelah Retur Penjualan / Koreksi Nota**:
-   - Memperbaiki perhitungan ulang sisa stok barang dan stok rak saat transaksi **Retur Penjualan** disimpan, diubah, atau dibatalkan, sehingga barang retur yang berstatus *Kembalikan ke Stok* langsung menambah sisa stok tanpa tertahan pada angka sebelum retur.
-   - Menyegarkan otomatis tampilan sisa stok di layar **Produk** dan **Kasir / POS** pada aplikasi Desktop Windows (`.exe`) maupun Tablet/HP Android (`.apk`) segera setelah Retur Penjualan, Retur Pembelian, Kulakan, atau Koreksi Transaksi dilakukan tanpa perlu menekan tombol *Sinkron Produk* secara manual.
-2. **Cetak Struk, Laporan Tutup Kas & Rekap Item via Bluetooth Thermal Langsung dari Tablet Android**:
+1. **Perbaikan Ganti Shift / Closing Kasir (tombol "Kas" tidak lagi mati/disabled)**:
+   - Tombol **Kas / Tutup Kas** di layar Kasir/POS sebelumnya tampak *disabled* (abu-abu) saat status sesi kas belum terbaca atau ketika sesi masih terikat perangkat lain, sehingga kasir tidak bisa melakukan *closing pergantian shift*.
+   - Sekarang tombol tersebut **selalu aktif** dan menjadi **"Cek Kas"** saat status belum terbaca, serta memeriksa ulang status sesi saat sesi masih di perangkat lain — kasir selalu punya jalan untuk menutup shift tanpa terkunci.
+   - Menu aksi mobile juga disamakan: item kas selalu bisa ditekan, dan saat sesi di perangkat lain diarahkan ke pemeriksaan ulang (bukan dialog Buka Kas polos yang menyesatkan).
+2. **Sinkronisasi Otomatis Stok Produk & Stok Rak Seketika Setelah Retur Penjualan / Koreksi Nota**:
+   - Menyegarkan otomatis tampilan sisa stok di layar **Produk** dan **Kasir / POS** setelah Retur Penjualan, Retur Pembelian, Kulakan, atau Koreksi Transaksi, tanpa perlu menekan tombol *Sinkron Produk* secara manual.
+3. **Cetak Struk, Laporan Tutup Kas & Rekap Item via Bluetooth Thermal Langsung dari Tablet Android**:
    - Dukungan native **Bluetooth Thermal ESC/POS (58mm & 80mm)** langsung dari aplikasi Android serta filter **Pejuang Banat Cirebon 1** pada modul Pelanggan & Saldo Voucher tetap disertakan penuh.
 
 ### Daftar Artefak & Checksum SHA-256
@@ -631,7 +634,7 @@ if (-not $SkipPush) {
     $diffExit = Invoke-NativeCommand -AllowNonZeroExit -Quiet -Command { & git diff --cached --quiet }
     if ($diffExit -eq 1) {
         $pesanCommit = if ([string]::IsNullOrWhiteSpace($Catatan)) {
-            "release(albahjah,nahl): v$versi+$buildNo perbaikan sinkronisasi otomatis stok produk & rak setelah retur penjualan (exe+apk)"
+            "release(albahjah,nahl): v$versi+$buildNo perbaikan ganti shift/closing kasir (tombol Kas/Cek Kas selalu aktif) + sinkronisasi stok retur (exe+apk)"
         } else {
             "release(albahjah,nahl): v$versi+$buildNo $($Catatan.Trim())"
         }
@@ -711,23 +714,23 @@ $teksLinkWa = ($blokLinkWa -join "`r`n").Trim()
 
 $waText = @"
 Wa'alaikumussalam warahmatullahi wabarakatuh,
-Terima kasih banyak Mba Evicha atas laporannya beserta foto struk nota *AB2612161032560VNQ* (*DEL MONTE SACHET EXTRA HOT 9G - 8 pcs*).
+Terima kasih atas laporannya terkait *kasir yang tidak bisa ganti shift / closing* (tombol *Kas* tampak *disabled* abu-abu).
 
-Alhamdulillah sudah kami periksa secara menyeluruh dan langsung kami perbaiki. Berikut penjelasan singkat serta langkah mudah yang perlu dilakukan di toko:
+Alhamdulillah sudah kami periksa secara menyeluruh dan langsung kami perbaiki. Berikut penjelasan singkat serta langkah mudah untuk pembaruan di toko:
 
-1. *Mengapa sebelumnya stok masih tampil -8 setelah diretur?*
-- Saat nota penjualan tersebut diretur, pencatatan retur dan pengurangan nilai *Kasbon Divisi* untuk pelanggan *COFFEEQU PUSAT* sebenarnya sudah berhasil masuk ke sistem.
-- Namun, pada versi sebelumnya, angka sisa stok barang di daftar *Produk* & *Kasir* belum langsung ikut bertambah otomatis pada saat yang sama setelah retur disimpan, sehingga di layar masih terlihat angka sebelum retur (*-8*).
+1. *Mengapa tombol ganti shift / closing sebelumnya tampak tidak aktif?*
+- Pada versi sebelumnya, tombol *Kas / Tutup Kas* di layar Kasir/POS bisa menjadi *disabled* (abu-abu) ketika status sesi kas belum selesai dibaca sistem, atau ketika sesi kas masih terikat (tercatat) pada perangkat lain — sehingga kasir tidak punya tombol untuk menutup shift.
+- Akibatnya kasir tampak "terkunci" dan tidak bisa melakukan *closing pergantian shift*.
 
 2. *Apa yang sudah kami perbaiki sekarang?*
-- Untuk nota *AB2612161032560VNQ* (*DEL MONTE SACHET EXTRA HOT 9G* sebanyak *8 pcs*) beserta transaksi retur lainnya yang sudah sempat diinput, angka stoknya di pusat data sudah kami selaraskan kembali sehingga bertambah *+8* sesuai jumlah barang yang diretur.
-- Pada pembaruan aplikasi *Versi $versi (build $buildNo)* di bawah ini (baik untuk Komputer/Laptop Windows maupun Tablet/HP Android di *Toko Al-Bahjah* dan *TokoQu An-Nahl*), setiap kali Supervisor/Admin melakukan *Retur Penjualan*, *Ubah Retur*, *Hapus Retur*, maupun *Koreksi Nota*, angka stok barang di menu *Produk*, *Stok Rak*, dan layar *Kasir* langsung berubah otomatis saat itu juga.
+- Tombol *Kas / Tutup Kas* kini *selalu aktif*: saat status masih dimuat, tombol berubah menjadi *"Cek Kas"* yang bisa ditekan untuk memeriksa ulang status sesi — tidak lagi mati total.
+- Saat sesi masih terikat perangkat lain, kasir langsung diarahkan untuk *memeriksa ulang status* dan melihat petunjuk/tombol *Lanjutkan Sesi Kas* bila diizinkan, sehingga selalu ada jalan keluar untuk menutup shift.
+- Perbaikan ini berlaku serentak di aplikasi *Desktop Windows (.exe)* maupun *Tablet/HP Android (.apk)* untuk *Toko Al-Bahjah* dan *TokoQu An-Nahl*, pada *Versi $versi (build $buildNo)* di bawah ini.
 
-3. *Langkah mudah di komputer / tablet kasir:*
-- Untuk langsung melihat angka stok terbaru sekarang juga: buka menu *Master Data -> Produk*, lalu klik tombol *Sinkron Produk* di pojok kanan atas. Angka stok *DEL MONTE SACHET EXTRA HOT 9G* akan langsung terbarui.
-- Catatan penting saat input *Retur Penjualan* ke depan:
-  • Pastikan pilihan *"Kembalikan ke Stok"* tetap aktif/tercentang apabila barang yang dikembalikan kondisinya masih bagus dan layak dijual kembali (stok otomatis bertambah).
-  • Matikan centang *"Kembalikan ke Stok"* hanya jika barang yang diretur dalam kondisi rusak/bocor/kedaluwarsa agar tidak ikut terhitung sebagai stok layak jual di kasir.
+3. *Langkah mudah setelah pembaruan:*
+- Buka layar *Kasir / POS*. Tekan tombol *Kas* (atau *Cek Kas* / *Tutup Kas* sesuai status) di baris atas.
+- Bila muncul pesan "Kas aktif di perangkat lain", pilih *Periksa Ulang Status Kas*; bila disediakan tombol *Lanjutkan Sesi Kas di Perangkat Ini*, gunakan untuk mengambil alih sesi.
+- Setelah sesi terbuka di perangkat ini, kasir dapat menutup shift seperti biasa melalui *Tutup Kas*.
 
 4. *Link Update Aplikasi Resmi (Komputer Windows & Tablet/HP Android - Versi $versi build $buildNo)*:
 $teksLinkWa
@@ -736,11 +739,11 @@ $teksLinkWa
 - *Komputer / Laptop Windows*: Klik tombol *Perbarui Otomatis* di bagian bawah aplikasi, atau tutup aplikasi POS lalu jalankan file *Setup .exe* di atas sampai selesai.
 - *Tablet / HP Android*: Unduh file *.apk* dari tautan di atas lalu buka untuk memasang pembaruan.
 
-Silakan dicoba klik *Sinkron Produk* untuk mengecek stok item Del Monte tadi ya Mba Evicha. Apabila masih ada angka stok yang dirasa belum sesuai, silakan kabari kembali. Jazakumullahu khairan.
+Silakan dicoba kembali aksi *ganti shift / closing* pada kasir yang sebelumnya terkendala. Apabila masih ada kendala, silakan kabari kembali. Jazakumullahu khairan.
 "@
 
 $waFile    = Join-Path $repoRoot '.tmp-wa-reply-albahjah-nahl.txt'
-$waDocFile = Join-Path $repoRoot 'WA_BALASAN_MBA_EVICHA.txt'
+$waDocFile = Join-Path $repoRoot 'WA_BALASAN_GANTI_SHIFT_CLOSING.txt'
 [System.IO.File]::WriteAllText($waFile, $waText, (New-Object System.Text.UTF8Encoding($false)))
 [System.IO.File]::WriteAllText($waDocFile, $waText, (New-Object System.Text.UTF8Encoding($false)))
 try { Set-Clipboard -Value $waText } catch {}
