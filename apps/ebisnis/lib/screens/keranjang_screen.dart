@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:core_db/core_db.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:core_device/core_device.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -4680,7 +4681,7 @@ class _DialogPilihMemberState extends State<_DialogPilihMember> {
   Future<void> _muatTransaksiTerbaru() async {
     try {
       final hasil = await ApiClient.instance.aksi('anggota_transaksi_terbaru',
-          {'id_toko': Sesi.instance.tokoId, 'limit': 10});
+          {'id_toko': Sesi.instance.idTokoTerpilih, 'limit': 10});
       final arr = (hasil['data'] as List?) ?? [];
       if (mounted && _controller.text.trim().isEmpty) {
         setStateIfMounted(() {
@@ -4742,6 +4743,14 @@ class _DialogPilihMemberState extends State<_DialogPilihMember> {
         });
       }
     } catch (_) {
+      try {
+        final sp = await SharedPreferences.getInstance();
+        final tokoKini = '${Sesi.instance.idTokoTerpilih ?? 'semua'}';
+        if (sp.getString('anggota_cache_toko_id_aktif') != tokoKini) {
+          await CoreDb.instance.kosongkanAnggotaCache();
+          await sp.setString('anggota_cache_toko_id_aktif', tokoKini);
+        }
+      } catch (_) {}
       final cache = await CoreDb.instance.cariAnggotaCache(kataKunci);
       if (mounted) {
         setStateIfMounted(() {

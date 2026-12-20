@@ -339,15 +339,27 @@ class _GerbangAwalState extends State<_GerbangAwal> {
   Future<void> _bukaUnduhan() async {
     final info = _infoUpdate;
     if (info == null) return;
+    final navCtx = kunciNavigatorUtama.currentContext ?? context;
     if (defaultTargetPlatform == TargetPlatform.windows &&
         (info.urlPaketWindows != null || info.urlExe != null)) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      ScaffoldMessenger.of(navCtx).showSnackBar(
         const SnackBar(
             content: Text(
                 'Mengunduh dan memasang pembaruan otomatis. Aplikasi akan terbuka kembali sesaat lagi...')),
       );
       final dipasang = await PengaturanUpdate.instance
           .cobaPasangOtomatis(info, paksaKlikPengguna: true)
+          .catchError((_) => false);
+      if (dipasang) return;
+    }
+    if (defaultTargetPlatform == TargetPlatform.android &&
+        info.urlApk != null) {
+      final dipasang = await PengaturanUpdate.instance
+          .pasangUpdateAndroidInteraktif(
+            navCtx,
+            info,
+            assetKeyword: AppProductProfile.aktif.updateAssetKeyword,
+          )
           .catchError((_) => false);
       if (dipasang) return;
     }
@@ -397,7 +409,9 @@ class _GerbangAwalState extends State<_GerbangAwal> {
                     TextButton(
                         onPressed: _bukaUnduhan,
                         child: Text(
-                            defaultTargetPlatform == TargetPlatform.windows
+                            (defaultTargetPlatform == TargetPlatform.windows ||
+                                    defaultTargetPlatform ==
+                                        TargetPlatform.android)
                                 ? 'Perbarui Otomatis'
                                 : 'Unduh',
                             style: const TextStyle(

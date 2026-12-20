@@ -175,4 +175,19 @@ void main() {
     );
     expect(info, isNull);
   });
+
+  test('AndroidUpdatePackage menolak URL APK milik varian lain secara fail-closed',
+      () async {
+    await expectLater(
+      AndroidUpdatePackage.unduhDanVerifikasiApk(
+        urlApk:
+            'https://example.test/releases/TokoQu-Al-Bahjah-An-Nahl-1.34.163.apk',
+        sha256Diharapkan: null,
+        versi: '1.34.163',
+        direktoriTujuan: 'C:/nonexistent_tmp_test',
+        assetKeyword: 'albahjah',
+      ),
+      throwsA(isA<FormatException>()),
+    );
+  });
 }

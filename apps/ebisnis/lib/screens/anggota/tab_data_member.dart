@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../api_client.dart';
 import '../../models.dart';
 import '../../services/master_offline.dart';
@@ -84,8 +85,26 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
   int _versiPerubahan = 0;
 
   static const _pageSize = 15;
+  static const _kunciPrefTokoAnggotaCache = 'anggota_cache_toko_id_aktif';
 
   bool _sinkronAwalSudahDicoba = false;
+
+  /// Memastikan `anggota_cache` lokal di SQLite selalu berasal dari toko yang
+  /// sedang dipilih di bilah atas. Bila pengguna multi-toko berpindah dari
+  /// `Toko Al-Bahjah Cirebon` ke `TokoQu Banat` (atau sebaliknya), isi
+  /// `anggota_cache` lama langsung dikosongkan agar tidak ada satu pun member
+  /// Banin/Banat lintas toko yang bocor ke tampilan lokal maupun mode offline.
+  Future<void> _pastikanCacheAnggotaSesuaiTokoAktif() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final tokoKini = '${Sesi.instance.idTokoTerpilih ?? 'semua'}';
+      final tokoCacheLama = sp.getString(_kunciPrefTokoAnggotaCache);
+      if (tokoCacheLama != tokoKini) {
+        await CoreDb.instance.kosongkanAnggotaCache();
+        await sp.setString(_kunciPrefTokoAnggotaCache, tokoKini);
+      }
+    } catch (_) {}
+  }
 
   @override
   void initState() {
@@ -106,6 +125,7 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
       _memuat = true;
       _pesanError = null;
     });
+    await _pastikanCacheAnggotaSesuaiTokoAktif();
     try {
       await Future.wait(
           [_muatDaftar(), _muatJenis(), _muatTipe(), _muatStatistik()]);
@@ -150,6 +170,7 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
       }
       // Lalu server: emisi snapshot dilewati bila cache penuh sudah tampil
       // (snapshot hanya 1 halaman dan akan menutupi tampilan penuh).
+      final kunciTokoCache = '${Sesi.instance.idTokoTerpilih ?? 'semua'}';
       await MasterOffline.daftarCacheDulu(
           'anggota_list',
           {
@@ -159,7 +180,7 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
             'page': _halaman,
             'page_size': _pageSize
           },
-          'master:anggota', onData: (hasil) {
+          'master:anggota:$kunciTokoCache', onData: (hasil) {
         if (!mounted) return;
         final dariServer = hasil['dariServer'] == true;
         if (!dariServer && pakaiCachePenuh) return;
@@ -233,8 +254,9 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
 
   Future<void> _muatStatistik() async {
     try {
+      final kunciTokoCache = '${Sesi.instance.idTokoTerpilih ?? 'semua'}';
       final hasil = await MasterOffline.objekDenganCache(
-          'anggota_statistik', const {}, 'anggota_statistik');
+          'anggota_statistik', const {}, 'anggota_statistik:$kunciTokoCache');
       if (mounted) {
         setStateIfMounted(() {
           _statistik = hasil;

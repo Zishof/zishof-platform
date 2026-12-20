@@ -2099,6 +2099,18 @@ class CoreDb {
     });
   }
 
+  /// Mengosongkan tabel `anggota_cache` lokal saat pengguna multi-toko berpindah
+  /// toko aktif/filter toko di bilah atas (misalnya dari `Toko Al-Bahjah Cirebon`
+  /// ke `TokoQu Banat` atau sebaliknya).
+  ///
+  /// Mencegah kebocoran member lintas cakupan toko pada mode cache/offline
+  /// sebelum daftar member toko baru selesai disinkronkan dari server.
+  Future<void> kosongkanAnggotaCache() async {
+    await _jalankanDenganPemulihanMisuse((database) async {
+      await database.delete('anggota_cache');
+    });
+  }
+
   /// Jumlah member di cache offline (opsional berfilter kata kunci, filter
   /// SAMA dgn [cariAnggotaCache]) -- 0 tanpa filter berarti belum pernah
   /// sinkron awal (pemicu progress bar hidrasi pertama di layar Pelanggan);

@@ -259,7 +259,7 @@ class _AnggotaTabTopupState extends State<AnggotaTabTopup> with JejakGalat {
             'page': _halaman,
             'page_size': _pageSize,
           },
-          'master:deposit_topup', onData: (hasil) {
+          'master:deposit_topup:${Sesi.instance.idTokoTerpilih ?? 'semua'}', onData: (hasil) {
         if (!mounted) return;
         setStateIfMounted(() {
           _daftar = _diff.terapkan(hasil);

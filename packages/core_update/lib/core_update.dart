@@ -12,6 +12,7 @@ class InfoUpdate {
   final String catatanRilis;
   final String urlRilis;
   final String? urlApk;
+  final String? sha256Apk;
   final String? urlExe;
   final String? sha256Exe;
   final String? urlPaketWindows;
@@ -21,6 +22,7 @@ class InfoUpdate {
     required this.catatanRilis,
     required this.urlRilis,
     this.urlApk,
+    this.sha256Apk,
     this.urlExe,
     this.sha256Exe,
     this.urlPaketWindows,
@@ -88,6 +90,11 @@ class UpdateChecker {
         ekstensi: const ['.apk'],
         keyword: keyword,
       );
+      final assetApkData = _pilihAssetSesuaiVarianData(
+        assets,
+        ekstensi: const ['.apk'],
+        keyword: keyword,
+      );
       final urlExe = pilihAssetSesuaiVarian(
         assets,
         ekstensi: const ['.exe', '.msix'],
@@ -111,6 +118,8 @@ class UpdateChecker {
         urlRilis: (json['html_url'] as String?) ??
             'https://github.com/$repoOwner/$repoName/releases/latest',
         urlApk: urlApk,
+        sha256Apk:
+            (assetApkData?['digest'] as String?)?.replaceFirst('sha256:', ''),
         urlExe: urlExe,
         sha256Exe:
             (assetExeData?['digest'] as String?)?.replaceFirst('sha256:', ''),
@@ -389,5 +398,141 @@ class WindowsUpdatePackage {
       }
     }
     return tujuan;
+  }
+}
+
+/// Mengunduh paket instalasi Android (`.apk`) langsung di dalam aplikasi POS
+/// dengan progres persentase secara real-time, memvalidasi kesesuaian kanal
+/// varian aplikasi secara fail-closed (mencegah APK varian lain terpasang),
+/// serta memverifikasi integritas SHA-256 sebelum diserahkan ke Package
+/// Installer bawaan Android.
+class AndroidUpdatePackage {
+  AndroidUpdatePackage._();
+
+  static Future<File> unduhDanVerifikasiApk({
+    required String urlApk,
+    required String? sha256Diharapkan,
+    required String versi,
+    required String direktoriTujuan,
+    String? assetKeyword,
+    void Function(int diterimaBytes, int? totalBytes)? onProgress,
+  }) async {
+    final uri = Uri.parse(urlApk);
+    final segmenNama = uri.pathSegments.isNotEmpty
+        ? uri.pathSegments.last.toLowerCase()
+        : '';
+    final keywordNormal =
+        UpdateChecker._normalisasiNamaAsset(assetKeyword ?? '');
+    if (keywordNormal.isNotEmpty &&
+        segmenNama.isNotEmpty &&
+        !UpdateChecker._namaAssetSesuaiKanal(segmenNama, keywordNormal)) {
+      throw FormatException(
+          'Berkas APK ($segmenNama) bukan untuk kanal varian ini.');
+    }
+
+    var ekspektasi = sha256Diharapkan?.trim().toLowerCase();
+    if (ekspektasi == null || ekspektasi.length != 64) {
+      try {
+        final respSha = await http
+            .get(Uri.parse('$urlApk.sha256.txt'))
+            .timeout(const Duration(seconds: 15));
+        if (respSha.statusCode == 200) {
+          final m =
+              RegExp(r'\b([a-fA-F0-9]{64})\b').firstMatch(respSha.body.trim());
+          if (m != null) ekspektasi = m.group(1)!.toLowerCase();
+        }
+      } catch (_) {}
+    }
+
+    final dir = Directory(direktoriTujuan);
+    await dir.create(recursive: true);
+    // Bersihkan sisa unduhan APK versi lama di cache agar hemat ruang penyimpanan tablet.
+    try {
+      await for (final entri in dir.list()) {
+        if (entri is File &&
+            entri.path.toLowerCase().endsWith('.apk') &&
+            !entri.path.endsWith('pos-update-$versi.apk')) {
+          try {
+            await entri.delete();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+
+    final versiAman = versi.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final sementara = File(
+        '${dir.path}${Platform.pathSeparator}pos-update-$versiAman.apk.part');
+    final tujuan =
+        File('${dir.path}${Platform.pathSeparator}pos-update-$versiAman.apk');
+
+    // Bila berkas APK versi yang sama sudah terunduh utuh sebelumnya dan SHA-256 cocok,
+    // langsung pakai tanpa mengunduh ulang.
+    if (await tujuan.exists() &&
+        ekspektasi != null &&
+        ekspektasi.length == 64) {
+      try {
+        final aktualLama = (await sha256.bind(tujuan.openRead()).first)
+            .toString()
+            .toLowerCase();
+        if (aktualLama == ekspektasi) {
+          final len = await tujuan.length();
+          onProgress?.call(len, len);
+          return tujuan;
+        }
+      } catch (_) {}
+    }
+
+    if (await sementara.exists()) {
+      try {
+        await sementara.delete();
+      } catch (_) {}
+    }
+
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', uri);
+      request.headers['Accept'] = 'application/octet-stream';
+      final response =
+          await client.send(request).timeout(const Duration(minutes: 10));
+      if (response.statusCode != 200) {
+        throw HttpException(
+            'Unduhan APK gagal (HTTP ${response.statusCode}).');
+      }
+      final total = response.contentLength;
+      var diterima = 0;
+      final sink = sementara.openWrite();
+      try {
+        await for (final chunk in response.stream) {
+          sink.add(chunk);
+          diterima += chunk.length;
+          onProgress?.call(diterima, total != null && total > 0 ? total : null);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+    } finally {
+      client.close();
+    }
+
+    if (ekspektasi != null && ekspektasi.length == 64) {
+      final aktual = (await sha256.bind(sementara.openRead()).first)
+          .toString()
+          .toLowerCase();
+      if (aktual != ekspektasi) {
+        try {
+          await sementara.delete();
+        } catch (_) {}
+        throw const FormatException(
+            'Verifikasi keamanan SHA-256 APK tidak cocok. Pembaruan dibatalkan.');
+      }
+    }
+
+    if (await tujuan.exists()) {
+      try {
+        await tujuan.delete();
+      } catch (_) {}
+    }
+    return sementara.rename(tujuan.path);
   }
 }

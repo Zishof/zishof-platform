@@ -189,6 +189,12 @@ class ApiClient {
       namaAksi.startsWith('mutasi_') ||
       namaAksi.startsWith('hutang_') ||
       namaAksi.startsWith('deposit_') ||
+      namaAksi.startsWith('anggota_') ||
+      namaAksi.startsWith('penyesuaian_saldo_') ||
+      namaAksi == 'cari_member' ||
+      namaAksi == 'saldo_member' ||
+      namaAksi == 'topup_saldo' ||
+      namaAksi == 'pencairan_diskon_saldo_member' ||
       namaAksi == 'ringkasan' ||
       namaAksi == 'batal_pesanan' ||
       namaAksi == 'batalkan_transaksi' ||
@@ -321,6 +327,10 @@ class ApiClient {
     'ga_inventaris_pengajuan_simpan',
     'hrd_pegawai_tenant_tautkan',
     'hrd_kehadiran_daftar',
+    'cari_member',
+    'saldo_member',
+    'topup_saldo',
+    'pencairan_diskon_saldo_member',
   };
 
   static bool _nilaiTokoValid(Object? nilai) {
@@ -418,7 +428,9 @@ class ApiClient {
       namaAksi.startsWith('cara_bayar_') ||
       namaAksi.startsWith('mutasi_') ||
       namaAksi.startsWith('hutang_') ||
-      namaAksi.startsWith('deposit_');
+      namaAksi.startsWith('deposit_') ||
+      namaAksi.startsWith('anggota_') ||
+      namaAksi.startsWith('penyesuaian_saldo_');
 
   /// Nama field yang isinya TIDAK BOLEH ikut tercatat di log teknis.
   ///

@@ -22,6 +22,7 @@ import '../services/layar_pelanggan_broadcaster.dart';
 import '../services/layar_pelanggan_launcher.dart';
 import '../services/pengaturan_laci.dart';
 import '../services/pengaturan_shift_otomatis.dart';
+import '../services/pengaturan_update.dart';
 import '../services/pesanan_poller.dart';
 import '../services/simpan_gambar_local_first.dart';
 import '../services/sinkron_stok_opname.dart';
@@ -2312,22 +2313,39 @@ class _KasirScreenState extends State<KasirScreen> {
       }
       await showDialog(
         context: context,
-        builder: (_) => AlertDialog(
+        builder: (dialogCtx) => AlertDialog(
           title: Text('Versi ${hasil.versi} Tersedia'),
           content: Text(hasil.catatanRilis.isEmpty
               ? 'Versi baru telah dirilis.'
               : hasil.catatanRilis),
           actions: [
             TextButton(
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: () => Navigator.of(dialogCtx).pop(),
                 child: const Text('Nanti')),
             ElevatedButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-                launchUrl(Uri.parse(urlVarian),
+              onPressed: () async {
+                Navigator.of(dialogCtx).pop();
+                if (defaultTargetPlatform == TargetPlatform.android &&
+                    hasil.urlApk != null) {
+                  final ok = await PengaturanUpdate.instance
+                      .pasangUpdateAndroidInteraktif(
+                        context,
+                        hasil,
+                        assetKeyword: AppVariant.updateAssetKeyword,
+                      )
+                      .catchError((_) => false);
+                  if (ok) return;
+                } else if (defaultTargetPlatform == TargetPlatform.windows &&
+                    (hasil.urlExe != null || hasil.urlPaketWindows != null)) {
+                  final ok = await PengaturanUpdate.instance
+                      .cobaPasangOtomatis(hasil, paksaKlikPengguna: true)
+                      .catchError((_) => false);
+                  if (ok) return;
+                }
+                await launchUrl(Uri.parse(urlVarian),
                     mode: LaunchMode.externalApplication);
               },
-              child: const Text('Unduh'),
+              child: const Text('Perbarui Otomatis'),
             ),
           ],
         ),

@@ -356,6 +356,7 @@ class _TokoKelolaScreenState extends State<TokoKelolaScreen> {
   Widget _kartuToko(Map<String, dynamic> t) {
     final aktif = t['aktif'] == true;
     final demo = t['toko_demo'] == true;
+    final cakupanRingkas = '${t['cakupanRingkasan'] ?? ''}'.trim();
     final unit = normalisasiUnitUsahaToko(t['unit_usaha'])
         .map((e) => e['label']!)
         .toList();
@@ -380,6 +381,14 @@ class _TokoKelolaScreenState extends State<TokoKelolaScreen> {
             Text(unit.isEmpty
                 ? 'Unit usaha: belum dipilih'
                 : 'Unit usaha: ${unit.join(', ')}'),
+            if (cakupanRingkas.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  'Cakupan Member & Voucher: $cakupanRingkas',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
             if (!aktif || demo)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
@@ -484,6 +493,9 @@ class _FormTokoDialogState extends State<_FormTokoDialog> {
   int? _akunModalAwalId;
   int? _akunLabaDitahanId;
   List<Map<String, dynamic>> _akun = [];
+  late String _cakupanMode;
+  late final TextEditingController _cakupanCabang;
+  late bool _cakupanHanyaPejuang;
 
   @override
   void initState() {
@@ -504,6 +516,24 @@ class _FormTokoDialogState extends State<_FormTokoDialog> {
     _akunPiutangId = (a?['akun_piutang_id'] as num?)?.toInt();
     _akunModalAwalId = (a?['akun_modal_awal_id'] as num?)?.toInt();
     _akunLabaDitahanId = (a?['akun_laba_ditahan_id'] as num?)?.toInt();
+    final modeRaw =
+        '${a?['cakupanPejuangMode'] ?? a?['cakupan_pejuang_mode'] ?? 'SEMUA'}'
+            .trim()
+            .toUpperCase();
+    _cakupanMode = const [
+      'SEMUA',
+      'HANYA_PUTRI_CABANG',
+      'HANYA_PUTRA_CABANG',
+      'KECUALIKAN_PUTRI_CABANG',
+      'KECUALIKAN_PUTRA_CABANG',
+    ].contains(modeRaw)
+        ? modeRaw
+        : 'SEMUA';
+    _cakupanCabang = TextEditingController(
+        text:
+            '${a?['cakupanPejuangCabang'] ?? a?['cakupan_pejuang_cabang'] ?? ''}');
+    _cakupanHanyaPejuang = a?['cakupanHanyaPejuang'] == true ||
+        a?['cakupan_hanya_pejuang'] == true;
     _muatAkun();
   }
 
@@ -541,6 +571,9 @@ class _FormTokoDialogState extends State<_FormTokoDialog> {
       'akun_piutang_id': _akunPiutangId ?? 0,
       'akun_modal_awal_id': _akunModalAwalId ?? 0,
       'akun_laba_ditahan_id': _akunLabaDitahanId ?? 0,
+      'cakupan_pejuang_mode': _cakupanMode,
+      'cakupan_pejuang_cabang': _cakupanCabang.text.trim(),
+      'cakupan_hanya_pejuang': _cakupanHanyaPejuang,
     });
   }
 
@@ -549,6 +582,7 @@ class _FormTokoDialogState extends State<_FormTokoDialog> {
     _kode.dispose();
     _nama.dispose();
     _keterangan.dispose();
+    _cakupanCabang.dispose();
     super.dispose();
   }
 
@@ -599,6 +633,60 @@ class _FormTokoDialogState extends State<_FormTokoDialog> {
                   title: const Text('Toko demo (target data contoh)'),
                   value: _tokoDemo,
                   onChanged: (v) => setState(() => _tokoDemo = v)),
+              const Divider(),
+              const Text('Cakupan Member & Voucher Pejuang',
+                  style: TextStyle(fontWeight: FontWeight.w600)),
+              const Text(
+                  'Batasi member & voucher Pejuang yang tampil serta dihitung di laporan toko ini.',
+                  style: TextStyle(fontSize: 12)),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: _cakupanMode,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    labelText: 'Mode Cakupan Member & Voucher'),
+                items: const [
+                  DropdownMenuItem(
+                      value: 'SEMUA',
+                      child: Text('Semua Member & Voucher',
+                          overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(
+                      value: 'HANYA_PUTRI_CABANG',
+                      child: Text('Hanya Banat / Putri Cabang Tertentu',
+                          overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(
+                      value: 'HANYA_PUTRA_CABANG',
+                      child: Text('Hanya Banin / Putra Cabang Tertentu',
+                          overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(
+                      value: 'KECUALIKAN_PUTRI_CABANG',
+                      child: Text(
+                          'Kecualikan Pejuang Banat / Putri Cabang Tertentu',
+                          overflow: TextOverflow.ellipsis)),
+                  DropdownMenuItem(
+                      value: 'KECUALIKAN_PUTRA_CABANG',
+                      child: Text(
+                          'Kecualikan Pejuang Banin / Putra Cabang Tertentu',
+                          overflow: TextOverflow.ellipsis)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _cakupanMode = v);
+                },
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _cakupanCabang,
+                decoration: const InputDecoration(
+                  labelText: 'Nama Cabang / Unit Induk',
+                  hintText: 'Contoh: CIREBON 1',
+                ),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Khusus Pejuang / Pegawai saja'),
+                value: _cakupanHanyaPejuang,
+                onChanged: (v) => setState(() => _cakupanHanyaPejuang = v),
+              ),
               const Divider(),
               const Text('Akun Akuntansi Outlet',
                   style: TextStyle(fontWeight: FontWeight.w600)),

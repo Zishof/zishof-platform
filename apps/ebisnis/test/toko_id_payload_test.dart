@@ -272,4 +272,37 @@ void main() {
       expect(p.containsKey('toko_id'), isFalse);
     });
   });
+
+  group('isolasi cakupan member & voucher per toko', () {
+    test(
+        'seluruh aksi member, voucher, topup, dan penyesuaian saldo menyisipkan toko_id terpilih',
+        () {
+      Sesi.instance
+        ..bolehSemuaToko = true
+        ..tokoFilter = 14
+        ..tokoId = 1;
+      for (final aksi in const [
+        'anggota_list',
+        'anggota_sync_list',
+        'anggota_statistik',
+        'anggota_transaksi_terbaru',
+        'cari_member',
+        'saldo_member',
+        'topup_saldo',
+        'deposit_list',
+        'mutasi_tabungan_list',
+        'pencairan_diskon_saldo_member',
+        'penyesuaian_saldo_cek',
+        'penyesuaian_saldo_simpan',
+        'penyesuaian_saldo_cutoff_massal',
+        'penyesuaian_saldo_rekonsiliasi_minus',
+        'penyesuaian_saldo_daftar',
+      ]) {
+        final p = ApiClient.susunPayload(aksi, null);
+        expect(p['toko_id'], 14, reason: aksi);
+        expect(p['tokoId'], 14, reason: aksi);
+        expect(ApiClient.aksiMemakaiTokoId(aksi), isTrue, reason: aksi);
+      }
+    });
+  });
 }

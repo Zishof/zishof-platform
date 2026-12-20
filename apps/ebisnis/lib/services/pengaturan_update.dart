@@ -1,7 +1,13 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:core_update/core_update.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../product_profile.dart';
 
 /// Preferensi dan pemasang pembaruan komponen Windows.
 ///
@@ -19,6 +25,8 @@ class PengaturanUpdate {
   static const _kOtomatis = 'update_komponen_otomatis';
   static const _kPercobaanVersi = 'update_percobaan_versi';
   static const _kPercobaanWaktu = 'update_percobaan_waktu';
+  static const MethodChannel _apkChannel =
+      MethodChannel('id.zishof.ebisnis/apk_updater');
 
   bool otomatis = true;
 
@@ -77,6 +85,203 @@ class PengaturanUpdate {
       return true;
     }
     return false;
+  }
+
+  /// Mengunduh APK versi terbaru langsung di dalam aplikasi POS Android dengan
+  /// indikator progres persentase real-time, memverifikasi SHA-256 & kesesuaian
+  /// varian, lalu langsung membuka pemasang paket bawaan Android tanpa perlu
+  /// berpindah ke browser atau mencari file di folder Downloads.
+  Future<bool> pasangUpdateAndroidInteraktif(
+    BuildContext context,
+    InfoUpdate info, {
+    String? assetKeyword,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+    final urlApk = info.urlApk;
+    if (urlApk == null || urlApk.trim().isEmpty) return false;
+
+    final progressNotifier = ValueNotifier<_StatusUnduhApk>(
+      _StatusUnduhApk(
+        tahap: 'Menyiapkan unduhan pembaruan v${info.versi}...',
+        rasio: null,
+      ),
+    );
+
+    if (!context.mounted) return false;
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogCtx) => PopScope(
+          canPop: false,
+          child: ValueListenableBuilder<_StatusUnduhApk>(
+            valueListenable: progressNotifier,
+            builder: (_, st, __) => AlertDialog(
+              title: Row(
+                children: [
+                  const Icon(Icons.system_update, size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text('Memperbarui ke v${info.versi}')),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(st.tahap),
+                  const SizedBox(height: 14),
+                  LinearProgressIndicator(value: st.rasio),
+                  if (st.detailUkuran.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      st.detailUkuran,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    File? fileApk;
+    try {
+      final cacheDir = await _apkChannel
+              .invokeMethod<String>('getCacheUpdateDir') ??
+          '${Directory.systemTemp.path}${Platform.pathSeparator}apk_updates';
+      fileApk = await AndroidUpdatePackage.unduhDanVerifikasiApk(
+        urlApk: urlApk,
+        sha256Diharapkan: info.sha256Apk,
+        versi: info.versi,
+        direktoriTujuan: cacheDir,
+        assetKeyword:
+            assetKeyword ?? AppProductProfile.aktif.updateAssetKeyword,
+        onProgress: (diterima, total) {
+          final mbDiterima = (diterima / (1024 * 1024)).toStringAsFixed(1);
+          if (total != null && total > 0) {
+            final rasio = (diterima / total).clamp(0.0, 1.0);
+            final persen = (rasio * 100).round();
+            final mbTotal = (total / (1024 * 1024)).toStringAsFixed(1);
+            progressNotifier.value = _StatusUnduhApk(
+              tahap: 'Mengunduh pembaruan aplikasi... $persen%',
+              rasio: rasio,
+              detailUkuran: '$mbDiterima MB / $mbTotal MB',
+            );
+          } else {
+            progressNotifier.value = _StatusUnduhApk(
+              tahap: 'Mengunduh pembaruan aplikasi...',
+              rasio: null,
+              detailUkuran: '$mbDiterima MB terunduh',
+            );
+          }
+        },
+      );
+      progressNotifier.value = const _StatusUnduhApk(
+        tahap: 'Memverifikasi paket & menyiapkan pemasangan...',
+        rasio: 1.0,
+      );
+    } catch (e) {
+      if (context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unduhan pembaruan belum berhasil: $e')),
+        );
+      }
+      progressNotifier.dispose();
+      return false;
+    }
+
+    if (context.mounted) {
+      Navigator.of(context, rootNavigator: true).pop();
+    }
+    progressNotifier.dispose();
+
+    return _luncurkanInstallerAndroid(context, fileApk);
+  }
+
+  Future<bool> _luncurkanInstallerAndroid(
+    BuildContext context,
+    File fileApk,
+  ) async {
+    try {
+      final bolehPasang =
+          await _apkChannel.invokeMethod<bool>('canInstallPackages') ?? false;
+      if (!bolehPasang) {
+        if (!context.mounted) return false;
+        final bukaPengaturan = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Izinkan Pemasangan Update Sekali Saja'),
+            content: const Text(
+              'Paket pembaruan sudah selesai diunduh.\n\n'
+              'Pada pengaturan tablet yang terbuka berikutnya, aktifkan sakelar '
+              '"Izinkan dari sumber ini", lalu tekan tombol Kembali untuk langsung '
+              'melanjutkan pemasangan otomatis.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Buka Pengaturan & Lanjutkan'),
+              ),
+            ],
+          ),
+        );
+        if (bukaPengaturan != true) return false;
+
+        final menantiResume = Completer<void>();
+        final observer = _PengamatResumeIzinApk(() {
+          if (!menantiResume.isCompleted) menantiResume.complete();
+        });
+        WidgetsBinding.instance.addObserver(observer);
+        try {
+          await _apkChannel.invokeMethod<bool>('openInstallPermissionSettings');
+          await menantiResume.future.timeout(
+            const Duration(minutes: 3),
+            onTimeout: () {},
+          );
+        } finally {
+          WidgetsBinding.instance.removeObserver(observer);
+        }
+
+        final sudahDiizinkan =
+            await _apkChannel.invokeMethod<bool>('canInstallPackages') ?? false;
+        if (!sudahDiizinkan) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Izin pemasangan aplikasi belum diaktifkan. Ketuk Perbarui Otomatis kembali setelah mengaktifkan izin.',
+                ),
+              ),
+            );
+          }
+          return false;
+        }
+      }
+
+      final ok = await _apkChannel.invokeMethod<bool>(
+            'installApk',
+            <String, Object?>{'filePath': fileApk.path},
+          ) ??
+          false;
+      return ok;
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal membuka pemasang pembaruan: $e')),
+        );
+      }
+      return false;
+    }
   }
 
   Future<void> _jalankanHelperSetupExe(File setupExe) async {
@@ -213,5 +418,28 @@ try {
           mode: ProcessStartMode.detached);
     }
     exit(0);
+  }
+}
+
+class _StatusUnduhApk {
+  final String tahap;
+  final double? rasio;
+  final String detailUkuran;
+  const _StatusUnduhApk({
+    required this.tahap,
+    required this.rasio,
+    this.detailUkuran = '',
+  });
+}
+
+class _PengamatResumeIzinApk with WidgetsBindingObserver {
+  final VoidCallback onResumed;
+  _PengamatResumeIzinApk(this.onResumed);
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      onResumed();
+    }
   }
 }

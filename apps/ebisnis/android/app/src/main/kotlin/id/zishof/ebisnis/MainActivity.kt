@@ -6,18 +6,25 @@ import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
+import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.BufferedReader
+import java.io.File
+import java.io.FileNotFoundException
 import java.io.InputStreamReader
 import java.util.UUID
 
@@ -25,6 +32,7 @@ class MainActivity: FlutterActivity() {
     private val backupChannel = "id.zishof.ebisnis/persistent_transaction_backup"
     private val biometricChannel = "ais_mobile/biometric_capture"
     private val bluetoothPrinterChannel = "id.zishof.ebisnis/bluetooth_printer"
+    private val apkUpdaterChannel = "id.zishof.ebisnis/apk_updater"
 
     private val reqBluetoothPerm = 4102
     private var pendingBtPermResult: MethodChannel.Result? = null
@@ -191,6 +199,81 @@ class MainActivity: FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, apkUpdaterChannel)
+            .setMethodCallHandler { call, result ->
+                try {
+                    when (call.method) {
+                        "getCacheUpdateDir" -> {
+                            val dir = File(applicationContext.cacheDir, "apk_updates")
+                            if (!dir.exists()) dir.mkdirs()
+                            result.success(dir.absolutePath)
+                        }
+                        "canInstallPackages" -> {
+                            val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                packageManager.canRequestPackageInstalls()
+                            } else {
+                                true
+                            }
+                            result.success(allowed)
+                        }
+                        "openInstallPermissionSettings" -> {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                val intent = Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:${applicationContext.packageName}")
+                                )
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                startActivity(intent)
+                            }
+                            result.success(true)
+                        }
+                        "installApk" -> {
+                            val filePath = call.argument<String>("filePath")?.trim() ?: ""
+                            if (filePath.isEmpty()) {
+                                result.error("APK_INVALID_PATH", "Lokasi berkas APK kosong.", null)
+                                return@setMethodCallHandler
+                            }
+                            val apkFile = File(filePath)
+                            if (!apkFile.exists() || !apkFile.isFile) {
+                                result.error("APK_NOT_FOUND", "Berkas APK pembaruan tidak ditemukan.", null)
+                                return@setMethodCallHandler
+                            }
+                            val baseDir = File(applicationContext.cacheDir, "apk_updates").canonicalFile
+                            val targetCanonical = apkFile.canonicalFile
+                            if (!targetCanonical.path.startsWith(baseDir.path)) {
+                                result.error("APK_OUTSIDE_CACHE", "Berkas APK berada di luar direktori cache pembaruan.", null)
+                                return@setMethodCallHandler
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                                !packageManager.canRequestPackageInstalls()
+                            ) {
+                                result.error(
+                                    "APK_PERMISSION_REQUIRED",
+                                    "Izin pemasangan pembaruan aplikasi belum diaktifkan di pengaturan tablet.",
+                                    null
+                                )
+                                return@setMethodCallHandler
+                            }
+                            val apkUri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                Uri.parse("content://${applicationContext.packageName}.apk_updater_provider/${Uri.encode(targetCanonical.name)}")
+                            } else {
+                                Uri.fromFile(targetCanonical)
+                            }
+                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(installIntent)
+                            result.success(true)
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (e: Exception) {
+                    result.error("APK_UPDATER_ERR", e.message, null)
+                }
+            }
     }
 
     private fun resolveBluetoothAdapter(): BluetoothAdapter? {
@@ -301,4 +384,60 @@ class MainActivity: FlutterActivity() {
         }
         return null
     }
+}
+
+/**
+ * ContentProvider ringan & terisolasi khusus untuk menyerahkan berkas `.apk`
+ * hasil unduhan terverifikasi SHA-256 di `cacheDir/apk_updates` kepada Package
+ * Installer sistem Android (`content://<applicationId>.apk_updater_provider/<nama>.apk`)
+ * tanpa ketergantungan library eksternal.
+ */
+class ApkUpdateFileProvider : ContentProvider() {
+    override fun onCreate(): Boolean = true
+
+    private fun resolveSafeApkFile(uri: Uri): File {
+        val ctx = context ?: throw FileNotFoundException("Context belum siap")
+        val fileName = uri.lastPathSegment?.trim() ?: ""
+        if (fileName.isEmpty() || fileName.contains("..") || fileName.contains("/") || fileName.contains("\\")) {
+            throw FileNotFoundException("Nama berkas APK tidak valid")
+        }
+        val baseDir = File(ctx.cacheDir, "apk_updates").canonicalFile
+        val target = File(baseDir, fileName).canonicalFile
+        if (!target.path.startsWith(baseDir.path) || !target.exists() || !target.isFile) {
+            throw FileNotFoundException("Berkas APK tidak ditemukan")
+        }
+        return target
+    }
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?
+    ): Cursor {
+        val file = resolveSafeApkFile(uri)
+        val cols = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        val cursor = MatrixCursor(cols, 1)
+        val row = cursor.newRow()
+        for (col in cols) {
+            when (col) {
+                OpenableColumns.DISPLAY_NAME -> row.add(file.name)
+                OpenableColumns.SIZE -> row.add(file.length())
+                else -> row.add(null)
+            }
+        }
+        return cursor
+    }
+
+    override fun getType(uri: Uri): String = "application/vnd.android.package-archive"
+
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        val file = resolveSafeApkFile(uri)
+        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?): Int = 0
 }

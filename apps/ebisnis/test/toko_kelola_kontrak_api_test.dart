@@ -44,5 +44,22 @@ void main() {
         shell,
         contains(
             'if (kunci == MenuEBisnis.tokoKelola) return Sesi.instance.isAdmin;'));
+
+    // Kontrak Cakupan Member & Voucher Pejuang per Toko + Auto-Update APK Android.
+    expect(source, contains("'cakupan_pejuang_mode'"));
+    expect(source, contains("'cakupan_pejuang_cabang'"));
+    expect(source, contains("'cakupan_hanya_pejuang'"));
+
+    final konfigSrc =
+        File('lib/screens/konfigurasi_screen.dart').readAsStringSync();
+    expect(konfigSrc, contains("'cakupan_pejuang_mode'"));
+    expect(konfigSrc, contains("'HANYA_PUTRI_CABANG'"));
+    expect(konfigSrc, contains("'KECUALIKAN_PUTRI_CABANG'"));
+    expect(konfigSrc, contains('pasangUpdateAndroidInteraktif'));
+
+    final manifestSrc =
+        File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+    expect(manifestSrc, contains('android.permission.REQUEST_INSTALL_PACKAGES'));
+    expect(manifestSrc, contains('.ApkUpdateFileProvider'));
   });
 }

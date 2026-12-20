@@ -225,7 +225,7 @@ class _AnggotaTabMutasiTabunganState extends State<AnggotaTabMutasiTabungan>
             'sampai': DateFormat('yyyy-MM-dd').format(_sampai),
             if (_idAnggotaFilter != null) 'id_anggota': _idAnggotaFilter,
           },
-          'master:mutasi_tabungan:${DateFormat('yyyyMMdd').format(_dari)}-${DateFormat('yyyyMMdd').format(_sampai)}:${_idAnggotaFilter ?? 'semua'}',
+          'master:mutasi_tabungan:${Sesi.instance.idTokoTerpilih ?? 'semua'}:${DateFormat('yyyyMMdd').format(_dari)}-${DateFormat('yyyyMMdd').format(_sampai)}:${_idAnggotaFilter ?? 'semua'}',
           kolomKunci: 'barisId', onData: (hasil) {
         if (!mounted) return;
         setStateIfMounted(() {

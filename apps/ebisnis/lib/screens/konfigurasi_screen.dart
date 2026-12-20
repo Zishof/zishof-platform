@@ -3,10 +3,13 @@ import 'dart:io';
 import 'package:core_auth/core_auth.dart';
 import 'package:core_device/core_device.dart';
 import 'package:core_hw/core_hw.dart';
+import 'package:core_update/core_update.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:printing/printing.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../app_setting.dart';
 import '../app_variant.dart';
 import '../api_client.dart';
@@ -212,6 +215,7 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
   FormatNomorStruk _formatNomorStruk = FormatNomorStruk.defaultPos;
   bool _menyimpanPembayaran = false;
   bool _updateOtomatis = true;
+  bool _memeriksaUpdateAplikasi = false;
   bool _izinkanEditTransaksi = false;
   bool _bolehUbahEditTransaksiGlobal = false;
   bool _menyimpanEditTransaksiGlobal = false;
@@ -504,6 +508,89 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
       }
     } finally {
       if (mounted) setStateIfMounted(() => _tesLaciBerjalan = false);
+    }
+  }
+
+  Future<void> _periksaDanPasangUpdateAplikasi() async {
+    if (_memeriksaUpdateAplikasi || !mounted) return;
+    setStateIfMounted(() => _memeriksaUpdateAplikasi = true);
+    try {
+      final infoPkg = await PackageInfo.fromPlatform();
+      final hasil = await UpdateChecker.cekTerbaru(
+        repoOwner: 'Zishof',
+        repoName: 'zishof-platform',
+        versiSaatIni: infoPkg.version,
+        assetKeyword: AppProductProfile.aktif.updateAssetKeyword,
+        tagPrefix: AppProductProfile.aktif.tagRilisPrefix,
+      );
+      if (!mounted) return;
+      if (hasil == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                'Aplikasi sudah menggunakan versi terbaru (v${infoPkg.version}).'),
+          ),
+        );
+        return;
+      }
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        if (hasil.urlApk == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                  'Versi ${hasil.versi} tersedia, namun paket APK untuk varian ini belum ditemukan.'),
+            ),
+          );
+          return;
+        }
+        final dipasang = await PengaturanUpdate.instance
+            .pasangUpdateAndroidInteraktif(
+              context,
+              hasil,
+              assetKeyword: AppProductProfile.aktif.updateAssetKeyword,
+            )
+            .catchError((_) => false);
+        if (!dipasang && mounted) {
+          await launchUrl(Uri.parse(hasil.urlApk!),
+              mode: LaunchMode.externalApplication);
+        }
+        return;
+      }
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        if (hasil.urlExe == null && hasil.urlPaketWindows == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                  'Versi ${hasil.versi} tersedia, namun installer Windows untuk varian ini belum ditemukan.'),
+            ),
+          );
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                'Mengunduh dan memasang pembaruan v${hasil.versi}... Aplikasi akan terbuka kembali otomatis.'),
+          ),
+        );
+        final dipasang = await PengaturanUpdate.instance
+            .cobaPasangOtomatis(hasil, paksaKlikPengguna: true)
+            .catchError((_) => false);
+        if (!dipasang && mounted) {
+          final url = hasil.urlExe ?? hasil.urlPaketWindows;
+          if (url != null) {
+            await launchUrl(Uri.parse(url),
+                mode: LaunchMode.externalApplication);
+          }
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal memeriksa pembaruan: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setStateIfMounted(() => _memeriksaUpdateAplikasi = false);
     }
   }
 
@@ -1060,25 +1147,42 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
             ),
           ],
         ),
-        if (defaultTargetPlatform == TargetPlatform.windows) ...[
+        if (defaultTargetPlatform == TargetPlatform.windows ||
+            defaultTargetPlatform == TargetPlatform.android) ...[
           const SizedBox(height: 16),
           AppFormSection(
             judul: 'Pembaruan Aplikasi',
-            deskripsi:
-                'Paket komponen diperiksa dan diverifikasi dari GitHub Releases. Aplikasi akan dibuka kembali setelah pemasangan.',
+            deskripsi: defaultTargetPlatform == TargetPlatform.android
+                ? 'Unduh dan pasang pembaruan APK terbaru langsung dari dalam aplikasi tablet tanpa perlu membuka browser.'
+                : 'Paket komponen diperiksa dan diverifikasi dari GitHub Releases. Aplikasi akan dibuka kembali setelah pemasangan.',
             children: [
-              AppFormSwitchTile(
-                title: 'Silent update otomatis',
-                subtitle:
-                    'Aktif secara default. Windows mungkin tetap meminta konfirmasi UAC jika aplikasi terpasang di Program Files.',
-                value: _updateOtomatis,
-                onChanged: (v) async {
-                  await PengaturanUpdate.instance.simpanOtomatis(v);
-                  if (mounted) setStateIfMounted(() => _updateOtomatis = v);
-                },
+              if (defaultTargetPlatform == TargetPlatform.windows)
+                AppFormSwitchTile(
+                  title: 'Silent update otomatis',
+                  subtitle:
+                      'Aktif secara default. Windows mungkin tetap meminta konfirmasi UAC jika aplikasi terpasang di Program Files.',
+                  value: _updateOtomatis,
+                  onChanged: (v) async {
+                    await PengaturanUpdate.instance.simpanOtomatis(v);
+                    if (mounted) setStateIfMounted(() => _updateOtomatis = v);
+                  },
+                ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: AppTombolAksi(
+                  icon: Icons.system_update_alt,
+                  label: _memeriksaUpdateAplikasi
+                      ? 'Memeriksa Pembaruan...'
+                      : 'Cek & Perbarui Aplikasi Sekarang',
+                  onPressed: _memeriksaUpdateAplikasi
+                      ? null
+                      : _periksaDanPasangUpdateAplikasi,
+                ),
               ),
             ],
           ),
+        ],
+        if (defaultTargetPlatform == TargetPlatform.windows) ...[
           const SizedBox(height: 16),
           AppFormSection(
             judul: 'Cash Drawer',
@@ -1396,6 +1500,9 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
 
   bool _tokoDemo = false;
   bool _bolehUbahTokoDemo = false;
+  String _cakupanPejuangMode = 'SEMUA';
+  final _cakupanPejuangCabang = TextEditingController();
+  bool _cakupanHanyaPejuang = false;
   String? _logoStrukPath;
   String? _logoPriceTagPath;
   String _logoStrukMode = 'persegi';
@@ -1439,7 +1546,8 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
       _jamOperasional,
       _keterangan,
       _pesanTerimaKasih,
-      _alasanTahan
+      _alasanTahan,
+      _cakupanPejuangCabang
     ]) {
       c.dispose();
     }
@@ -1509,6 +1617,18 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
             .map((e) => '$e'.trim().toLowerCase())
             .where((e) => e.isNotEmpty));
       _tokoDemo = d['tokoDemo'] == true;
+      final modeRaw = '${d['cakupanPejuangMode'] ?? 'SEMUA'}'.trim().toUpperCase();
+      _cakupanPejuangMode = const [
+        'SEMUA',
+        'HANYA_PUTRI_CABANG',
+        'HANYA_PUTRA_CABANG',
+        'KECUALIKAN_PUTRI_CABANG',
+        'KECUALIKAN_PUTRA_CABANG',
+      ].contains(modeRaw)
+          ? modeRaw
+          : 'SEMUA';
+      _cakupanPejuangCabang.text = '${d['cakupanPejuangCabang'] ?? ''}';
+      _cakupanHanyaPejuang = d['cakupanHanyaPejuang'] == true;
       Sesi.instance
         ..tokoNama = _nama.text.trim().isEmpty
             ? Sesi.instance.tokoNama
@@ -1672,6 +1792,9 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
             'otomatis_layani_setelah_jam_24': _otomatisLayaniToko,
             'user_boleh_ubah_harga': _userBolehUbahHarga.toList(),
             'role_boleh_ubah_harga': _roleBolehUbahHarga.toList(),
+            'cakupan_pejuang_mode': _cakupanPejuangMode,
+            'cakupan_pejuang_cabang': _cakupanPejuangCabang.text.trim(),
+            'cakupan_hanya_pejuang': _cakupanHanyaPejuang,
             if (_bolehUbahTokoDemo) 'toko_demo': _tokoDemo,
             'alasan_tahan': _alasanTahan.text
                 .split(RegExp(r'[\r\n]+'))
@@ -2332,6 +2455,87 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
             ],
           ],
         ),
+        AppFormSection(
+          judul: 'Cakupan Member & Voucher Pejuang per Toko',
+          deskripsi:
+              'Isolasi otomatis daftar Member, Pencarian Kasir, Saldo Voucher, Mutasi Voucher, Topup, Penyesuaian Saldo, dan Laporan Keuangan khusus untuk ${_nama.text.trim().isEmpty ? 'toko yang sedang dipilih' : _nama.text.trim()}.',
+          children: [
+            DropdownButtonFormField<String>(
+              value: _cakupanPejuangMode,
+              isExpanded: true,
+              dropdownColor: AppColors.cardBgOf(context),
+              style: TextStyle(color: AppColors.textPrimaryOf(context)),
+              decoration: const InputDecoration(
+                labelText: 'Mode Cakupan Member & Voucher',
+              ),
+              items: const [
+                DropdownMenuItem(
+                  value: 'SEMUA',
+                  child: Text('Semua Member & Voucher (Tanpa Pembatasan)',
+                      overflow: TextOverflow.ellipsis),
+                ),
+                DropdownMenuItem(
+                  value: 'HANYA_PUTRI_CABANG',
+                  child: Text(
+                      'Hanya Banat / Putri pada Cabang Tertentu (mis. TokoQu Banat Dalam)',
+                      overflow: TextOverflow.ellipsis),
+                ),
+                DropdownMenuItem(
+                  value: 'HANYA_PUTRA_CABANG',
+                  child: Text('Hanya Banin / Putra pada Cabang Tertentu',
+                      overflow: TextOverflow.ellipsis),
+                ),
+                DropdownMenuItem(
+                  value: 'KECUALIKAN_PUTRI_CABANG',
+                  child: Text(
+                      'Kecualikan Pejuang Banat / Putri Cabang Tertentu (mis. Toko Depan)',
+                      overflow: TextOverflow.ellipsis),
+                ),
+                DropdownMenuItem(
+                  value: 'KECUALIKAN_PUTRA_CABANG',
+                  child: Text(
+                      'Kecualikan Pejuang Banin / Putra Cabang Tertentu',
+                      overflow: TextOverflow.ellipsis),
+                ),
+              ],
+              onChanged: _bolehUbah
+                  ? (v) {
+                      if (v != null) {
+                        setStateIfMounted(() => _cakupanPejuangMode = v);
+                      }
+                    }
+                  : null,
+            ),
+            const SizedBox(height: 12),
+            AppFormTextField(
+              label: 'Filter Nama Cabang / Unit Induk (contoh: CIREBON 1)',
+              controller: _cakupanPejuangCabang,
+              enabled: _bolehUbah,
+            ),
+            AppFormSwitchTile(
+              title: 'Khusus Pejuang / Pegawai Saja',
+              subtitle: _cakupanHanyaPejuang
+                  ? 'AKTIF — sembunyikan Santri/Siswa/Mahasiswa di toko ini agar hanya Pejuang sesuai cakupan yang muncul.'
+                  : 'NONAKTIF — tetap sertakan Santri/Siswa/Mahasiswa dan member umum di luar pengecualian.',
+              value: _cakupanHanyaPejuang,
+              onChanged: _bolehUbah
+                  ? (v) => setStateIfMounted(() => _cakupanHanyaPejuang = v)
+                  : null,
+            ),
+            if (_bolehUbah)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: AppTombolAksi(
+                  icon: Icons.save_outlined,
+                  label: _menyimpan
+                      ? 'Menyimpan...'
+                      : 'Simpan Cakupan Member & Voucher',
+                  onPressed: _menyimpan ? null : _simpan,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
         AppFormSection(
           judul: 'Kebijakan Stok Toko Aktif',
           deskripsi:
