@@ -748,6 +748,7 @@ class _AmbilBarangPrDialogState extends State<_AmbilBarangPrDialog> {
     final id = (g['pr_id'] as num).toInt();
     final semuaDipilih = daftar.isNotEmpty && daftar.every((b) => b.dipilih);
     final sebagian = daftar.any((b) => b.dipilih) && !semuaDipilih;
+    final tokoPeminta = '${g['toko_peminta'] ?? ''}'.trim();
     return InkWell(
       onTap: () => setState(
           () => _terbuka.contains(id) ? _terbuka.remove(id) : _terbuka.add(id)),
@@ -772,8 +773,31 @@ class _AmbilBarangPrDialogState extends State<_AmbilBarangPrDialog> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${g['kode'] ?? '-'}',
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text('${g['kode'] ?? '-'}',
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (tokoPeminta.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF00695C).withValues(alpha: .12),
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                        child: Text(
+                          tokoPeminta,
+                          style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF00695C)),
+                        ),
+                      ),
+                  ],
+                ),
                 Text(
                     '${g['keterangan'] ?? ''}'
                     '${g['disetujuiOleh'] == null || '${g['disetujuiOleh']}'.isEmpty ? '' : ' · disetujui ${g['disetujuiOleh']}'}',
@@ -870,6 +894,7 @@ class _AmbilBarangPrDialogState extends State<_AmbilBarangPrDialog> {
         baris['jumlah'] = jml;
         baris['hargaTotal'] = jml * b.harga;
         baris['pr_kode'] = g['kode'];
+        baris['toko_peminta'] = g['toko_peminta'] ?? b.data['toko_peminta'];
         terpilih.add(baris);
       }
     }
@@ -987,6 +1012,8 @@ class _BarisPo {
   /// Id baris PR asal bila PO ini dibuat dari permintaan -- dikirim balik ke server
   /// supaya sisa yang belum dipesan terhitung benar pada PO berikutnya.
   final int? prDetailId;
+  final String prKode;
+  final String tokoPeminta;
   final TextEditingController jumlah;
   final TextEditingController harga;
   final TextEditingController keterangan;
@@ -996,6 +1023,8 @@ class _BarisPo {
     required this.namaBarang,
     this.satuan = '',
     this.prDetailId,
+    this.prKode = '',
+    this.tokoPeminta = '',
     String jumlahAwal = '1',
     String hargaAwal = '0',
     String keteranganAwal = '',
@@ -1096,6 +1125,8 @@ class _FormPoDialogState extends State<_FormPoDialog> {
         namaBarang: '${m['barang'] ?? '-'}',
         satuan: '${m['satuanInputNama'] ?? ''}',
         prDetailId: (m['pr_detail_id'] as num?)?.toInt(),
+        prKode: '${m['pr_kode'] ?? ''}',
+        tokoPeminta: '${m['toko_peminta'] ?? ''}',
         jumlahAwal: '${m['jumlah'] ?? 1}',
         hargaAwal: '${m['hargaBeli'] ?? 0}',
         keteranganAwal: '${m['keterangan'] ?? ''}',
@@ -1120,6 +1151,8 @@ class _FormPoDialogState extends State<_FormPoDialog> {
         namaBarang: '${m['barang'] ?? '-'}',
         satuan: '${m['satuanInputNama'] ?? ''}',
         prDetailId: (m['pr_detail_id'] as num?)?.toInt(),
+        prKode: '${m['pr_kode'] ?? ''}',
+        tokoPeminta: '${m['toko_peminta'] ?? ''}',
         jumlahAwal: '${m['jumlah'] ?? 1}',
         hargaAwal: '${m['hargaBeli'] ?? 0}',
         keteranganAwal: '${m['keterangan'] ?? ''}',
@@ -1480,6 +1513,23 @@ class _FormPoDialogState extends State<_FormPoDialog> {
                               'keputusannya terlebih dahulu bila memang perlu dikoreksi.',
                       style: const TextStyle(fontSize: 12)),
                 ),
+              if ('${widget.detailAwal?['ringkasanAlokasiToko'] ?? ''}'
+                  .trim()
+                  .isNotEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                      color: const Color(0xFF00695C).withValues(alpha: .10),
+                      borderRadius: BorderRadius.circular(8)),
+                  child: Text(
+                      'Alokasi PR Toko Peminta: ${widget.detailAwal?['ringkasanAlokasiToko']}',
+                      style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF00695C))),
+                ),
               InkWell(
                 onTap: _terkunci ? null : _pilihPenyedia,
                 child: InputDecorator(
@@ -1561,13 +1611,23 @@ class _FormPoDialogState extends State<_FormPoDialog> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(b.namaBarang,
-                                  maxLines: 1, overflow: TextOverflow.ellipsis),
-                              if (b.prDetailId != null)
-                                const Text('dari PR',
-                                    style: TextStyle(
-                                        fontSize: 10,
-                                        color: Color(0xFF00695C))),
+                                Text(b.namaBarang,
+                                    maxLines: 1, overflow: TextOverflow.ellipsis),
+                                if (b.prDetailId != null)
+                                  Text(
+                                      [
+                                        'dari PR',
+                                        if (b.prKode.trim().isNotEmpty)
+                                          b.prKode.trim(),
+                                        if (b.tokoPeminta.trim().isNotEmpty)
+                                          '· ${b.tokoPeminta.trim()}',
+                                      ].join(' '),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF00695C))),
                             ])),
                     const SizedBox(width: 6),
                     SizedBox(

@@ -22,6 +22,7 @@ import '../screens/laporan_transaksi_screen.dart';
 import '../screens/ringkasan_screen.dart';
 import '../screens/diskon_screen.dart';
 import '../screens/kulakan_screen.dart';
+import '../screens/distribusi_gudang_screen.dart';
 import '../screens/pengadaan_bast_screen.dart';
 import '../screens/pengadaan_bdp_screen.dart';
 import '../screens/pengadaan_pajak_screen.dart';
@@ -1333,6 +1334,7 @@ class AppDrawer extends StatelessWidget {
                       if (Sesi.instance.bolehMenuVarianBaru('pengadaan_pr') ||
                           Sesi.instance.bolehMenuVarianBaru('pengadaan_po') ||
                           Sesi.instance.bolehMenuVarianBaru('pengadaan_bast') ||
+                          Sesi.instance.bolehMenu('distribusi_gudang') ||
                           Sesi.instance
                               .bolehMenuVarianBaru('pengadaan_tagihan') ||
                           Sesi.instance.bolehMenuVarianBaru('pengadaan_bdp'))
@@ -1343,6 +1345,7 @@ class AppDrawer extends StatelessWidget {
                             'Permintaan Pembelian (PR)',
                             'Pemesanan Pembelian (PO)',
                             'Penerimaan Barang (BAST)',
+                            'Distribusi Gudang ke Toko',
                             'Terima Tagihan Vendor',
                             'Barang Dalam Proses',
                           ].contains(menuAktif),
@@ -1377,6 +1380,21 @@ class AppDrawer extends StatelessWidget {
                                     label: 'Penerimaan Barang (BAST)',
                                     builder: (_) =>
                                         const PengadaanBastScreen()),
+                              ),
+                            if (Sesi.instance.bolehMenu('distribusi_gudang') ||
+                                Sesi.instance
+                                    .bolehMenuVarianBaru('pengadaan_pr') ||
+                                Sesi.instance
+                                    .bolehMenuVarianBaru('pengadaan_bast'))
+                              _ItemMenu(
+                                icon: Icons.local_shipping_outlined,
+                                label: 'Distribusi Gudang ke Toko',
+                                aktif:
+                                    menuAktif == 'Distribusi Gudang ke Toko',
+                                onTap: () => _pindahMenu(context,
+                                    label: 'Distribusi Gudang ke Toko',
+                                    builder: (_) =>
+                                        const DistribusiGudangScreen()),
                               ),
                             if (Sesi.instance
                                 .bolehMenuVarianBaru('pengadaan_tagihan'))

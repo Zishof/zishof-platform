@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 
 import '../api_client.dart';
+import '../sesi.dart';
 import '../services/master_offline.dart';
 import '../theme/app_colors.dart';
 import '../widgets/app_components.dart';
@@ -355,6 +356,8 @@ class _PengadaanTagihanScreenState extends State<PengadaanTagihanScreen>
   int _halaman = 1;
   int _total = 0;
   bool _anggaranWajib = false;
+  bool _semuaTokoAkses = true;
+  bool _multiTokoTersedia = false;
   static const _pageSize = 15;
 
   Set<String> _idBaru = {};
@@ -390,10 +393,11 @@ class _PengadaanTagihanScreenState extends State<PengadaanTagihanScreen>
           if (_cari.isNotEmpty) 'cari': _cari,
           if (_status.isNotEmpty) 'status': _status,
           if (_statusBayar.isNotEmpty) 'statusBayar': _statusBayar,
+          'semua_toko_akses': _semuaTokoAkses,
           'page': _halaman,
           'pageSize': _pageSize,
         },
-        'master:pengadaan_tagihan:${_status}_${_statusBayar}_${_cari}_$_halaman',
+        'master:pengadaan_tagihan:${_status}_${_statusBayar}_${_semuaTokoAkses}_${_cari}_$_halaman',
         onData: (res) {
           if (!mounted) return;
           final sukses = res['status'] == '00' || res['status'] == 'success';
@@ -426,6 +430,7 @@ class _PengadaanTagihanScreenState extends State<PengadaanTagihanScreen>
                 : data.length;
             if (dariServer) {
               _anggaranWajib = res['anggaranWajib'] == true;
+              _multiTokoTersedia = res['multiTokoTersedia'] == true;
             }
             _idBaru = dariServer
                 ? Set<String>.from(res['idBaru'] as Set? ?? const <String>{})
@@ -544,7 +549,10 @@ class _PengadaanTagihanScreenState extends State<PengadaanTagihanScreen>
               const SizedBox(height: 16),
               const Divider(height: 1),
               const SizedBox(height: 10),
-              _PapanLampiran(bastId: (row['id'] as num).toInt()),
+              _PapanLampiran(
+                bastId: (row['id'] as num).toInt(),
+                tokoId: (row['toko_id'] as num?)?.toInt(),
+              ),
             ])),
           ),
           actions: [
@@ -568,8 +576,12 @@ class _PengadaanTagihanScreenState extends State<PengadaanTagihanScreen>
           content: Text('Nomor dan tanggal tagihan wajib diisi.')));
       return;
     }
-    await _kirim('pengadaan_tagihan_terima',
-        {'id': row['id'], 'kodeTagihan': kode, 'tanggalTagihan': tgl});
+    await _kirim('pengadaan_tagihan_terima', {
+      'id': row['id'],
+      if (row['toko_id'] != null) 'toko_id': row['toko_id'],
+      'kodeTagihan': kode,
+      'tanggalTagihan': tgl,
+    });
   }
 
   Future<void> _batalTagihan(Map<String, dynamic> row) async {
@@ -590,7 +602,10 @@ class _PengadaanTagihanScreenState extends State<PengadaanTagihanScreen>
       ),
     );
     if (yakin != true || !mounted) return;
-    await _kirim('pengadaan_tagihan_batal', {'id': row['id']});
+    await _kirim('pengadaan_tagihan_batal', {
+      'id': row['id'],
+      if (row['toko_id'] != null) 'toko_id': row['toko_id'],
+    });
   }
 
   Future<void> _tagihanRutinBaru() async {
@@ -718,6 +733,19 @@ class _PengadaanTagihanScreenState extends State<PengadaanTagihanScreen>
                 },
               ),
             ),
+            if (Sesi.instance.multiToko || _multiTokoTersedia)
+              FilterChip(
+                selected: _semuaTokoAkses,
+                avatar: const Icon(Icons.warehouse_outlined, size: 16),
+                label: const Text('Semua Toko / Gudang Utama'),
+                onSelected: (v) {
+                  setStateIfMounted(() {
+                    _semuaTokoAkses = v;
+                    _halaman = 1;
+                  });
+                  _muat();
+                },
+              ),
           ]),
         ),
         Padding(
@@ -954,6 +982,8 @@ class _PengadaanTagihanScreenState extends State<PengadaanTagihanScreen>
   AppTableRowData _baris(Map<String, dynamic> row) {
     final sudah = '${row['status'] ?? 'BELUM'}' == 'SUDAH';
     final warna = sudah ? const Color(0xFF2E7D32) : const Color(0xFFB8860B);
+    final namaToko = '${row['toko'] ?? ''}'.trim();
+    final alokasiToko = '${row['ringkasanAlokasiToko'] ?? ''}'.trim();
     return AppTableRowData(cells: [
       AppTableCell(
         flex: 2,
@@ -961,13 +991,43 @@ class _PengadaanTagihanScreenState extends State<PengadaanTagihanScreen>
           kunci: '${row['id'] ?? ''}',
           idBaru: _idBaru,
           idBerubah: _idBerubah,
-          child: Text('${row['kode'] ?? '-'}',
-              style: const TextStyle(fontWeight: FontWeight.w600)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('${row['kode'] ?? '-'}',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              if (namaToko.isNotEmpty)
+                Text(namaToko,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 10.5,
+                        color: AppColors.textSecondaryOf(context))),
+            ],
+          ),
         ),
       ),
       AppTableCell.text('${row['tanggal'] ?? '-'}', flex: 2),
       AppTableCell.text('${row['penyedia'] ?? '-'}', flex: 3),
-      AppTableCell.text('${row['po'] ?? '-'}', flex: 2),
+      AppTableCell(
+        flex: 2,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('${row['po'] ?? '-'}'),
+            if (alokasiToko.isNotEmpty)
+              Text('PR: $alokasiToko',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF00695C))),
+          ],
+        ),
+      ),
       /* Pesanan bertermin ditagih per termin, jadi beberapa baris dapat berasal
        * dari pesanan yang sama dan hanya kolom inilah yang membedakannya. */
       AppTableCell.text(
@@ -1235,7 +1295,8 @@ Future<void> _simpanLampiran(
 
 class _PapanLampiran extends StatefulWidget {
   final int bastId;
-  const _PapanLampiran({required this.bastId});
+  final int? tokoId;
+  const _PapanLampiran({required this.bastId, this.tokoId});
 
   @override
   State<_PapanLampiran> createState() => _PapanLampiranState();
@@ -1255,8 +1316,10 @@ class _PapanLampiranState extends State<_PapanLampiran> {
   Future<void> _muat() async {
     setStateIfMounted(() => _memuat = true);
     try {
-      final r = await ApiClient.instance
-          .aksi('pengadaan_lampiran_daftar', {'bast_id': widget.bastId});
+      final r = await ApiClient.instance.aksi('pengadaan_lampiran_daftar', {
+        'bast_id': widget.bastId,
+        if (widget.tokoId != null) 'toko_id': widget.tokoId,
+      });
       _slot = ((r['data'] as List?) ?? const [])
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
@@ -1340,6 +1403,7 @@ class _PapanLampiranState extends State<_PapanLampiran> {
     try {
       final r = await ApiClient.instance.aksi('pengadaan_lampiran_unggah', {
         'bast_id': widget.bastId,
+        if (widget.tokoId != null) 'toko_id': widget.tokoId,
         'kunci': slot['kunci'],
         'nama_file': namaBerkas,
         'file_base64': base64Encode(bytes),

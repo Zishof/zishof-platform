@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../api_client.dart';
+import '../sesi.dart';
 import '../services/master_offline.dart';
 import '../widgets/app_components.dart';
 import '../widgets/app_shell.dart';
@@ -50,6 +51,10 @@ class _PengadaanPrScreenState extends State<PengadaanPrScreen>
   Set<String> _idBerubah = {};
   int _jumlahHapus = 0;
   int _versiPerubahan = 0;
+  List<Map<String, dynamic>> _daftarTokoAkses = [];
+  List<Map<String, dynamic>> _daftarGudang = [];
+  int? _gudangUtamaDefaultId;
+  String _gudangUtamaDefaultNama = '';
 
   @override
   void initState() {
@@ -100,6 +105,24 @@ class _PengadaanPrScreenState extends State<PengadaanPrScreen>
             // menimpanya dgn peta kosong akan memadamkan tombol tanpa alasan.
             if (hakBaru is Map) {
               _hak = hakBaru.map((k, v) => MapEntry('$k', v == true));
+            }
+            if (dariServer) {
+              if (res['daftarTokoAkses'] is List) {
+                _daftarTokoAkses = (res['daftarTokoAkses'] as List)
+                    .whereType<Map>()
+                    .map((e) => Map<String, dynamic>.from(e))
+                    .toList();
+              }
+              if (res['daftarGudang'] is List) {
+                _daftarGudang = (res['daftarGudang'] as List)
+                    .whereType<Map>()
+                    .map((e) => Map<String, dynamic>.from(e))
+                    .toList();
+              }
+              _gudangUtamaDefaultId =
+                  (res['gudangUtamaDefaultId'] as num?)?.toInt();
+              _gudangUtamaDefaultNama =
+                  '${res['gudangUtamaDefaultNama'] ?? ''}'.trim();
             }
             _daftar = data;
             _total = dariServer
@@ -163,6 +186,10 @@ class _PengadaanPrScreenState extends State<PengadaanPrScreen>
       builder: (_) => _FormPrDialog(
         awal: awal,
         detailAwal: detailAwal,
+        daftarTokoAkses: _daftarTokoAkses,
+        daftarGudang: _daftarGudang,
+        gudangUtamaDefaultId: _gudangUtamaDefaultId,
+        gudangUtamaDefaultNama: _gudangUtamaDefaultNama,
         onSubmit: (hasil) async {
           try {
             await prosesSimpanMaster(
@@ -463,6 +490,8 @@ class _PengadaanPrScreenState extends State<PengadaanPrScreen>
 
   AppTableRowData _barisPr(Map<String, dynamic> pr) {
     final st = '${pr['status'] ?? 'DRAFT'}';
+    final tokoPeminta = '${pr['toko'] ?? ''}'.trim();
+    final gudangTujuan = '${pr['gudang_tujuan_nama'] ?? ''}'.trim();
     return AppTableRowData(cells: [
       AppTableCell(
         flex: 2,
@@ -470,8 +499,25 @@ class _PengadaanPrScreenState extends State<PengadaanPrScreen>
           kunci: '${pr['id'] ?? ''}',
           idBaru: _idBaru,
           idBerubah: _idBerubah,
-          child: Text('${pr['kode'] ?? '-'}',
-              style: const TextStyle(fontWeight: FontWeight.w600)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text('${pr['kode'] ?? '-'}',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              if (tokoPeminta.isNotEmpty || gudangTujuan.isNotEmpty)
+                Text(
+                  '${tokoPeminta.isEmpty ? '-' : tokoPeminta}'
+                  '${gudangTujuan.isEmpty ? '' : ' -> $gudangTujuan'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 10.5,
+                      color: Color(0xFF00695C),
+                      fontWeight: FontWeight.w600),
+                ),
+            ],
+          ),
         ),
       ),
       AppTableCell.text('${pr['tanggal'] ?? '-'}', flex: 2),
@@ -595,10 +641,18 @@ class _BarisPr {
 class _FormPrDialog extends StatefulWidget {
   final Map<String, dynamic>? awal;
   final Map<String, dynamic>? detailAwal;
+  final List<Map<String, dynamic>> daftarTokoAkses;
+  final List<Map<String, dynamic>> daftarGudang;
+  final int? gudangUtamaDefaultId;
+  final String gudangUtamaDefaultNama;
   final Future<bool> Function(Map<String, dynamic> data) onSubmit;
   const _FormPrDialog({
     this.awal,
     this.detailAwal,
+    this.daftarTokoAkses = const [],
+    this.daftarGudang = const [],
+    this.gudangUtamaDefaultId,
+    this.gudangUtamaDefaultNama = '',
     required this.onSubmit,
   });
 
@@ -612,6 +666,11 @@ class _FormPrDialogState extends State<_FormPrDialog> {
   late final TextEditingController _keterangan;
   final List<_BarisPr> _baris = [];
 
+  /// Toko Peminta (SOP 09 wajib) & Gudang Tujuan (default GUDANG UTAMA).
+  int? _tokoPemintaId;
+  int? _gudangTujuanId;
+  bool _memuatSaranStok = false;
+
   /// Anggaran yang dibebani permintaan ini. WAJIB kecuali [_tanpaAnggaran]
   /// dicentang -- PR memotong anggaran, jadi sumbernya harus jelas sejak awal.
   int? _anggaranId;
@@ -621,12 +680,79 @@ class _FormPrDialogState extends State<_FormPrDialog> {
   String get _status => '${widget.detailAwal?['header']?['status'] ?? 'DRAFT'}';
   bool get _terkunci => _status != 'DRAFT';
 
+  List<Map<String, dynamic>> get _opsiTokoPeminta {
+    final sumber = widget.daftarTokoAkses.isNotEmpty
+        ? widget.daftarTokoAkses
+        : Sesi.instance.daftarToko;
+    final hasil = <Map<String, dynamic>>[];
+    final dilihat = <int>{};
+    for (final t in sumber) {
+      final id = (t['id'] as num?)?.toInt();
+      if (id == null || id <= 0 || !dilihat.add(id)) continue;
+      hasil.add(Map<String, dynamic>.from(t));
+    }
+    if (_tokoPemintaId != null && !dilihat.contains(_tokoPemintaId)) {
+      final h = widget.detailAwal?['header'] as Map?;
+      hasil.insert(0, {
+        'id': _tokoPemintaId,
+        'nama': '${h?['toko'] ?? widget.awal?['toko'] ?? Sesi.instance.tokoNama}',
+      });
+    }
+    return hasil;
+  }
+
+  List<Map<String, dynamic>> get _opsiGudangTujuan {
+    final hasil = <Map<String, dynamic>>[];
+    final dilihat = <int>{};
+    for (final g in widget.daftarGudang) {
+      final id = (g['id'] as num?)?.toInt();
+      if (id == null || id <= 0 || !dilihat.add(id)) continue;
+      hasil.add(Map<String, dynamic>.from(g));
+    }
+    if (widget.gudangUtamaDefaultId != null &&
+        !dilihat.contains(widget.gudangUtamaDefaultId!)) {
+      dilihat.add(widget.gudangUtamaDefaultId!);
+      hasil.insert(0, {
+        'id': widget.gudangUtamaDefaultId,
+        'nama': widget.gudangUtamaDefaultNama.isEmpty
+            ? 'GUDANG UTAMA'
+            : widget.gudangUtamaDefaultNama,
+      });
+    }
+    if (_gudangTujuanId != null && !dilihat.contains(_gudangTujuanId!)) {
+      final h = widget.detailAwal?['header'] as Map?;
+      hasil.insert(0, {
+        'id': _gudangTujuanId,
+        'nama':
+            '${h?['gudang_tujuan_nama'] ?? widget.awal?['gudang_tujuan_nama'] ?? 'GUDANG UTAMA'}',
+      });
+    }
+    return hasil;
+  }
+
   @override
   void initState() {
     super.initState();
     final h = widget.detailAwal?['header'] as Map?;
     _keterangan = TextEditingController(
         text: '${h?['keterangan'] ?? widget.awal?['keterangan'] ?? ''}');
+    _tokoPemintaId = (h?['toko_id'] as num?)?.toInt() ??
+        (widget.awal?['toko_id'] as num?)?.toInt() ??
+        Sesi.instance.tokoId;
+    if (_tokoPemintaId == null && widget.daftarTokoAkses.isNotEmpty) {
+      _tokoPemintaId =
+          (widget.daftarTokoAkses.first['id'] as num?)?.toInt();
+    }
+    _gudangTujuanId = (h?['gudang_tujuan_id'] as num?)?.toInt() ??
+        (widget.awal?['gudang_tujuan_id'] as num?)?.toInt() ??
+        widget.gudangUtamaDefaultId;
+    if (_gudangTujuanId == null && widget.daftarGudang.isNotEmpty) {
+      final utama = widget.daftarGudang.cast<Map<String, dynamic>?>().firstWhere(
+            (g) => g?['adalahGudangUtama'] == true,
+            orElse: () => widget.daftarGudang.first,
+          );
+      _gudangTujuanId = (utama?['id'] as num?)?.toInt();
+    }
     _anggaranId = (h?['workspace_id'] as num?)?.toInt();
     _anggaranNama = '${h?['anggaran'] ?? ''}';
     _tanpaAnggaran = h?['tanpaAnggaran'] == true;
@@ -688,8 +814,11 @@ class _FormPrDialogState extends State<_FormPrDialog> {
       builder: (dctx) => StatefulBuilder(builder: (c, setLocal) {
         Future<void> cari() async {
           try {
-            final r = await ApiClient.instance.aksi('pengadaan_barang_cari',
-                {'keyword': q.text.trim(), 'limit': 50});
+            final r = await ApiClient.instance.aksi('pengadaan_barang_cari', {
+              'keyword': q.text.trim(),
+              'limit': 50,
+              if (_tokoPemintaId != null) 'toko_id': _tokoPemintaId,
+            });
             hasil = ((r['data'] as List?) ?? [])
                 .map((e) => Map<String, dynamic>.from(e as Map))
                 .toList();
@@ -753,7 +882,71 @@ class _FormPrDialogState extends State<_FormPrDialog> {
               (dipilih['satuanPembelianId'] as num?)?.toInt(),
           faktorKeDasar: (bawaan?['faktorKeDasar'] as num?)?.toDouble() ?? 1,
           pilihanSatuan: pilihan,
+          hargaAwal: '${(dipilih['hargaBeli'] as num?)?.toInt() ?? 0}',
         )));
+  }
+
+  Future<void> _isiSaranStokHabis() async {
+    if (_memuatSaranStok) return;
+    if (_tokoPemintaId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Pilih Toko Peminta terlebih dahulu.')));
+      return;
+    }
+    setState(() => _memuatSaranStok = true);
+    try {
+      final r = await ApiClient.instance.aksi('pengadaan_pr_saran_stok_habis', {
+        'toko_id': _tokoPemintaId,
+        'limit': 40,
+      });
+      if (!mounted) return;
+      final data = ((r['data'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (data.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text(
+                'Tidak ditemukan produk dengan stok habis atau di bawah stok minimum pada toko ini.')));
+        return;
+      }
+      final sudahAda = _baris
+          .map((b) => b.barangId)
+          .whereType<int>()
+          .toSet();
+      int ditambah = 0;
+      setState(() {
+        for (final item in data) {
+          final id = (item['id'] as num?)?.toInt();
+          if (id == null || !sudahAda.add(id)) continue;
+          final saranQty = (item['saranQty'] as num?)?.toDouble() ?? 1;
+          final qtyTeks = (saranQty - saranQty.roundToDouble()).abs() < 0.0001
+              ? '${saranQty.round()}'
+              : '$saranQty';
+          _baris.add(_BarisPr(
+            barangId: id,
+            masterAssetId: (item['master_asset_id'] as num?)?.toInt(),
+            namaBarang: '${item['nama'] ?? '-'}',
+            satuan: '${item['satuan'] ?? ''}',
+            jumlahAwal: qtyTeks,
+            hargaAwal: '${(item['hargaBeli'] as num?)?.toInt() ?? 0}',
+            keteranganAwal:
+                'Stok saat ini: ${item['stok'] ?? 0} (min ${item['stokMinimum'] ?? 0})',
+          ));
+          ditambah++;
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ditambah > 0
+              ? '$ditambah produk stok habis/minimum ditambahkan ke daftar permintaan.'
+              : 'Seluruh produk stok habis/minimum sudah ada di daftar baris.')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal memuat saran stok habis: $e')));
+    } finally {
+      if (mounted) setState(() => _memuatSaranStok = false);
+    }
   }
 
   @override
@@ -782,6 +975,52 @@ class _FormPrDialogState extends State<_FormPrDialog> {
                       'terlebih dahulu bila memang perlu dikoreksi.',
                       style: const TextStyle(fontSize: 12)),
                 ),
+              Row(children: [
+                Expanded(
+                  child: DropdownButtonFormField<int>(
+                    value: _opsiTokoPeminta
+                            .any((t) => (t['id'] as num?)?.toInt() == _tokoPemintaId)
+                        ? _tokoPemintaId
+                        : null,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                        labelText: 'Toko Peminta * (SOP 09)', isDense: true),
+                    items: _opsiTokoPeminta
+                        .map((t) => DropdownMenuItem<int>(
+                              value: (t['id'] as num).toInt(),
+                              child: Text('${t['nama'] ?? '-'}',
+                                  overflow: TextOverflow.ellipsis),
+                            ))
+                        .toList(),
+                    onChanged: _terkunci
+                        ? null
+                        : (id) => setState(() => _tokoPemintaId = id),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: DropdownButtonFormField<int>(
+                    value: _opsiGudangTujuan.any(
+                            (g) => (g['id'] as num?)?.toInt() == _gudangTujuanId)
+                        ? _gudangTujuanId
+                        : null,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                        labelText: 'Gudang Tujuan Permintaan', isDense: true),
+                    items: _opsiGudangTujuan
+                        .map((g) => DropdownMenuItem<int>(
+                              value: (g['id'] as num).toInt(),
+                              child: Text('${g['nama'] ?? '-'}',
+                                  overflow: TextOverflow.ellipsis),
+                            ))
+                        .toList(),
+                    onChanged: _terkunci
+                        ? null
+                        : (id) => setState(() => _gudangTujuanId = id),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 10),
               TextField(
                 controller: _keterangan,
                 enabled: !_terkunci,
@@ -850,6 +1089,18 @@ class _FormPrDialogState extends State<_FormPrDialog> {
                   const Expanded(
                       child: Text('Barang yang Diminta',
                           style: TextStyle(fontWeight: FontWeight.w700))),
+                  if (!_terkunci)
+                    TextButton.icon(
+                        onPressed: _memuatSaranStok ? null : _isiSaranStokHabis,
+                        icon: _memuatSaranStok
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.auto_fix_high_outlined,
+                                size: 18),
+                        label: const Text('Isi Stok Habis/Minimum')),
                   if (!_terkunci)
                     TextButton.icon(
                         onPressed: _tambahBaris,
@@ -987,6 +1238,11 @@ class _FormPrDialogState extends State<_FormPrDialog> {
         if (!_terkunci)
           AppCrudDialogActions(
             onSubmit: () async {
+              if (_tokoPemintaId == null) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('Pilih Toko Peminta terlebih dahulu.')));
+                return false;
+              }
               if (_baris.isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
                     content: Text('Tambahkan minimal satu baris barang.')));
@@ -1002,6 +1258,9 @@ class _FormPrDialogState extends State<_FormPrDialog> {
               }
               return widget.onSubmit(<String, dynamic>{
                 if (!_baru) 'id': widget.awal!['id'],
+                if (_tokoPemintaId != null) 'toko_id': _tokoPemintaId,
+                if (_gudangTujuanId != null)
+                  'gudang_tujuan_id': _gudangTujuanId,
                 'keterangan': _keterangan.text.trim(),
                 'tanpaAnggaran': _tanpaAnggaran,
                 if (!_tanpaAnggaran && _anggaranId != null)

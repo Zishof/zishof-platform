@@ -728,11 +728,31 @@ class _ProsesTransferScreenState extends State<ProsesTransferScreen> {
                                               CrossAxisAlignment.start,
                                           children: [
                                             Text(
-                                              '${b['sumber'] ?? ''} · ${b['satuanKerja'] ?? '-'} · '
+                                              '${b['sumber'] ?? ''}'
+                                              '${'${b['tokoSumber'] ?? ''}'.trim().isEmpty ? '' : ' · ${b['tokoSumber']}'}'
+                                              ' · ${b['satuanKerja'] ?? '-'} · '
                                               '${belumLunasSebagian ? 'Sisa Tagihan Rp ${_rupiah(maksNominal)}' : 'Rp ${_rupiah(maksNominal)}'}',
                                               style: const TextStyle(
                                                   fontSize: 11.5),
                                             ),
+                                            if ('${b['keterangan'] ?? ''}'
+                                                .trim()
+                                                .isNotEmpty)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                    top: 2),
+                                                child: Text(
+                                                  '${b['keterangan']}',
+                                                  maxLines: 2,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                      fontSize: 10.5,
+                                                      color: Color(0xFF00695C),
+                                                      fontWeight:
+                                                          FontWeight.w600),
+                                                ),
+                                              ),
                                             if (belumLunasSebagian)
                                               Padding(
                                                 padding: const EdgeInsets.only(
@@ -980,11 +1000,31 @@ class _ProsesTransferScreenState extends State<ProsesTransferScreen> {
                               title: Text(
                                   '${b['kode'] ?? ''} — ${b['nama'] ?? ''}',
                                   style: const TextStyle(fontSize: 12.5)),
-                              subtitle: Text(
-                                  '${b['sumber'] ?? ''} · ${b['satuanKerja'] ?? '-'} · '
-                                  'Rp ${_rupiah(b['nominal'])}'
-                                  '${b['adalahAngsuran'] == true ? ' (Angsuran ke-${b['angsuranKe'] ?? 1} dari Rp ${_rupiah(b['nominalTotalTagihan'])} · Sisa Rp ${_rupiah(b['sisaSetelahIni'])})' : ''}',
-                                  style: const TextStyle(fontSize: 11.5)),
+                              subtitle: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                      '${b['sumber'] ?? ''}'
+                                      '${'${b['tokoSumber'] ?? ''}'.trim().isEmpty ? '' : ' · ${b['tokoSumber']}'}'
+                                      ' · ${b['satuanKerja'] ?? '-'} · '
+                                      'Rp ${_rupiah(b['nominal'])}'
+                                      '${b['adalahAngsuran'] == true ? ' (Angsuran ke-${b['angsuranKe'] ?? 1} dari Rp ${_rupiah(b['nominalTotalTagihan'])} · Sisa Rp ${_rupiah(b['sisaSetelahIni'])})' : ''}',
+                                      style: const TextStyle(fontSize: 11.5)),
+                                  if ('${b['keterangan'] ?? ''}'
+                                      .trim()
+                                      .isNotEmpty)
+                                    Text(
+                                      '${b['keterangan']}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          fontSize: 10.5,
+                                          color: Color(0xFF00695C),
+                                          fontWeight: FontWeight.w600),
+                                    ),
+                                ],
+                              ),
                               trailing: bolehTandai
                                   ? SegmentedButton<String>(
                                       showSelectedIcon: false,

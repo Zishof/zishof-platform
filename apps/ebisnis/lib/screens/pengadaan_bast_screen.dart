@@ -610,6 +610,7 @@ class _PengadaanBastScreenState extends State<PengadaanBastScreen>
     final st = '${bast['status'] ?? 'DRAFT'}';
     final disetujui = st == 'DISETUJUI';
     final warna = disetujui ? const Color(0xFF2E7D32) : const Color(0xFFB8860B);
+    final alokasiToko = '${bast['ringkasanAlokasiToko'] ?? ''}'.trim();
     return AppTableRowData(cells: [
       AppTableCell(
         flex: 2,
@@ -623,9 +624,26 @@ class _PengadaanBastScreenState extends State<PengadaanBastScreen>
       ),
       AppTableCell.text('${bast['tanggal'] ?? '-'}', flex: 2),
       AppTableCell.text('${bast['penyedia'] ?? '-'}', flex: 3),
-      AppTableCell.text(
-          bast['tanpaPemesanan'] == true ? 'Tanpa PO' : '${bast['po'] ?? '-'}',
-          flex: 2),
+      AppTableCell(
+        flex: 2,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(bast['tanpaPemesanan'] == true
+                ? 'Tanpa PO'
+                : '${bast['po'] ?? '-'}'),
+            if (alokasiToko.isNotEmpty)
+              Text('Alokasi PR: $alokasiToko',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF00695C))),
+          ],
+        ),
+      ),
       /* Pesanan bertermin diterima per termin, jadi satu baris di sini mewakili
        * SATU termin. Tanpa kolom ini beberapa penerimaan dari pesanan yang sama
        * tampak kembar dan tidak dapat dibedakan. */
@@ -692,6 +710,13 @@ class _PengadaanBastScreenState extends State<PengadaanBastScreen>
             onTap: disetujui && !sudahSinkron && _bolehSinkron()
                 ? () => _sinkronKulakan(bast)
                 : null),
+        if (bast['adalahGudangUtama'] == true)
+          AksiBaris(
+              ikon: Icons.local_shipping_outlined,
+              label: 'Distribusi ke Toko Peminta',
+              onTap: disetujui
+                  ? () => bukaMenuEBisnis(context, MenuEBisnis.distribusiGudang)
+                  : null),
         AksiBaris(
             ikon: Icons.history,
             label: 'Riwayat data',
@@ -824,6 +849,7 @@ class _BarisBast {
 
   /// Baris PO asal (null bila penerimaan langsung tanpa PO).
   final int? poDetailId;
+  final String tokoPeminta;
 
   /// Sisa yang masih boleh diterima menurut server; null bila tanpa PO.
   final double? sisaBoleh;
@@ -838,6 +864,7 @@ class _BarisBast {
     this.masterAssetId,
     required this.namaBarang,
     this.poDetailId,
+    this.tokoPeminta = '',
     this.sisaBoleh,
     String diterimaAwal = '1',
     String hargaAwal = '0',
@@ -942,6 +969,7 @@ class _FormBastDialogState extends State<_FormBastDialog> {
         masterAssetId: (m['master_asset_id'] as num?)?.toInt(),
         namaBarang: '${m['barang'] ?? '-'}',
         poDetailId: (m['po_detail_id'] as num?)?.toInt(),
+        tokoPeminta: '${m['toko_peminta'] ?? ''}',
         sisaBoleh: (m['sisaBolehDiterima'] as num?)?.toDouble(),
         diterimaAwal: '${m['diterima'] ?? 0}',
         hargaAwal: '${m['hargaBeli'] ?? 0}',
@@ -958,6 +986,7 @@ class _FormBastDialogState extends State<_FormBastDialog> {
         masterAssetId: (m['master_asset_id'] as num?)?.toInt(),
         namaBarang: '${m['barang'] ?? '-'}',
         poDetailId: (m['po_detail_id'] as num?)?.toInt(),
+        tokoPeminta: '${m['toko_peminta'] ?? ''}',
         sisaBoleh: (m['sisaBolehDiterima'] as num?)?.toDouble(),
         diterimaAwal: '${m['diterima'] ?? 0}',
         hargaAwal: '${m['hargaBeli'] ?? 0}',
@@ -1338,6 +1367,14 @@ class _FormBastDialogState extends State<_FormBastDialog> {
               children: [
                 Text(b.namaBarang,
                     maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (b.tokoPeminta.trim().isNotEmpty)
+                  Text('Peminta PR: ${b.tokoPeminta.trim()}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF0369A1))),
                 if (sisa != null)
                   Text('sisa boleh diterima: ${sisa.toStringAsFixed(0)}',
                       style: TextStyle(
@@ -1440,10 +1477,28 @@ class _FormBastDialogState extends State<_FormBastDialog> {
                       borderRadius: BorderRadius.circular(8)),
                   child: const Text(
                       'Catatan Alur Stok: Menyimpan dokumen ini akan mencatat BAST '
-                      'sebagai DRAFT. Setelah disimpan, lakukan persetujuan melalui '
-                      'menu Aksi (...) -> Setujui agar stok barang otomatis masuk ke '
-                      'Kulakan dan Riwayat Mutasi Produk.',
+                      'sebagai DRAFT. Setelah disetujui (Aksi ... -> Setujui), di Gudang Utama '
+                      'stok masuk ke Gudang Utama terlebih dahulu (tidak langsung masuk ke toko '
+                      'cabang), lalu didistribusikan lewat menu Distribusi Gudang ke Toko.',
                       style: TextStyle(fontSize: 12, color: Color(0xFF0369A1))),
+                ),
+              if ('${widget.detailAwal?['ringkasanAlokasiToko'] ?? widget.dariPo?['ringkasanAlokasiToko'] ?? ''}'
+                  .trim()
+                  .isNotEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                      color: const Color(0xFF00695C).withValues(alpha: .10),
+                      borderRadius: BorderRadius.circular(8)),
+                  child: Text(
+                      'Alokasi PR Toko Peminta: '
+                      '${widget.detailAwal?['ringkasanAlokasiToko'] ?? widget.dariPo?['ringkasanAlokasiToko']}',
+                      style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF00695C))),
                 ),
               if (_terkunci)
                 Container(

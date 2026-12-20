@@ -30,6 +30,7 @@ import '../screens/mutasi_antar_outlet_screen.dart';
 import '../screens/pengiriman_screen.dart';
 import '../screens/produksi_screen.dart';
 import '../screens/kulakan_screen.dart';
+import '../screens/distribusi_gudang_screen.dart';
 import '../screens/pengadaan_bast_screen.dart';
 import '../screens/pengadaan_bayar_screen.dart';
 import '../screens/pengadaan_bdp_screen.dart';
@@ -235,6 +236,7 @@ enum MenuEBisnis {
   pengadaanPr,
   pengadaanPo,
   pengadaanBast,
+  distribusiGudang,
   pengadaanTagihan,
   pengadaanDpc,
   pengadaanBdp,
@@ -429,6 +431,7 @@ const _kunciAksesMenu = <MenuEBisnis, String>{
   MenuEBisnis.pengadaanPr: 'pengadaan_pr',
   MenuEBisnis.pengadaanPo: 'pengadaan_po',
   MenuEBisnis.pengadaanBast: 'pengadaan_bast',
+  MenuEBisnis.distribusiGudang: 'distribusi_gudang',
   MenuEBisnis.pengadaanTagihan: 'pengadaan_tagihan',
   MenuEBisnis.pengadaanDpc: 'pengadaan_dpc',
   MenuEBisnis.pengadaanBdp: 'pengadaan_bdp',
@@ -1062,6 +1065,9 @@ const _daftarMenu = <_ItemMenuShell>[
   _ItemMenuShell(MenuEBisnis.pengadaanBast, Icons.inventory_2_outlined,
       'Penerimaan Barang (BAST)',
       builder: _bangunPengadaanBast),
+  _ItemMenuShell(MenuEBisnis.distribusiGudang, Icons.local_shipping_outlined,
+      'Distribusi Gudang ke Toko',
+      builder: _bangunDistribusiGudang),
   _ItemMenuShell(MenuEBisnis.pengadaanTagihan, Icons.request_quote_outlined,
       'Terima Tagihan Vendor',
       builder: _bangunPengadaanTagihan),
@@ -1316,6 +1322,7 @@ const _grupMenu = <_GrupMenuShell>[
       MenuEBisnis.pengadaanPr,
       MenuEBisnis.pengadaanPo,
       MenuEBisnis.pengadaanBast,
+      MenuEBisnis.distribusiGudang,
       MenuEBisnis.pengadaanTagihan,
       MenuEBisnis.pengadaanBdp,
     ],
@@ -1457,6 +1464,8 @@ Widget _bangunKulakan(BuildContext c) => const KulakanScreen();
 Widget _bangunPengadaanPr(BuildContext c) => const PengadaanPrScreen();
 Widget _bangunPengadaanPo(BuildContext c) => const PengadaanPoScreen();
 Widget _bangunPengadaanBast(BuildContext c) => const PengadaanBastScreen();
+Widget _bangunDistribusiGudang(BuildContext c) =>
+    const DistribusiGudangScreen();
 Widget _bangunPengadaanTagihan(BuildContext c) =>
     const PengadaanTagihanScreen();
 Widget _bangunPengadaanBayar(BuildContext c) => const PengadaanBayarScreen();
@@ -2046,6 +2055,8 @@ String _labelDrawer(MenuEBisnis kunci) {
       return 'Pemesanan Pembelian (PO)';
     case MenuEBisnis.pengadaanBast:
       return 'Penerimaan Barang (BAST)';
+    case MenuEBisnis.distribusiGudang:
+      return 'Distribusi Gudang ke Toko';
     case MenuEBisnis.pengadaanTagihan:
       return 'Terima Tagihan Vendor';
     case MenuEBisnis.pengadaanDpc:
@@ -2267,6 +2278,18 @@ MenuEBisnis? _menuDariLabel(String label) {
       return MenuEBisnis.produksiQualityAlert;
     case 'Kulakan':
       return MenuEBisnis.kulakan;
+    case 'Permintaan Pembelian (PR)':
+      return MenuEBisnis.pengadaanPr;
+    case 'Pemesanan Pembelian (PO)':
+      return MenuEBisnis.pengadaanPo;
+    case 'Penerimaan Barang (BAST)':
+      return MenuEBisnis.pengadaanBast;
+    case 'Distribusi Gudang ke Toko':
+      return MenuEBisnis.distribusiGudang;
+    case 'Terima Tagihan Vendor':
+      return MenuEBisnis.pengadaanTagihan;
+    case 'Barang Dalam Proses':
+      return MenuEBisnis.pengadaanBdp;
     case 'Aturan Diskon':
       return MenuEBisnis.diskon;
     case 'Cara Pembayaran':
