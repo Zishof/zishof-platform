@@ -474,6 +474,20 @@ class CaraBayar {
   final bool adaKembalian;
   final bool online;
   final bool onlineBmt;
+  final bool berlakuSemuaToko;
+  final String daftarToko;
+  final String daftarTokoDikecualikan;
+
+  bool berlakuUntukToko(int? tokoId) {
+    if (tokoId == null || tokoId <= 0) return true;
+    final token = ',$tokoId,';
+    if (daftarTokoDikecualikan.isNotEmpty &&
+        ',$daftarTokoDikecualikan,'.replaceAll(',,', ',').contains(token)) {
+      return false;
+    }
+    if (berlakuSemuaToko) return true;
+    return ',$daftarToko,'.replaceAll(',,', ',').contains(token);
+  }
 
   /// True apabila metode ini mewakili uang fisik tunai di laci kasir.
   bool get adalahTunai => adaKembalian;
@@ -527,6 +541,9 @@ class CaraBayar {
     bool? adaKembalian,
     this.online = false,
     this.onlineBmt = false,
+    this.berlakuSemuaToko = true,
+    this.daftarToko = '',
+    this.daftarTokoDikecualikan = '',
     bool? wajibPilihMember,
   })  : adaKembalian = adaKembalian ??
             (nama.toLowerCase().contains('tunai') ||
@@ -604,6 +621,14 @@ class CaraBayar {
                   rawWajibMember == false)),
       online: online,
       onlineBmt: onlineBmt,
+      berlakuSemuaToko: j['berlakuSemuaToko'] == null
+          ? (j['berlaku_semua_toko'] == null
+              ? true
+              : j['berlaku_semua_toko'] == true)
+          : j['berlakuSemuaToko'] == true,
+      daftarToko: '${j['daftarToko'] ?? j['daftar_toko'] ?? ''}',
+      daftarTokoDikecualikan:
+          '${j['daftarTokoDikecualikan'] ?? j['daftar_toko_dikecualikan'] ?? ''}',
       adaKembalian: rawAdaKembalian is bool
           ? rawAdaKembalian
           : (namaLower.contains('tunai') || namaLower.contains('cash')),

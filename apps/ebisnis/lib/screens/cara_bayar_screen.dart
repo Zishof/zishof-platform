@@ -35,6 +35,7 @@ class _CaraBayarScreenState extends State<CaraBayarScreen> with JejakGalat {
   String? _error;
   List<Map<String, dynamic>> _daftar = [];
   List<Map<String, dynamic>> _kanalPembayaranList = [];
+  List<Map<String, dynamic>> _tokoList = [];
   Map<int, String> _petaAkunLabel = {};
   int _halaman = 1;
   int _total = 0;
@@ -117,10 +118,15 @@ class _CaraBayarScreenState extends State<CaraBayarScreen> with JejakGalat {
             ((hasil['data'] as List?) ?? []).cast<Map<String, dynamic>>();
         final dariServer = hasil['dariServer'] == true;
         final kanalList = ((hasil['kanalPembayaranList'] as List?) ?? []).cast<Map<String, dynamic>>();
+        final tokoList = ((hasil['tokoList'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
         data.sort((a, b) => (a['nama'] ?? '').toString().toLowerCase().compareTo((b['nama'] ?? '').toString().toLowerCase()));
         setStateIfMounted(() {
           _daftar = data;
           if (kanalList.isNotEmpty) _kanalPembayaranList = kanalList;
+          if (tokoList.isNotEmpty) _tokoList = tokoList;
           _total = dariServer
               ? (hasil['total'] as num?)?.toInt() ?? data.length
               : data.length;
@@ -164,7 +170,11 @@ class _CaraBayarScreenState extends State<CaraBayarScreen> with JejakGalat {
     final tersimpan = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _FormCaraBayar(cara: cara, kanalPembayaranList: _kanalPembayaranList),
+      builder: (_) => _FormCaraBayar(
+        cara: cara,
+        kanalPembayaranList: _kanalPembayaranList,
+        tokoList: _tokoList,
+      ),
     );
     if (tersimpan == true) await _muatDaftar();
   }
@@ -321,6 +331,8 @@ class _CaraBayarScreenState extends State<CaraBayarScreen> with JejakGalat {
                               flex: 1, align: TextAlign.center),
                           const AppTableColumn('Kembalian',
                               flex: 1, align: TextAlign.center),
+                          const AppTableColumn('Cakupan Toko',
+                              flex: 2, align: TextAlign.center),
                           const AppTableColumn('Status',
                               flex: 1, align: TextAlign.center),
                           AppTableColumn('Aksi',
@@ -411,6 +423,44 @@ class _CaraBayarScreenState extends State<CaraBayarScreen> with JejakGalat {
                                 ),
                               ),
                               AppTableCell(
+                                flex: 2,
+                                align: TextAlign.center,
+                                child: Builder(builder: (_) {
+                                  final semua = c['berlakuSemuaToko'] != false &&
+                                      c['berlaku_semua_toko'] != false;
+                                  final jmlBerlaku =
+                                      '${c['daftarToko'] ?? c['daftar_toko'] ?? ''}'
+                                          .split(',')
+                                          .where((e) => e.trim().isNotEmpty)
+                                          .length;
+                                  final jmlKecuali =
+                                      '${c['daftarTokoDikecualikan'] ?? c['daftar_toko_dikecualikan'] ?? ''}'
+                                          .split(',')
+                                          .where((e) => e.trim().isNotEmpty)
+                                          .length;
+                                  return Wrap(
+                                    alignment: WrapAlignment.center,
+                                    spacing: 4,
+                                    runSpacing: 4,
+                                    children: [
+                                      StatusPill(
+                                        label: semua
+                                            ? 'Semua Toko'
+                                            : '$jmlBerlaku Toko',
+                                        warna: semua
+                                            ? AppColors.primary
+                                            : AppColors.info,
+                                      ),
+                                      if (jmlKecuali > 0)
+                                        StatusPill(
+                                          label: 'Kecuali $jmlKecuali Toko',
+                                          warna: AppColors.danger,
+                                        ),
+                                    ],
+                                  );
+                                }),
+                              ),
+                              AppTableCell(
                                 flex: 1,
                                 align: TextAlign.center,
                                 child: StatusPill(
@@ -477,7 +527,12 @@ class _CaraBayarScreenState extends State<CaraBayarScreen> with JejakGalat {
 class _FormCaraBayar extends StatefulWidget {
   final Map<String, dynamic>? cara;
   final List<Map<String, dynamic>> kanalPembayaranList;
-  const _FormCaraBayar({required this.cara, this.kanalPembayaranList = const []});
+  final List<Map<String, dynamic>> tokoList;
+  const _FormCaraBayar({
+    required this.cara,
+    this.kanalPembayaranList = const [],
+    this.tokoList = const [],
+  });
 
   @override
   State<_FormCaraBayar> createState() => _FormCaraBayarState();
@@ -521,6 +576,10 @@ class _FormCaraBayarState extends State<_FormCaraBayar> with JejakGalat {
   int? _kanalPembayaranId;
   List<Map<String, dynamic>> _akun = [];
   bool _adaKembalian = false;
+  bool _berlakuSemuaToko = true;
+  Set<int> _tokoDipilih = {};
+  Set<int> _tokoDikecualikan = {};
+  List<Map<String, dynamic>> _tokoList = [];
   bool _aktif = true;
   bool _menyimpan = false;
   String? _pesanError;
@@ -558,6 +617,26 @@ class _FormCaraBayarState extends State<_FormCaraBayar> with JejakGalat {
       _kembalianDisentuhManual = true;
     }
     _aktif = c == null ? true : (c['aktif'] != false);
+    _berlakuSemuaToko = c == null
+        ? true
+        : (c['berlakuSemuaToko'] != false && c['berlaku_semua_toko'] != false);
+    _tokoDipilih = '${c?['daftarToko'] ?? c?['daftar_toko'] ?? ''}'
+        .split(',')
+        .map((e) => int.tryParse(e.trim()))
+        .whereType<int>()
+        .toSet();
+    _tokoDikecualikan =
+        '${c?['daftarTokoDikecualikan'] ?? c?['daftar_toko_dikecualikan'] ?? ''}'
+            .split(',')
+            .map((e) => int.tryParse(e.trim()))
+            .whereType<int>()
+            .toSet();
+    _tokoList = List<Map<String, dynamic>>.from(widget.tokoList);
+    if (_tokoList.isEmpty && Sesi.instance.daftarToko.isNotEmpty) {
+      _tokoList = Sesi.instance.daftarToko
+          .map((t) => Map<String, dynamic>.from(t))
+          .toList();
+    }
     _nama.addListener(() {
       _tegakkanAturanKasbon();
       if (!_kembalianDisentuhManual) {
@@ -623,6 +702,12 @@ class _FormCaraBayarState extends State<_FormCaraBayar> with JejakGalat {
         'akunLabel': akunLabel,
         'kanalPembayaranId': _kanalPembayaranId ?? 0,
         'adaKembalian': _adaKembalian,
+        'berlakuSemuaToko': _berlakuSemuaToko,
+        'berlaku_semua_toko': _berlakuSemuaToko,
+        'daftarToko': _berlakuSemuaToko ? '' : _tokoDipilih.join(','),
+        'daftar_toko': _berlakuSemuaToko ? '' : _tokoDipilih.join(','),
+        'daftarTokoDikecualikan': _tokoDikecualikan.join(','),
+        'daftar_toko_dikecualikan': _tokoDikecualikan.join(','),
         'aktif': _aktif,
       };
       // Alur "lokal dulu" ber-indikator animasi (prosesSimpanMaster).
@@ -644,13 +729,15 @@ class _FormCaraBayarState extends State<_FormCaraBayar> with JejakGalat {
       if (idMetode != null && idMetode > 0) {
         final listBaru = List<CaraBayar>.of(Sesi.instance.caraBayar);
         final idx = listBaru.indexWhere((x) => x.id == idMetode);
-        if (!_aktif) {
+        final objekBaru = CaraBayar.fromJson({
+          ...body,
+          'id': idMetode,
+        });
+        final bolehDiTokoAktif =
+            _aktif && objekBaru.berlakuUntukToko(Sesi.instance.idTokoTerpilih);
+        if (!bolehDiTokoAktif) {
           if (idx >= 0) listBaru.removeAt(idx);
         } else {
-          final objekBaru = CaraBayar.fromJson({
-            ...body,
-            'id': idMetode,
-          });
           if (idx >= 0) {
             listBaru[idx] = objekBaru;
           } else {
@@ -849,6 +936,91 @@ class _FormCaraBayarState extends State<_FormCaraBayar> with JejakGalat {
                       _kembalianDisentuhManual = true;
                     }),
                   ),
+                ],
+              ),
+              AppFormSection(
+                judul: 'Cakupan & Pengecualian Toko',
+                deskripsi:
+                    'Atur apakah metode pembayaran ini berlaku di semua toko, hanya toko tertentu, atau dikecualikan dari toko tertentu.',
+                children: [
+                  AppFormSwitchTile(
+                    title: 'Berlaku untuk semua toko',
+                    subtitle:
+                        'Aktif = muncul di semua toko kecuali yang masuk daftar pengecualian di bawah.',
+                    value: _berlakuSemuaToko,
+                    onChanged: (v) =>
+                        setStateIfMounted(() => _berlakuSemuaToko = v),
+                  ),
+                  if (!_berlakuSemuaToko) ...[
+                    const Text(
+                      'Pilih toko yang BOLEH memakai metode ini:',
+                      style:
+                          TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                    if (_tokoList.isEmpty)
+                      const Text(
+                        'Daftar toko aktif belum tersedia. Muat ulang saat online.',
+                        style: TextStyle(fontSize: 12, color: Colors.orange),
+                      )
+                    else
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: _tokoList.map((t) {
+                          final id = (t['id'] as num?)?.toInt();
+                          if (id == null) return const SizedBox.shrink();
+                          return FilterChip(
+                            label: Text('${t['nama'] ?? 'Toko $id'}',
+                                style: const TextStyle(fontSize: 12)),
+                            selected: _tokoDipilih.contains(id),
+                            onSelected: (dipilih) => setStateIfMounted(() {
+                              if (dipilih) {
+                                _tokoDipilih.add(id);
+                              } else {
+                                _tokoDipilih.remove(id);
+                              }
+                            }),
+                          );
+                        }).toList(),
+                      ),
+                    const SizedBox(height: 8),
+                  ],
+                  const Text(
+                    'Pengecualian — TIDAK berlaku di toko berikut:',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.danger,
+                    ),
+                  ),
+                  if (_tokoList.isEmpty)
+                    const Text(
+                      'Daftar toko aktif belum tersedia.',
+                      style: TextStyle(fontSize: 12, color: Colors.orange),
+                    )
+                  else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: _tokoList.map((t) {
+                        final id = (t['id'] as num?)?.toInt();
+                        if (id == null) return const SizedBox.shrink();
+                        return FilterChip(
+                          label: Text('${t['nama'] ?? 'Toko $id'}',
+                              style: const TextStyle(fontSize: 12)),
+                          selectedColor:
+                              AppColors.danger.withValues(alpha: 0.16),
+                          selected: _tokoDikecualikan.contains(id),
+                          onSelected: (dipilih) => setStateIfMounted(() {
+                            if (dipilih) {
+                              _tokoDikecualikan.add(id);
+                            } else {
+                              _tokoDikecualikan.remove(id);
+                            }
+                          }),
+                        );
+                      }).toList(),
+                    ),
                 ],
               ),
               AppFormSection(
