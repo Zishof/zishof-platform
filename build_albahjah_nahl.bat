@@ -494,6 +494,9 @@ if (-not $SkipTests) {
         if (Test-Path -LiteralPath 'test\retur_stok_sinkron_kontrak_test.dart') {
             $daftarBerkasTes += 'test/retur_stok_sinkron_kontrak_test.dart'
         }
+        if (Test-Path -LiteralPath 'test\windows_installer_file_lock_kontrak_test.dart') {
+            $daftarBerkasTes += 'test/windows_installer_file_lock_kontrak_test.dart'
+        }
         foreach ($vk in $varianList) {
             Write-Host "   -> Menguji kontrak varian [$vk] ($($daftarBerkasTes.Count) suite)..." -ForegroundColor Cyan
             $testCode = Invoke-NativeCommand -AllowNonZeroExit -Command {

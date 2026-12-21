@@ -687,7 +687,7 @@ void main() {
   test('statistik dashboard ber-cache + penanda data tersimpan', () {
     const layarStatistik = <String, List<String>>{
       'lib/screens/anggota/tab_data_member.dart': [
-        "objekDenganCache('anggota_statistik', const {}, 'anggota_statistik')",
+        "objekDenganCache('anggota_statistik', const {}, 'anggota_statistik:\$kunciTokoCache')",
       ],
       'lib/screens/laporan_transaksi_screen.dart': [
         "objekDenganCache("

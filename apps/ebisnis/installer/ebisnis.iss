@@ -26,6 +26,10 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
+AppMutex=Local\ZishofPosAppMutex_Ebisnis
+CloseApplications=force
+CloseApplicationsFilter=*.exe,*.dll
+RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -55,6 +59,27 @@ Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; S
 Filename: "{app}\ebisnis.exe"; Description: "Jalankan eBisnis sekarang"; Flags: nowait postinstall skipifsilent
 
 [Code]
+procedure ForceCloseRunningApp;
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM ebisnis.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if ResultCode = 0 then
+    Sleep(800);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  ForceCloseRunningApp;
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  ForceCloseRunningApp;
+  Result := True;
+end;
+
 // Deteksi Visual C++ 2015-2022 Redistributable (x64) via kunci registry resmi yg dipasang
 // installer Microsoft (Installed=1 + Bld menunjukkan versi build runtime terpasang).
 function VCRedistNeeded: Boolean;

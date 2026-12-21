@@ -200,6 +200,7 @@ class PengaturanUpdate {
     }
     progressNotifier.dispose();
 
+    if (!context.mounted) return false;
     return _luncurkanInstallerAndroid(context, fileApk);
   }
 
@@ -291,17 +292,39 @@ class PengaturanUpdate {
     final worker =
         File('$temp${Platform.pathSeparator}pos-setup-update-worker.ps1');
 
+    var perluElevasi = false;
+    final tes = File(
+        '$direktoriInstalasi${Platform.pathSeparator}.pos-setup-write-test');
+    try {
+      await tes.writeAsString('ok');
+      await tes.delete();
+    } catch (_) {
+      perluElevasi = true;
+    }
+
     await worker.writeAsString(r'''
 param(
   [Parameter(Mandatory=$true)][string]$SetupExe,
   [Parameter(Mandatory=$true)][string]$InstallDir,
   [Parameter(Mandatory=$true)][string]$ExePath,
-  [Parameter(Mandatory=$true)][int]$ParentPid
+  [Parameter(Mandatory=$true)][int]$ParentPid,
+  [Parameter(Mandatory=$true)][string]$PerluElevasi
 )
 $ErrorActionPreference = 'Continue'
+$exeName = [System.IO.Path]::GetFileName($ExePath)
 try {
-  Wait-Process -Id $ParentPid -Timeout 30 -ErrorAction SilentlyContinue
-  Start-Process -FilePath $SetupExe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS' -Wait
+  Wait-Process -Id $ParentPid -Timeout 25 -ErrorAction SilentlyContinue
+  if ($exeName) {
+    $procName = [System.IO.Path]::GetFileNameWithoutExtension($exeName)
+    Get-Process -Name $procName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 700
+  }
+  $setupArgs = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS')
+  if ($PerluElevasi -eq '1') {
+    Start-Process -FilePath $SetupExe -Verb RunAs -ArgumentList $setupArgs -Wait
+  } else {
+    Start-Process -FilePath $SetupExe -ArgumentList $setupArgs -Wait
+  }
 } finally {
   if (Test-Path -LiteralPath $ExePath) {
     Start-Process -FilePath $ExePath -WorkingDirectory $InstallDir -ErrorAction SilentlyContinue
@@ -328,6 +351,8 @@ try {
         exe.path,
         '-ParentPid',
         '$pid',
+        '-PerluElevasi',
+        perluElevasi ? '1' : '0',
       ],
       mode: ProcessStartMode.detached,
     );

@@ -27,6 +27,10 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 DisableProgramGroupPage=yes
+AppMutex=Local\ZishofPosAppMutex_InventorySales
+CloseApplications=force
+CloseApplicationsFilter=*.exe,*.dll
+RestartApplications=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -53,6 +57,27 @@ Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; S
 Filename: "{app}\ebisnis_inventory_sales.exe"; Description: "Jalankan eBisnis Inventory & Sales sekarang"; Flags: nowait postinstall skipifsilent
 
 [Code]
+procedure ForceCloseRunningApp;
+var
+  ResultCode: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM ebisnis_inventory_sales.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if ResultCode = 0 then
+    Sleep(800);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  ForceCloseRunningApp;
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  ForceCloseRunningApp;
+  Result := True;
+end;
+
 function VCRedistNeeded: Boolean;
 var
   installed: Cardinal;
