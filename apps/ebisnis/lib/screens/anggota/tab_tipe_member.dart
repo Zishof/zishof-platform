@@ -301,6 +301,9 @@ class _AnggotaTabTipeMemberState extends State<AnggotaTabTipeMember>
                       if (t['wajibPin'] == true) 'PIN',
                       if (t['wajibBiometricWajah'] == true) 'Wajah',
                       if (t['wajibBiometricFingerprint'] == true) 'Fingerprint',
+                      if (t['tidakDapatDiskon'] == true ||
+                          t['tidak_dapat_diskon'] == true)
+                        'Tanpa Diskon',
                     ].join(' + ').isEmpty
                         ? '-'
                         : [
@@ -310,6 +313,9 @@ class _AnggotaTabTipeMemberState extends State<AnggotaTabTipeMember>
                             if (t['wajibBiometricWajah'] == true) 'Wajah',
                             if (t['wajibBiometricFingerprint'] == true)
                               'Fingerprint',
+                            if (t['tidakDapatDiskon'] == true ||
+                                t['tidak_dapat_diskon'] == true)
+                              'Tanpa Diskon',
                           ].join(' + '),
                     flex: 2,
                     align: TextAlign.center,
@@ -319,7 +325,9 @@ class _AnggotaTabTipeMemberState extends State<AnggotaTabTipeMember>
                               wajibEmailDariTipe(t) ||
                               t['wajibPin'] == true ||
                               t['wajibBiometricWajah'] == true ||
-                              t['wajibBiometricFingerprint'] == true
+                              t['wajibBiometricFingerprint'] == true ||
+                              t['tidakDapatDiskon'] == true ||
+                              t['tidak_dapat_diskon'] == true
                           ? AppColors.info
                           : AppColors.textSecondary,
                     ),
@@ -413,6 +421,7 @@ class _FormTipeMemberState extends State<_FormTipeMember> with JejakGalat {
   int? _caraBayarDefaultId;
   String _periodeBatasUtang = 'AKUMULATIF';
   bool _tidakBolehCaraBayarLain = false;
+  bool _tidakDapatDiskon = false;
   bool _aktif = true;
   bool _wajibHp = false;
   bool _wajibEmail = false;
@@ -470,6 +479,8 @@ class _FormTipeMemberState extends State<_FormTipeMember> with JejakGalat {
         .toSet();
     _caraBayarDefaultId = (t?['caraPembayaranDefaultId'] as num?)?.toInt();
     _tidakBolehCaraBayarLain = t?['tidakBolehCaraPembayaranLain'] == true;
+    _tidakDapatDiskon =
+        t?['tidakDapatDiskon'] == true || t?['tidak_dapat_diskon'] == true;
     _aktif = t?['aktif'] ?? true;
     // Kebijakan kontak: nilai server bila ada, selain itu default per nama
     // (Pegawai/Dosen/Guru/Umum wajib HP; email tidak wajib semua).
@@ -578,6 +589,8 @@ class _FormTipeMemberState extends State<_FormTipeMember> with JejakGalat {
         'daftarCaraPembayaranYangBolehDiPilih': _caraBayarDipilih.join(','),
         'caraPembayaranDefaultId': _caraBayarDefaultId,
         'tidakBolehCaraPembayaranLain': _tidakBolehCaraBayarLain,
+        'tidakDapatDiskon': _tidakDapatDiskon,
+        'tidak_dapat_diskon': _tidakDapatDiskon,
         'maksimalTransaksiHarian': _angka(_maksimalTransaksiHarian),
         'maksimalTransaksiMingguan': _angka(_maksimalTransaksiMingguan),
         'maksimalTransaksiBulanan': _angka(_maksimalTransaksiBulanan),
@@ -719,6 +732,14 @@ class _FormTipeMemberState extends State<_FormTipeMember> with JejakGalat {
                       title: 'Aktif',
                       value: _aktif,
                       onChanged: (v) => setStateIfMounted(() => _aktif = v)),
+                  AppFormSwitchTile(
+                      title:
+                          'Kecualikan Tipe Ini dari Diskon / Promo Otomatis (Harga Normal)',
+                      subtitle:
+                          'Jika aktif, seluruh member dengan tipe ini tidak menerima diskon/promo otomatis (cocok untuk tipe Divisi / Panitia / Operasional).',
+                      value: _tidakDapatDiskon,
+                      onChanged: (v) =>
+                          setStateIfMounted(() => _tidakDapatDiskon = v)),
                 ],
               ),
               AppFormSection(

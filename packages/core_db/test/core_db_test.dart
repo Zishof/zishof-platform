@@ -443,6 +443,7 @@ void main() {
         'maksimal_transaksi_harian': 50000.0,
         'maksimal_transaksi_mingguan': 200000.0,
         'maksimal_transaksi_bulanan': 600000.0,
+        'tidak_dapat_diskon': 1,
       }
     ]);
     final memberLimit = await CoreDb.instance.cariAnggotaCache('UAT-7001');
@@ -451,6 +452,7 @@ void main() {
     expect(memberLimit.single['maksimal_transaksi_harian'], 50000.0);
     expect(memberLimit.single['maksimal_transaksi_mingguan'], 200000.0);
     expect(memberLimit.single['maksimal_transaksi_bulanan'], 600000.0);
+    expect(memberLimit.single['tidak_dapat_diskon'], 1);
 
     // Foto yang sudah diterima server tetap menyimpan bytes lokal sebagai
     // fallback. Ini penting ketika endpoint media server belum terbarui atau

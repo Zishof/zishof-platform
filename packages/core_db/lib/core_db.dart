@@ -242,7 +242,7 @@ class CoreDb {
     final database = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 22,
+        version: 23,
         // PENTING (Desktop FFI): CoreDb.instance sudah menjaga satu koneksi per
         // isolate melalui `_db` dan `_openingDb`. Memakai `singleInstance: true`
         // pada `sqflite_common_ffi` mengaktifkan `DatabaseTracker` yang mencatat
@@ -709,6 +709,7 @@ class CoreDb {
       ['maksimal_transaksi_harian', 'REAL DEFAULT 0'],
       ['maksimal_transaksi_mingguan', 'REAL DEFAULT 0'],
       ['maksimal_transaksi_bulanan', 'REAL DEFAULT 0'],
+      ['tidak_dapat_diskon', 'INTEGER DEFAULT 0'],
     ];
     for (final k in kolomAnggota) {
       await _tambahKolomJikaBelumAda(db, 'anggota_cache', k[0], k[1]);
@@ -919,6 +920,10 @@ class CoreDb {
             'CREATE INDEX IF NOT EXISTS idx_produk_cache_toko ON produk_cache(toko_id)');
       } catch (_) {}
     }
+    if (versiLama < 23) {
+      await _tambahKolomJikaBelumAda(
+          db, 'anggota_cache', 'tidak_dapat_diskon', 'INTEGER DEFAULT 0');
+    }
   }
 
   /// Pemetaan id sementara (negatif, dibuat klien saat offline) -> id server.
@@ -1043,6 +1048,7 @@ class CoreDb {
         maksimal_transaksi_harian REAL DEFAULT 0,
         maksimal_transaksi_mingguan REAL DEFAULT 0,
         maksimal_transaksi_bulanan REAL DEFAULT 0,
+        tidak_dapat_diskon INTEGER DEFAULT 0,
         foto_url TEXT
       )
     ''');

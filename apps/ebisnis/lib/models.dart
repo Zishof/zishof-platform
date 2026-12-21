@@ -414,6 +414,9 @@ class Kategori {
   /// Penanda bawaan untuk `JenisAnggotaKoperasi` (`dipilih == true`, mis. `Biasa`).
   final bool dipilih;
 
+  /// Bila true, tipe member ini dikecualikan dari seluruh diskon/promo otomatis.
+  final bool tidakDapatDiskon;
+
   Kategori({
     required this.id,
     required this.nama,
@@ -422,6 +425,7 @@ class Kategori {
     this.defaultKasir = false,
     this.kategoriSivitas = false,
     this.dipilih = false,
+    this.tidakDapatDiskon = false,
   });
 
   factory Kategori.fromJson(Map<String, dynamic> j) => Kategori(
@@ -432,6 +436,8 @@ class Kategori {
         defaultKasir: j['defaultKasir'] == true,
         kategoriSivitas: j['kategoriSivitas'] == true,
         dipilih: j['dipilih'] == true,
+        tidakDapatDiskon:
+            j['tidakDapatDiskon'] == true || j['tidak_dapat_diskon'] == true,
       );
 }
 
@@ -853,6 +859,8 @@ class Anggota {
   final String fotoUrl;
   final String fotoNama;
   final int? fotoUkuran;
+  final bool tidakDapatDiskon;
+  final bool tipeTidakDapatDiskon;
 
   Anggota({
     required this.id,
@@ -884,6 +892,8 @@ class Anggota {
     this.fotoUrl = '',
     this.fotoNama = '',
     this.fotoUkuran,
+    this.tidakDapatDiskon = false,
+    this.tipeTidakDapatDiskon = false,
   });
 
   factory Anggota.fromJson(Map<String, dynamic> j) => Anggota(
@@ -919,6 +929,9 @@ class Anggota {
         fotoUrl: (j['fotoUrl'] ?? '') as String,
         fotoNama: (j['fotoNama'] ?? '') as String,
         fotoUkuran: (j['fotoUkuran'] as num?)?.toInt(),
+        tidakDapatDiskon:
+            j['tidakDapatDiskon'] == true || j['tidak_dapat_diskon'] == true,
+        tipeTidakDapatDiskon: j['tipeTidakDapatDiskon'] == true,
       );
 
   /// Dari baris cache lokal (anggota_cache, kolom snake_case SQLite) -- dipakai
@@ -947,6 +960,7 @@ class Anggota {
             (b['maksimal_transaksi_bulanan'] as num?)?.toDouble() ?? 0,
         minSaldo: 0,
         fotoUrl: (b['foto_url'] ?? '') as String,
+        tidakDapatDiskon: (b['tidak_dapat_diskon'] as int? ?? 0) == 1,
       );
 
   /// Baris utk `CoreDb.upsertAnggotaCache` dari respons `anggota_sync_list`.
@@ -972,6 +986,10 @@ class Anggota {
             (j['maksimalTransaksiMingguan'] as num?)?.toDouble() ?? 0,
         'maksimal_transaksi_bulanan':
             (j['maksimalTransaksiBulanan'] as num?)?.toDouble() ?? 0,
+        'tidak_dapat_diskon':
+            (j['tidakDapatDiskon'] == true || j['tidak_dapat_diskon'] == true)
+                ? 1
+                : 0,
         'foto_url': j['fotoUrl'],
       };
 }

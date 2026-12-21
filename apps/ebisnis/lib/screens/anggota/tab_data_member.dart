@@ -976,6 +976,11 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
                       label: 'Wajib PIN',
                       warna: AppColors.warning,
                     ),
+                  if (a.tidakDapatDiskon || a.tipeTidakDapatDiskon)
+                    const StatusPill(
+                      label: 'Tanpa Diskon',
+                      warna: AppColors.danger,
+                    ),
                   StatusPill(
                     label:
                         a.pinSudahDiatur ? 'PIN Terpasang' : 'PIN Belum Diatur',
@@ -1128,6 +1133,7 @@ class _FormAnggotaState extends State<_FormAnggota> with JejakGalat {
   int? _jenisId;
   int? _tipeId;
   bool _aktif = true;
+  bool _tidakDapatDiskon = false;
   DateTime? _tanggalKadaluarsa;
   bool _menyimpan = false;
   bool _memprosesFoto = false;
@@ -1169,6 +1175,7 @@ class _FormAnggotaState extends State<_FormAnggota> with JejakGalat {
     _jenisId = a?.jenisAnggotaKoperasiId;
     _tipeId = a?.tipeAnggotaKoperasiId;
     _aktif = a?.aktif ?? true;
+    _tidakDapatDiskon = a?.tidakDapatDiskon ?? false;
     _fotoUrl = a?.fotoUrl ?? '';
     if (a?.tanggalKadaluarsa != null && a!.tanggalKadaluarsa!.isNotEmpty) {
       try {
@@ -1440,6 +1447,8 @@ class _FormAnggotaState extends State<_FormAnggota> with JejakGalat {
         'jenis_anggota_koperasi_id': _jenisId,
         'tipe_anggota_koperasi_id': _tipeId,
         'aktif': _aktif,
+        'tidak_dapat_diskon': _tidakDapatDiskon,
+        'tidakDapatDiskon': _tidakDapatDiskon,
         'tanggal_kadaluarsa': _tanggalKadaluarsa == null
             ? ''
             : DateFormat('yyyy-MM-dd').format(_tanggalKadaluarsa!),
@@ -1637,6 +1646,15 @@ class _FormAnggotaState extends State<_FormAnggota> with JejakGalat {
                     title: 'Aktif',
                     value: _aktif,
                     onChanged: (v) => setStateIfMounted(() => _aktif = v),
+                  ),
+                  AppFormSwitchTile(
+                    title: 'Kecualikan dari Diskon / Promo Otomatis (Harga Normal)',
+                    subtitle: _tipeTerpilih?.tidakDapatDiskon == true
+                        ? 'Tipe "${_tipeTerpilih!.nama}" sudah disetel Tanpa Diskon Otomatis. Aktifkan juga di sini jika pengecualian ingin tetap melekat walau tipe member diubah.'
+                        : 'Aktifkan untuk akun Divisi / Panitia / Operasional (mis. masuk kategori Pegawai) agar tidak menerima potongan diskon otomatis.',
+                    value: _tidakDapatDiskon,
+                    onChanged: (v) =>
+                        setStateIfMounted(() => _tidakDapatDiskon = v),
                   ),
                 ],
               ),

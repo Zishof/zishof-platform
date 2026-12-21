@@ -200,6 +200,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
   final _catatanPesananController = TextEditingController();
   String _tipeDiskonFaktur = 'NOMINAL';
   double _nilaiDiskonFaktur = 0;
+  bool _abaikanDiskonOtomatis = false;
   String _jenisKonsumsi = 'NORMAL';
   String? _nomorAntrianPercobaan;
   bool _uangDiterimaManual = false;
@@ -874,6 +875,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
         // gagal lalu keranjang tampak seolah tidak memperoleh diskon grup.
         'toko_id': Sesi.instance.tokoId,
         'id_member': _memberTerpilih?.id,
+        if (_abaikanDiskonOtomatis) 'abaikan_diskon_otomatis': true,
         'items': widget.keranjang
             .map((i) => {
                   'id': i.produk.id,
@@ -2015,6 +2017,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
       'pajak': _pajak,
       'diskon_faktur_tipe': _tipeDiskonFaktur,
       'diskon_faktur_nilai': _nilaiDiskonFaktur,
+      if (_abaikanDiskonOtomatis) 'abaikan_diskon_otomatis': true,
       'id_member': _memberTerpilih?.id,
       'nama_member': _memberTerpilih?.nama,
       'nama_mesin': IdentitasMesin.instance.namaMesin,
@@ -2078,6 +2081,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
                 },
                 'diskon': i.diskon,
                 'aturanDiskon': i.aturanDiskonId,
+                'promo_manual': i.promoManual,
                 'diskon_bebas': i.diskonBebas,
                 if (i.diskonBebas) ...{
                   'diskon_bebas_tipe': i.diskonBebasTipe,
@@ -2231,6 +2235,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
         _splitBayar = [];
         _nilaiDiskonFaktur = 0;
         _tipeDiskonFaktur = 'NOMINAL';
+        _abaikanDiskonOtomatis = false;
       });
       unawaited(_muatCaraBayarUntukMember(null));
       final keteranganSukses = widget.draftIdSumber == null
@@ -2692,6 +2697,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
         _splitBayar = [];
         _nilaiDiskonFaktur = 0;
         _tipeDiskonFaktur = 'NOMINAL';
+        _abaikanDiskonOtomatis = false;
         _roomChargeStay = null;
         _catatanPesananController.clear();
         _jenisKonsumsi = 'NORMAL';
@@ -3107,6 +3113,9 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
                             'Wajib Wajah',
                           if (_memberTerpilih!.wajibBiometricFingerprint)
                             'Wajib Fingerprint',
+                          if (_memberTerpilih!.tidakDapatDiskon ||
+                              _memberTerpilih!.tipeTidakDapatDiskon)
+                            'Tanpa Diskon Otomatis',
                         ].join(' - '),
                         style: const TextStyle(fontSize: 11.5)),
                     trailing: IconButton(
@@ -3231,6 +3240,11 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
     if (widget.keranjang.isEmpty) return const SizedBox.shrink();
     final jumlahAktif =
         widget.keranjang.where((i) => i.promoManual || i.diskonBebas).length;
+    final adaDiskonOtomatis = widget.keranjang
+        .any((i) => i.diskon > 0 && !i.promoManual && !i.diskonBebas);
+    final memberTanpaDiskon = _memberTerpilih != null &&
+        (_memberTerpilih!.tidakDapatDiskon ||
+            _memberTerpilih!.tipeTidakDapatDiskon);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
@@ -3254,6 +3268,42 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
               ),
             ),
           ),
+          if (!memberTanpaDiskon && (_abaikanDiskonOtomatis || adaDiskonOtomatis))
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: CheckboxListTile(
+                value: _abaikanDiskonOtomatis,
+                onChanged: _memproses
+                    ? null
+                    : (aktif) {
+                        final nilaiBaru = aktif ?? false;
+                        setStateIfMounted(() {
+                          _abaikanDiskonOtomatis = nilaiBaru;
+                          if (nilaiBaru) {
+                            for (final i in widget.keranjang) {
+                              if (!i.promoManual && !i.diskonBebas) {
+                                i
+                                  ..diskon = 0
+                                  ..cashback = 0
+                                  ..aturanDiskonId = null;
+                              }
+                            }
+                          }
+                          _sinkronkanUangDiterima();
+                        });
+                        _siarkanKeranjang();
+                        _jadwalkanEvaluasiDiskon();
+                      },
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text(
+                  'Tanpa Diskon Otomatis (Harga Normal)',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
           if (jumlahAktif > 0)
             Align(
               alignment: Alignment.centerRight,
