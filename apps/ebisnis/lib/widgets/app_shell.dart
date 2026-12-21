@@ -109,7 +109,7 @@ import '../screens/mitrainap/laporan_pemilik_screen.dart';
 import '../screens/abchicken/operasi_abchicken_screen.dart';
 import '../product_profile.dart';
 import 'safe_state.dart';
-import 'bantuan_fab.dart';
+import 'siap_bantu_fab.dart';
 import 'workspace_tab_bar.dart';
 import '../services/transaksi_outbox_service.dart';
 import '../screens/riwayat_audit_screen.dart';
@@ -2560,8 +2560,11 @@ class _AppShellState extends State<AppShell> {
   /// tombol bantuan di bawah, sehingga tombol utama layar tetap yang terdekat
   /// dengan ibu jari.
   Widget _fabDenganBantuan() {
+    // Tombol "?" mengambang lama digantikan layanan "Siap Bantu" (Operator
+    // Sistem / chatbot AI) — sama seperti portal eSuite.id / eCampus / eSchool.
+    // Tautan ke BantuanScreen (panduan lokal) tetap tersedia di dalam panel.
     final bantuan =
-        BantuanFab(menuId: widget.menuAktif.name, judul: widget.judul);
+        SiapBantuFab(menuId: widget.menuAktif.name, judul: widget.judul);
     final milikLayar = widget.floatingActionButton;
     // Beri jarak bawah ekstra (bottom margin 64px) agar tombol mengambang (?)
     // tidak menutupi kontrol navigasi, tombol next, atau pagination tabel di pojok kanan bawah.

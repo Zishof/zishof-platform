@@ -5,6 +5,7 @@ import '../services/keranjang.dart';
 import '../services/sesi.dart';
 import '../theme/app_colors.dart';
 import 'format.dart';
+import 'siap_bantu_fab.dart';
 
 /// Menu yang tersedia di cangkang aplikasi anggota.
 enum MenuAnggota {
@@ -97,49 +98,63 @@ class AppShell extends StatelessWidget {
       // penanda jumlahnya), jadi tombol mengambang dimatikan supaya tidak
       // menumpuk di sudut yang sama.
       floatingActionButton: sidebarMenetap ? floatingActionButton : null,
+      // Layanan "Siap Bantu" (Operator Sistem / chatbot AI) di pojok kanan
+      // bawah — sama seperti FAB `.ec-ai-fab` di portal eSuite.id. Ditaruh
+      // lewat Stack di atas `body` (bukan `floatingActionButton`) supaya tidak
+      // berebut `heroTag` dengan tombol keranjang milik layar.
       // Di ponsel, empat menu paling sering dipakai naik ke bilah bawah --
       // pola yang lazim untuk aplikasi belanja. Sisanya tetap di laci.
       bottomNavigationBar: sidebarMenetap ? null : _bilahBawah(context),
-      body: Row(
+      body: Stack(
         children: [
-          if (sidebarMenetap)
-            SizedBox(
-              width: _lebarSidebar,
-              child: _Sidebar(
-                  menuAktif: menuAktif,
-                  onPilih: (m) => onPilihMenu(context, m)),
-            ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (sidebarMenetap) _Topbar(aksi: aksi),
-                Padding(
-                  padding:
-                      EdgeInsets.fromLTRB(20, sidebarMenetap ? 20 : 14, 20, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (sidebarMenetap)
-                        Text(judul,
-                            style: const TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.textPrimary)),
-                      if (subjudul != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text(subjudul!,
-                              style: const TextStyle(
-                                  color: AppColors.textSecondary,
-                                  fontSize: 13)),
-                        ),
-                    ],
-                  ),
+          Row(
+            children: [
+              if (sidebarMenetap)
+                SizedBox(
+                  width: _lebarSidebar,
+                  child: _Sidebar(
+                      menuAktif: menuAktif,
+                      onPilih: (m) => onPilihMenu(context, m)),
                 ),
-                Expanded(child: child),
-              ],
-            ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (sidebarMenetap) _Topbar(aksi: aksi),
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                          20, sidebarMenetap ? 20 : 14, 20, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (sidebarMenetap)
+                            Text(judul,
+                                style: const TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.textPrimary)),
+                          if (subjudul != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Text(subjudul!,
+                                  style: const TextStyle(
+                                      color: AppColors.textSecondary,
+                                      fontSize: 13)),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Expanded(child: child),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          // Sudut kanan-bawah: tombol "Siap Bantu" mengambang.
+          Positioned(
+            right: 18,
+            bottom: sidebarMenetap ? 18 : 80,
+            child: SiapBantuFab(judul: judul),
           ),
         ],
       ),
