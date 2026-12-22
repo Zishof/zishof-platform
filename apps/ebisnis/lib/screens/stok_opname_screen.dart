@@ -6,6 +6,7 @@ import 'package:core_hw/core_hw.dart';
 import 'package:core_db/core_db.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -2223,6 +2224,19 @@ class _TabInputOpnameState extends State<_TabInputOpname> with JejakGalat {
       setStateIfMounted(() => _pesanError = 'Stok fisik wajib diisi angka.');
       return;
     }
+    // Tolak bila qty fisik = kode/barcode produk (indikasi hasil scanner salah
+    // masuk ke kolom hasil hitung, bukan jumlah fisik sebenarnya).
+    final kodeP = '${p['kode'] ?? ''}'.trim();
+    final barcodeP = '${p['barcode'] ?? ''}'.trim();
+    final teksAngka = (stokFisik - stokFisik.roundToDouble()).abs() < 0.000001
+        ? stokFisik.round().toString()
+        : stokFisik.toString();
+    if ((kodeP.isNotEmpty && teksAngka == kodeP) ||
+        (barcodeP.isNotEmpty && teksAngka == barcodeP)) {
+      setStateIfMounted(() => _pesanError =
+          'Stok fisik sama dengan kode/barcode produk — isi jumlah barang yang benar-benar dihitung.');
+      return;
+    }
     setStateIfMounted(() {
       _menyimpan = true;
       _pesanError = null;
@@ -2668,6 +2682,9 @@ class _TabInputOpnameState extends State<_TabInputOpname> with JejakGalat {
                   TextField(
                     controller: _stokFisikController,
                     keyboardType: TextInputType.number,
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')),
+                    ],
                     decoration: const InputDecoration(
                         labelText: 'Stok Fisik (hasil hitung) *',
                         border: OutlineInputBorder()),
@@ -2877,6 +2894,20 @@ class _TabSoByScanState extends State<_TabSoByScan>
           double.tryParse(a.stokFisik.text.replaceAll(',', '.').replaceAll(RegExp('[^0-9.]'), ''));
       if (stok == null) {
         setStateIfMounted(() => a.statusKirim = 'Stok fisik wajib diisi');
+        continue;
+      }
+      // Laporan "SO by Scan": angka qty fisik terisi angka KODE produk
+      // (mis. 105411) sehingga selisih melambung. Tolak dan minta isi ulang
+      // jumlah yang benar-benar dihitung.
+      final kodeP = '${a.produk['kode'] ?? ''}'.trim();
+      final barcodeP = '${a.produk['barcode'] ?? ''}'.trim();
+      final teksAngka = (stok - stok.roundToDouble()).abs() < 0.000001
+          ? stok.round().toString()
+          : stok.toString();
+      if ((kodeP.isNotEmpty && teksAngka == kodeP) ||
+          (barcodeP.isNotEmpty && teksAngka == barcodeP)) {
+        setStateIfMounted(() => a.statusKirim =
+            'Stok fisik sama dengan kode/barcode — isi jumlah yang benar');
         continue;
       }
       batchItems.add({
@@ -3112,6 +3143,12 @@ class _TabSoByScanState extends State<_TabSoByScan>
                                     child: TextField(
                                       controller: a.stokFisik,
                                       keyboardType: TextInputType.number,
+                                      // Tolak huruf/simbol supaya hasil scanner
+                                      // tidak masuk ke kolom kuantitas fisik.
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.allow(
+                                            RegExp(r'[0-9.,]')),
+                                      ],
                                       decoration: const InputDecoration(
                                           labelText: 'Stok Fisik',
                                           isDense: true,

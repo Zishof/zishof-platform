@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -267,6 +268,55 @@ class _ProsesStokOpnameDialogState extends State<ProsesStokOpnameDialog> {
             content: Text('Kuantitas stok fisik wajib berupa angka >= 0.')),
       );
       return;
+    }
+    // Keamanan input (laporan "SO by Scan: angka qty fisik = angka kode produk"
+    // -> selisih melambung jadi +105.411). Bila qty fisik sama persis dengan
+    // KODE atau BARCODE produk, hampir pasti hasil scanner yang salah masuk ke
+    // kolom Qty Fisik (bukan hasil hitung). Tolak dengan penjelasan jelas
+    // supaya kasir/petugas tidak tanpa sadar menyetujui selisih raksasa.
+    final kodeProduk = '${it['kode'] ?? ''}'.trim();
+    final barcodeProduk = '${it['barcode'] ?? ''}'.trim();
+    final nilai = _formatAngkaInput(fisikBaru);
+    if ((kodeProduk.isNotEmpty && nilai == kodeProduk) ||
+        (barcodeProduk.isNotEmpty && nilai == barcodeProduk)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 6),
+            content: Text(
+                'Kuantitas stok fisik sama dengan kode/barcode produk. Sepertinya hasil scanner masuk ke kolom Qty Fisik — mohon isi ulang dengan jumlah barang yang benar-benar dihitung.'),
+          ),
+        );
+      }
+      return;
+    }
+    // Selisih ekstrem (qty fisik > 10x stok sistem dan selisihnya > 100 unit):
+    // minta sekali konfirmasi agar salah ketik/hasil scanner tidak lolos.
+    final stokSistemAngka = (it['stokSistem'] as num?)?.toDouble() ?? 0;
+    final selisihBaru = fisikBaru - stokSistemAngka;
+    if (fisikBaru > 0 &&
+        fisikBaru > stokSistemAngka.abs() * 10 &&
+        selisihBaru.abs() > 100) {
+      final konfirmasi = await showDialog<bool>(
+        context: context,
+        builder: (dCtx) => AlertDialog(
+          title: const Text('Selisih Sangat Besar'),
+          content: Text(
+            'Stok sistem ${_formatAngka.format(stokSistemAngka)} dan stok fisik '
+            '${_formatAngka.format(fisikBaru)} menghasilkan selisih '
+            '${_formatAngka.format(selisihBaru)}. Lanjutkan menyimpan angka ini?',
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dCtx, false),
+                child: const Text('Periksa Ulang')),
+            FilledButton(
+                onPressed: () => Navigator.pop(dCtx, true),
+                child: const Text('Lanjut Simpan')),
+          ],
+        ),
+      );
+      if (konfirmasi != true) return;
     }
 
     final sebelumnyaSudahCetakSelisih = _sudahCetakSelisih;
@@ -1340,6 +1390,13 @@ class _ProsesStokOpnameDialogState extends State<ProsesStokOpnameDialog> {
                                               keyboardType: const TextInputType
                                                   .numberWithOptions(
                                                   decimal: true),
+                                              // Tolak huruf/simbol: hasil scanner
+                                              // (kode/barcode) tidak boleh masuk
+                                              // ke kolom kuantitas fisik.
+                                              inputFormatters: [
+                                                FilteringTextInputFormatter.allow(
+                                                    RegExp(r'[0-9.,]')),
+                                              ],
                                               textAlign: TextAlign.right,
                                               onSubmitted: (_) =>
                                                   _simpanPerubahanItem(it),
