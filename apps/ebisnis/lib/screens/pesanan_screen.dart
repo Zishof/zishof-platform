@@ -2066,6 +2066,76 @@ class _PesananScreenState extends State<PesananScreen> with JejakGalat {
     for (final entry in ekstraByInduk.entries) {
       if (!indukTerpakai.contains(entry.key)) itemTanpaId.addAll(entry.value);
     }
+    // Gap-closure (laporan "TokoQu Al-Bahjah Pancalang tidak bisa masukkan
+    // pesanan ke kasir"): seluruh pencarian produk di atas memakai KATALOG
+    // CACHE LOKAL. Bila perangkat kasir baru berpindah toko / belum pernah
+    // sinkron katalog toko ini, cache kosong sehingga ID produk tidak
+    // ditemukan walau produknya 100% ada di server. Sebelum menyerah, tarik
+    // katalog toko terpilih dari server lalu ulangi resolusi SEKALI supaya
+    // "Muat ke Keranjang" tidak gagal cuma karena cache belum terisi.
+    if (itemTanpaId.isNotEmpty) {
+      final idToko = Sesi.instance.idTokoTerpilih ?? Sesi.instance.tokoId;
+      try {
+        // PosApi.prosesKatalog menjepit page_size ke maks 100/halaman, jadi
+        // paginasikan sampai semua ID yang dicari ketemu atau halaman habis
+        // (cap 50 halaman = 5.000 SKU agar hemat memori/bandwidth).
+        final idDicari = <int>{
+          for (final i in itemTanpaId)
+            if (i.produkId != null && i.produkId! > 0) i.produkId!,
+        };
+        var ketemuSemua = idDicari.isEmpty;
+        for (var halaman = 1; halaman <= 50 && !ketemuSemua; halaman++) {
+          final segarkan =
+              await ApiClient.instance.aksi('katalog', <String, dynamic>{
+            'page': halaman,
+            'page_size': 100,
+            if (idToko != null && idToko > 0) 'toko_id': idToko,
+          });
+          final mentah = ((segarkan['produk'] as List?) ?? const [])
+              .whereType<Map>();
+          if (mentah.isEmpty) break;
+          final daftarProduk = mentah
+              .map((e) => Produk.baseKeCacheRow(Map<String, dynamic>.from(e)))
+              .toList(growable: false);
+          await CoreDb.instance.upsertProdukCache(daftarProduk, tokoId: idToko);
+          if (idDicari.isNotEmpty) {
+            final adaDiCache = await CoreDb.instance
+                .produkCacheResolveByIds(idDicari.toList());
+            ketemuSemua = adaDiCache.length >= idDicari.length;
+          }
+          if (mentah.length < 100) break;
+        }
+      } catch (_) {
+        // Gagal sinkron katalog (offline/server lambat) -- tetap coba ulang
+        // resolusi dari cache yang barangkali bertambah, lalu laporkan bila
+        // masih belum ketemu.
+      }
+      if (itemTanpaId.isNotEmpty) {
+        // Ulangi resolusi untuk baris yang tadi tidak ditemukan.
+        final sisa = <ItemPesanan>[];
+        for (final i in itemTanpaId) {
+          final produkId = idProduk(i);
+          if (produkId == null || produkId <= 0) {
+            sisa.add(i);
+            continue;
+          }
+          keranjang.add(ItemKeranjang(
+            produk: bangunProdukDraft(produkId, i),
+            jumlah: i.jumlah.round(),
+            diskon: i.diskon,
+            cashback: i.cashback,
+            aturanDiskonId: i.aturanDiskonId,
+            diskonBebas: i.diskon > 0 && i.aturanDiskonId == null,
+            diskonBebasTipe: 'NOMINAL',
+            diskonBebasNilai: i.diskon,
+            ekstra: const <ItemEkstra>[],
+          ));
+        }
+        itemTanpaId
+          ..clear()
+          ..addAll(sisa);
+      }
+    }
     if (itemTanpaId.isNotEmpty) {
       if (mounted) {
         final daftar =
