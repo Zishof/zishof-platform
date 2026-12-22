@@ -411,13 +411,8 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
               itemCount: _pesan.length + (_mengirim ? 1 : 0),
               itemBuilder: (context, i) {
                 if (i == _pesan.length) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 6),
-                    child: Text(
-                      'Operator Sistem sedang menyusun panduan rinci...',
-                      style: TextStyle(
-                          fontSize: 12, fontStyle: FontStyle.italic),
-                    ),
+                  return const _SbTypingIndicator(
+                    teks: 'Operator Sistem sedang menyusun jawaban...',
                   );
                 }
                 final p = _pesan[i];
@@ -539,4 +534,107 @@ class _SbPesan {
   final bool dariBot;
   final String teks;
   const _SbPesan({required this.dariBot, required this.teks});
+}
+
+/// Indikator ketik beranimasi "Operator Sistem sedang menyusun jawaban...":
+/// avatar bulat berdenyut + tiga titik memantul + teks gradasi berkilau.
+class _SbTypingIndicator extends StatefulWidget {
+  final String teks;
+  const _SbTypingIndicator({this.teks = 'Operator Sistem sedang menyusun jawaban...'});
+
+  @override
+  State<_SbTypingIndicator> createState() => _SbTypingIndicatorState();
+}
+
+class _SbTypingIndicatorState extends State<_SbTypingIndicator>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1250),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              color: const Color(0xFF3F6212),
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFF3F6212).withValues(alpha: 0.35),
+                  blurRadius: 8,
+                  spreadRadius: 1,
+                ),
+              ],
+            ),
+            alignment: Alignment.center,
+            child: const Icon(Icons.smart_toy_rounded,
+                color: Colors.white, size: 15),
+          ),
+          const SizedBox(width: 8),
+          AnimatedBuilder(
+            animation: _ctl,
+            builder: (context, _) {
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: List.generate(3, (i) {
+                  final t = (_ctl.value - i * 0.16) % 1.0;
+                  final naik = t < 0.4 ? (t / 0.4) : 1 - ((t - 0.4) / 0.6);
+                  final y = -4.0 * (naik < 0 ? 0 : naik);
+                  final op = (0.35 + 0.65 * (naik < 0 ? 0 : naik)).clamp(0.35, 1.0);
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 3),
+                    child: Transform.translate(
+                      offset: Offset(0, y),
+                      child: Opacity(
+                        opacity: op.toDouble(),
+                        child: Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF3F6212),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+              );
+            },
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              widget.teks,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF475569),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
