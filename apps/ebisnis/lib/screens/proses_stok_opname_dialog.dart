@@ -119,6 +119,32 @@ class _ProsesStokOpnameDialogState extends State<ProsesStokOpnameDialog> {
     }
   }
 
+  /// Nama produk yang layak tampil di layar.
+  ///
+  /// Keluhan grup "Back Office Toko Al-Bahjah" (23-12-2026, Pak Rakhmat & Mba
+  /// Evicha): kolom NAMA PRODUK menampilkan kode/barcode produk (mis. "101528")
+  /// alih-alih nama barang. Server kini mengirim field [namaTampil] (nama barang,
+  /// dijaga agar tidak pernah berisi kode bila nama tersedia). Bila field itu
+  /// ada -> pakai. Bila tidak (server lama) -> pakai `nama`; bila nama kosong
+  /// atau masih sama dengan kode/barcode, jatuh ke kode agar kolom tidak kosong.
+  String _namaProduk(Map<String, dynamic> it) {
+    final nama = '${it['nama'] ?? ''}'.trim();
+    final namaTampil = '${it['namaTampil'] ?? ''}'.trim();
+    final kode = '${it['kode'] ?? ''}'.trim();
+    final barcode = '${it['barcode'] ?? ''}'.trim();
+    if (namaTampil.isNotEmpty &&
+        namaTampil != kode &&
+        (barcode.isEmpty || namaTampil != barcode)) {
+      return namaTampil;
+    }
+    if (nama.isNotEmpty && nama != kode && (barcode.isEmpty || nama != barcode)) {
+      return nama;
+    }
+    if (namaTampil.isNotEmpty) return namaTampil;
+    if (nama.isNotEmpty) return nama;
+    return kode;
+  }
+
   String _formatAngkaInput(num nilai) {
     final d = nilai.toDouble();
     if ((d - d.roundToDouble()).abs() < 0.000001) {
@@ -350,7 +376,7 @@ class _ProsesStokOpnameDialogState extends State<ProsesStokOpnameDialog> {
           content: Text(
             sebelumnyaSudahCetakSelisih && !sekarangSudahCetak
                 ? 'Kuantitas berhasil diperbarui. Karena angka berubah, silakan Cetak Daftar Selisih ulang sebelum Adjustment.'
-                : 'Kuantitas stok fisik "${it['nama'] ?? ''}" berhasil diperbarui.',
+                : 'Kuantitas stok fisik "${_namaProduk(it)}" berhasil diperbarui.',
           ),
         ),
       );
@@ -377,7 +403,7 @@ class _ProsesStokOpnameDialogState extends State<ProsesStokOpnameDialog> {
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Baris dari Dokumen SO?'),
         content: Text(
-            'Hapus "${it['nama'] ?? '-'}" dari daftar dokumen opname ini?'),
+            'Hapus "${_namaProduk(it)}" dari daftar dokumen opname ini?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -1361,7 +1387,7 @@ class _ProsesStokOpnameDialogState extends State<ProsesStokOpnameDialog> {
                                     flex: 2,
                                     maxLines: 2,
                                   ),
-                                  AppTableCell.text('${it['nama'] ?? ''}',
+                                  AppTableCell.text(_namaProduk(it),
                                       flex: 3, maxLines: 2),
                                   AppTableCell.text('${it['rakNama'] ?? '-'}',
                                       flex: 2, maxLines: 2),
