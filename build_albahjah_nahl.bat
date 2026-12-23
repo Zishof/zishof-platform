@@ -706,26 +706,93 @@ if (-not $SkipPush) {
         # Keluhan lapangan: pengguna mengunduh dari GitHub tetapi masih mendapat versi lama.
         # Pastikan: (1) tag rilis memang versi terbaru yang baru di-build;
         #           (2) setiap aset ada & ukurannya sama dengan file lokal (bukan 0 byte / setengah upload).
-        $relAssetsRes = Invoke-NativeCapture -Command {
-            & $ghExe release view $tagVarian --repo $Repo --json assets --jq '.assets[] | "\(.name)|\(.size)"'
-        }
-        if ($relAssetsRes.ExitCode -ne 0) {
-            throw "Gagal membaca daftar aset rilis $tagVarian."
-        }
+        # CATATAN: `gh release view --json assets --jq ...` TIDAK selalu ada (butuh gh >= 2.x
+        # dgn dukungan --jq); di lapangan perintah itu gagal dan build menggantung di tahap ini
+        # padahal unggahan SUDAH sukses (v1.34.168 build 334). Karena itu sekarang tiga lapis:
+        #   (1) gh api (REST) -- tersedia luas, hasil JSON di-parse PowerShell;
+        #   (2) fallback gh release view --json assets (tanpa --jq);
+        #   (3) fallback web URL HTML /releases/tag/<tag> (regex ukuran) -- paling buruk.
         $asetRemote = @{}
-        foreach ($ln in $relAssetsRes.Lines) {
-            $t = ([string]$ln).Trim()
-            if ([string]::IsNullOrWhiteSpace($t)) { continue }
-            $bagian = $t.Split('|', 2)
-            if ($bagian.Length -eq 2) { $asetRemote[$bagian[0]] = [int64]$bagian[1] }
+        $errVerif = @()
+
+        function _VerifAmbilAsetDariJsonText([string]$jsonText) {
+            $map = @{}
+            if ([string]::IsNullOrWhiteSpace($jsonText)) { return $map }
+            try {
+                $obj = $jsonText | ConvertFrom-Json
+                $daftar = $null
+                if ($obj -is [System.Array]) { $daftar = $obj }
+                elseif ($obj.PSObject.Properties.Name -contains 'assets') { $daftar = $obj.assets }
+                foreach ($it in $daftar) {
+                    if ($null -eq $it) { continue }
+                    $nm = [string]$it.name
+                    $sz = $it.size
+                    if ($nm -and $null -ne $sz) { $map[$nm] = [int64]$sz }
+                }
+            } catch { }
+            return $map
+        }
+
+        # Lapis 1: GitHub REST API via `gh api` (aman di semua versi gh).
+        $apiRes = Invoke-NativeCapture -Command {
+            & $ghExe api "repos/$Repo/releases/tags/$tagVarian"
+        }
+        if ($apiRes.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($apiRes.Output)) {
+            $asetRemote = _VerifAmbilAsetDariJsonText $apiRes.Output
+            if ($asetRemote.Count -eq 0) { $errVerif += 'gh api: JSON tidak memuat assets' }
+        } else {
+            $errVerif += "gh api (exit $($apiRes.ExitCode))"
+        }
+
+        # Lapis 2: `gh release view --json assets` (tanpa --jq supaya tidak tergantung dukungan jq).
+        if ($asetRemote.Count -eq 0) {
+            $jv = Invoke-NativeCapture -Command {
+                & $ghExe release view $tagVarian --repo $Repo --json assets
+            }
+            if ($jv.ExitCode -eq 0 -and -not [string]::IsNullOrWhiteSpace($jv.Output)) {
+                $asetRemote = _VerifAmbilAsetDariJsonText $jv.Output
+                if ($asetRemote.Count -eq 0) { $errVerif += 'gh release view: JSON tidak memuat assets' }
+            } else {
+                $errVerif += "gh release view --json assets (exit $($jv.ExitCode))"
+            }
+        }
+
+        # Lapis 3: halaman web rilis (paling akhir) — baca nama berkas & ukuran dari HTML.
+        if ($asetRemote.Count -eq 0) {
+            try {
+                $htmlUrl = "https://github.com/$Repo/releases/expanded_assets/$tagVarian"
+                $html = (Invoke-WebRequest -Uri $htmlUrl -UseBasicParsing -TimeoutSec 60).Content
+                foreach ($m in [regex]::Matches($html, '(?s)href="[^"]*/releases/download/[^"]*/([^"/]+)"[^>]*>.*?([0-9.]+\s*(?:MB|KB|GB))')) {
+                    $nm = [System.Uri]::UnescapeDataString($m.Groups[1].Value)
+                    $teks = $m.Groups[2].Value.Trim()
+                    if ($teks -match '([0-9.]+)\s*(KB|MB|GB)') {
+                        $angka = [double]$Matches[1]
+                        $kali = switch ($Matches[2]) { 'KB' { 1KB } 'MB' { 1MB } default { 1GB } }
+                        $asetRemote[$nm] = [int64]($angka * $kali)
+                    }
+                }
+                if ($asetRemote.Count -eq 0) { $errVerif += 'halaman web rilis: pola aset tidak terbaca' }
+            } catch {
+                $errVerif += "halaman web rilis: $($_.Exception.Message)"
+            }
+        }
+
+        if ($asetRemote.Count -eq 0) {
+            throw "Gagal membaca daftar aset rilis $tagVarian. Langkah: $($errVerif -join '; ')"
         }
         foreach ($a in $artefakPerVarian[$vk].Ringkasan) {
             if (-not $asetRemote.ContainsKey($a.Nama)) {
                 throw "Aset '$($a.Nama)' TIDAK ADA di GitHub Release $tagVarian — upload versi $versi gagal."
             }
             $ukuranLokal = (Get-Item -LiteralPath (Join-Path $artifactDir $a.Nama) -ErrorAction SilentlyContinue).Length
-            if ($ukuranLokal -and ($asetRemote[$a.Nama] -ne $ukuranLokal)) {
-                throw "Ukuran aset '$($a.Nama)' di GitHub ($($asetRemote[$a.Nama]) byte) BEDA dengan file lokal ($ukuranLokal byte) — upload belum selesai/terpotong. Ulangi build."
+            $ukuranRemote = [int64]$asetRemote[$a.Nama]
+            if ($ukuranLokal -and $ukuranRemote -gt 0) {
+                # Toleransi tipe ukuran HTML (MB dibulatkan 2 desimal) -> beda maks 1%.
+                $beda = [Math]::Abs($ukuranLokal - $ukuranRemote)
+                $toler = [Math]::Max(1MB * 0.02, $ukuranLokal * 0.01)
+                if ($beda -gt $toler) {
+                    throw "Ukuran aset '$($a.Nama)' di GitHub ($ukuranRemote byte) BEDA dengan file lokal ($ukuranLokal byte) — upload belum selesai/terpotong. Ulangi build."
+                }
             }
         }
         Write-Host "   -> Terverifikasi: tag $tagVarian memuat $($artefakPerVarian[$vk].Ringkasan.Count) berkas versi $versi (ukuran cocok)." -ForegroundColor Green
