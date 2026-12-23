@@ -604,19 +604,22 @@ $notesContent = @"
 ## Rilis Serentak Al-Bahjah POS & TokoQu Al-Bahjah An Nahl v$versi (build $buildNo)
 $blokCatatan
 ### Pembaruan & Perbaikan Utama
-1. **Perbaikan Ganti Shift / Closing Kasir (tombol "Kas" tidak lagi mati/disabled)**:
-   - Tombol **Kas / Tutup Kas** di layar Kasir/POS sebelumnya tampak *disabled* (abu-abu) saat status sesi kas belum terbaca atau ketika sesi masih terikat perangkat lain, sehingga kasir tidak bisa melakukan *closing pergantian shift*.
-   - Sekarang tombol tersebut **selalu aktif** dan menjadi **"Cek Kas"** saat status belum terbaca, serta memeriksa ulang status sesi saat sesi masih di perangkat lain — kasir selalu punya jalan untuk menutup shift tanpa terkunci.
-   - Menu aksi mobile juga disamakan: item kas selalu bisa ditekan, dan saat sesi di perangkat lain diarahkan ke pemeriksaan ulang (bukan dialog Buka Kas polos yang menyesatkan).
-2. **Sinkronisasi Otomatis Stok Produk & Stok Rak Seketika Setelah Retur Penjualan / Koreksi Nota**:
-   - Menyegarkan otomatis tampilan sisa stok di layar **Produk** dan **Kasir / POS** setelah Retur Penjualan, Retur Pembelian, Kulakan, atau Koreksi Transaksi, tanpa perlu menekan tombol *Sinkron Produk* secara manual.
-3. **Cetak Struk, Laporan Tutup Kas & Rekap Item via Bluetooth Thermal Langsung dari Tablet Android**:
-   - Dukungan native **Bluetooth Thermal ESC/POS (58mm & 80mm)** langsung dari aplikasi Android serta filter **Pejuang Banat Cirebon 1** pada modul Pelanggan & Saldo Voucher tetap disertakan penuh.
+1. **Stok Opname — Ringkasan (Lebih / Kurang / Nilai Selisih) tidak lagi salah & tidak lagi basi**:
+   - Pada layar *Proses Stok Opname, Berita Acara & Adjustment*, ringkasan dokumen sebelumnya bisa menampilkan angka terbalik: *Lebih +4 | Kurang 4 | Estimasi Nilai Selisih Rp 4*, padahal rincian itemnya *+4 pcs / Rp 22.650*.
+   - Perbaikan di server (r123519) menghitung ulang ringkasan dengan benar, termasuk untuk dokumen yang sudah *DISETUJUI / terkunci permanen* (item tetap tidak diubah).
+   - Angka dokumen yang sudah terlanjur tersimpan salah ikut dikoreksi (mis. DSO/1/202612/0004 → Lebih +4 / Kurang 0 / Rp 22.649,6; DSO/1/202612/0005 → +682 / 60 / Rp 1.791.959,9).
+2. **Stok Opname — qty fisik tidak bisa lagi terisi kode/barcode produk (selisih melambung)**:
+   - Kolom *Stok Fisik / Qty Fisik* kini hanya menerima angka, dan sistem menolak penyimpanan bila angka qty sama persis dengan kode/barcode produk (biasanya karena hasil scanner salah kolom) — dengan pesan edukatif.
+   - Dialog Proses SO menampilkan konfirmasi tambahan bila selisih sangat besar sebelum disimpan.
+3. **Perbaikan Ganti Shift / Closing Kasir (tombol "Kas" tidak lagi mati/disabled)**:
+   - Tombol **Kas / Tutup Kas** kini selalu aktif — menjadi **"Cek Kas"** saat status sesi belum terbaca, dan memeriksa ulang saat sesi masih di perangkat lain.
+4. **Sinkronisasi Otomatis Stok Produk & Stok Rak Setelah Retur Penjualan / Koreksi Nota**, serta **Cetak Struk, Laporan Tutup Kas & Rekap Item via Bluetooth Thermal ESC/POS (58mm & 80mm) langsung dari Tablet Android** tetap disertakan penuh.
+5. **Catatan data**: masker *kode produk ganda* (beberapa produk berbeda memakai kode yang sama, mis. 101528) sedang ditelusuri agar nama produk tidak tertukar saat pencarian/scan.
 
 ### Daftar Artefak & Checksum SHA-256
 | Varian | Platform | Berkas | Ukuran | SHA-256 |
 | :--- | :--- | :--- | :---: | :--- |
-$($barisTabelMd -join "`r`n")
+|$($barisTabelMd -join "`r`n")
 "@
 [System.IO.File]::WriteAllText($notesPath, $notesContent, (New-Object System.Text.UTF8Encoding($false)))
 
@@ -637,7 +640,7 @@ if (-not $SkipPush) {
     $diffExit = Invoke-NativeCommand -AllowNonZeroExit -Quiet -Command { & git diff --cached --quiet }
     if ($diffExit -eq 1) {
         $pesanCommit = if ([string]::IsNullOrWhiteSpace($Catatan)) {
-            "release(albahjah,nahl): v$versi+$buildNo perbaikan ganti shift/closing kasir (tombol Kas/Cek Kas selalu aktif) + sinkronisasi stok retur (exe+apk)"
+            "release(albahjah,nahl): v$versi+$buildNo perbaikan Stok Opname (ringkasan Lebih/Kurang/Nilai Selisih + qty tidak bisa terisi kode produk) + ganti shift/closing kasir (exe+apk)"
         } else {
             "release(albahjah,nahl): v$versi+$buildNo $($Catatan.Trim())"
         }
@@ -698,6 +701,34 @@ if (-not $SkipPush) {
         if ($verifyRel.ExitCode -ne 0) {
             throw "Verifikasi pasca-upload gagal untuk GitHub Release $tagVarian."
         }
+
+        # --- VERIFIKASI ARSIP TERUNGGAH = VERSI TERBARU (bukan sisa rilis lama) ---
+        # Keluhan lapangan: pengguna mengunduh dari GitHub tetapi masih mendapat versi lama.
+        # Pastikan: (1) tag rilis memang versi terbaru yang baru di-build;
+        #           (2) setiap aset ada & ukurannya sama dengan file lokal (bukan 0 byte / setengah upload).
+        $relAssetsRes = Invoke-NativeCapture -Command {
+            & $ghExe release view $tagVarian --repo $Repo --json assets --jq '.assets[] | "\(.name)|\(.size)"'
+        }
+        if ($relAssetsRes.ExitCode -ne 0) {
+            throw "Gagal membaca daftar aset rilis $tagVarian."
+        }
+        $asetRemote = @{}
+        foreach ($ln in $relAssetsRes.Lines) {
+            $t = ([string]$ln).Trim()
+            if ([string]::IsNullOrWhiteSpace($t)) { continue }
+            $bagian = $t.Split('|', 2)
+            if ($bagian.Length -eq 2) { $asetRemote[$bagian[0]] = [int64]$bagian[1] }
+        }
+        foreach ($a in $artefakPerVarian[$vk].Ringkasan) {
+            if (-not $asetRemote.ContainsKey($a.Nama)) {
+                throw "Aset '$($a.Nama)' TIDAK ADA di GitHub Release $tagVarian — upload versi $versi gagal."
+            }
+            $ukuranLokal = (Get-Item -LiteralPath (Join-Path $artifactDir $a.Nama) -ErrorAction SilentlyContinue).Length
+            if ($ukuranLokal -and ($asetRemote[$a.Nama] -ne $ukuranLokal)) {
+                throw "Ukuran aset '$($a.Nama)' di GitHub ($($asetRemote[$a.Nama]) byte) BEDA dengan file lokal ($ukuranLokal byte) — upload belum selesai/terpotong. Ulangi build."
+            }
+        }
+        Write-Host "   -> Terverifikasi: tag $tagVarian memuat $($artefakPerVarian[$vk].Ringkasan.Count) berkas versi $versi (ukuran cocok)." -ForegroundColor Green
     }
 } else {
     Write-Host "`n[4/5] Melewati git commit & push (-SkipPush aktif)." -ForegroundColor DarkGray
@@ -717,36 +748,41 @@ $teksLinkWa = ($blokLinkWa -join "`r`n").Trim()
 
 $waText = @"
 Wa'alaikumussalam warahmatullahi wabarakatuh,
-Terima kasih atas laporannya terkait *kasir yang tidak bisa ganti shift / closing* (tombol *Kas* tampak *disabled* abu-abu).
+Terima kasih atas laporan dan tangkapan layarnya terkait *Stok Opname* (ringkasan angka yang tidak sesuai serta kolom nama produk yang tampil kode). Alhamdulillah sudah kami periksa menyeluruh dan kami perbaiki. Berikut penjelasannya:
 
-Alhamdulillah sudah kami periksa secara menyeluruh dan langsung kami perbaiki. Berikut penjelasan singkat serta langkah mudah untuk pembaruan di toko:
+1. *Mengapa angka ringkasan di Proses Stok Opname tidak sesuai?*
+- Di dokumen DSO/1/202612/0004 tertulis *Lebih +4, Kurang 4, Estimasi Nilai Selisih Rp 4*, padahal rinciannya *+4 pcs dengan nilai Rp 22.650*.
+- Penyebabnya: saat sistem menghitung ulang ringkasan, angka "Kurang" dan "Nilai Selisih" ikut terbaca dari angka "Lebih"; selain itu untuk dokumen yang sudah *Disetujui* perhitungannya tidak ikut diperbarui.
 
-1. *Mengapa tombol ganti shift / closing sebelumnya tampak tidak aktif?*
-- Pada versi sebelumnya, tombol *Kas / Tutup Kas* di layar Kasir/POS bisa menjadi *disabled* (abu-abu) ketika status sesi kas belum selesai dibaca sistem, atau ketika sesi kas masih terikat (tercatat) pada perangkat lain — sehingga kasir tidak punya tombol untuk menutup shift.
-- Akibatnya kasir tampak "terkunci" dan tidak bisa melakukan *closing pergantian shift*.
+2. *Yang sudah kami perbaiki (di server — sudah aktif)*:
+- Ringkasan dihitung ulang dengan benar, termasuk untuk dokumen yang sudah *Disetujui / terkunci* (isinya tidak diubah, hanya angka ringkasannya).
+- Angka dokumen yang terlanjur tersimpan salah ikut dikoreksi, misalnya:
+   • DSO/1/202612/0004 → Lebih +4, Kurang 0, Nilai Selisih Rp 22.649,6
+   • DSO/1/202612/0005 → Lebih +682, Kurang 60, Nilai Selisih Rp 1.791.959,9
+- *Qty fisik tidak bisa lagi terisi kode/barcode produk*: kolom hanya menerima angka, dan bila angka qty sama persis dengan kode/barcode produk (biasanya scanner salah kolom) sistem menolak dan memberi peringatan — jadi selisih tidak bisa melambung lagi.
+- Karena qty sudah tersimpan benar sejak tahap awal, petugas tidak perlu mengisi ulang angka di tahap *Bandingkan / Adjustment*. Bila qty diubah, cukup cetak ulang *Daftar Selisih* sebelum menekan *Setujui*.
 
-2. *Apa yang sudah kami perbaiki sekarang?*
-- Tombol *Kas / Tutup Kas* kini *selalu aktif*: saat status masih dimuat, tombol berubah menjadi *"Cek Kas"* yang bisa ditekan untuk memeriksa ulang status sesi — tidak lagi mati total.
-- Saat sesi masih terikat perangkat lain, kasir langsung diarahkan untuk *memeriksa ulang status* dan melihat petunjuk/tombol *Lanjutkan Sesi Kas* bila diizinkan, sehingga selalu ada jalan keluar untuk menutup shift.
-- Perbaikan ini berlaku serentak di aplikasi *Desktop Windows (.exe)* maupun *Tablet/HP Android (.apk)* untuk *Toko Al-Bahjah* dan *TokoQu An-Nahl*, pada *Versi $versi (build $buildNo)* di bawah ini.
+3. *Kolom Nama Produk tampil angka/kode (Mas Rakhmat)*:
+- Di data sistem namanya sudah benar (contoh: 101528 = ASTOR SINGLES 12,5 GR). Namun kami menemukan *beberapa produk berbeda memakai kode yang sama* (mis. 101528 dipakai lebih dari satu produk), sehingga bisa muncul kode/produk tertukar di layar. Ini sedang kami rapikan bersama tim.
+- Mohon bantuannya mengirim foto layar + nama produk yang tampil aneh agar cepat kami telusuri.
 
-3. *Langkah mudah setelah pembaruan:*
-- Buka layar *Kasir / POS*. Tekan tombol *Kas* (atau *Cek Kas* / *Tutup Kas* sesuai status) di baris atas.
-- Bila muncul pesan "Kas aktif di perangkat lain", pilih *Periksa Ulang Status Kas*; bila disediakan tombol *Lanjutkan Sesi Kas di Perangkat Ini*, gunakan untuk mengambil alih sesi.
-- Setelah sesi terbuka di perangkat ini, kasir dapat menutup shift seperti biasa melalui *Tutup Kas*.
+4. *Langkah mudah di toko*:
+- Aplikasi *Desktop Windows (.exe)* dan *Tablet/HP Android (.apk)* terbaru ada di tautan berikut — silakan perbarui.
+- Setelah itu *tutup lalu buka lagi* menu *Stok Opname / Proses Stok Opname* (atau keluar-masuk aplikasi).
+- Tidak ada data riwayat yang dihapus — kami hanya membetulkan angka ringkasannya.
 
-4. *Link Update Aplikasi Resmi (Komputer Windows & Tablet/HP Android - Versi $versi build $buildNo)*:
+5. *Link Update Aplikasi Resmi (Versi $versi build $buildNo)*:
 $teksLinkWa
 
 *Cara Update Aplikasi*:
 - *Komputer / Laptop Windows*: Klik tombol *Perbarui Otomatis* di bagian bawah aplikasi, atau tutup aplikasi POS lalu jalankan file *Setup .exe* di atas sampai selesai.
 - *Tablet / HP Android*: Unduh file *.apk* dari tautan di atas lalu buka untuk memasang pembaruan.
 
-Silakan dicoba kembali aksi *ganti shift / closing* pada kasir yang sebelumnya terkendala. Apabila masih ada kendala, silakan kabari kembali. Jazakumullahu khairan.
+Silakan dicek ulang setelah pembaruan. Apabila masih ada yang belum sesuai, mohon kabari kembali. Jazakumullahu khairan.
 "@
 
 $waFile    = Join-Path $repoRoot '.tmp-wa-reply-albahjah-nahl.txt'
-$waDocFile = Join-Path $repoRoot 'WA_BALASAN_GANTI_SHIFT_CLOSING.txt'
+$waDocFile = Join-Path $repoRoot 'WA_BALASAN_STOK_OPNAME.txt'
 [System.IO.File]::WriteAllText($waFile, $waText, (New-Object System.Text.UTF8Encoding($false)))
 [System.IO.File]::WriteAllText($waDocFile, $waText, (New-Object System.Text.UTF8Encoding($false)))
 try { Set-Clipboard -Value $waText } catch {}
