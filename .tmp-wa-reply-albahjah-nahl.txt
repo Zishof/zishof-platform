@@ -1,37 +1,37 @@
 Wa'alaikumussalam warahmatullahi wabarakatuh,
-Terima kasih banyak Mba Evicha atas laporannya beserta foto struk nota *AB2612161032560VNQ* (*DEL MONTE SACHET EXTRA HOT 9G - 8 pcs*).
+Terima kasih atas laporannya terkait *kasir yang tidak bisa ganti shift / closing* (tombol *Kas* tampak *disabled* abu-abu).
 
-Alhamdulillah sudah kami periksa secara menyeluruh dan langsung kami perbaiki. Berikut penjelasan singkat serta langkah mudah yang perlu dilakukan di toko:
+Alhamdulillah sudah kami periksa secara menyeluruh dan langsung kami perbaiki. Berikut penjelasan singkat serta langkah mudah untuk pembaruan di toko:
 
-1. *Mengapa sebelumnya stok masih tampil -8 setelah diretur?*
-- Saat nota penjualan tersebut diretur, pencatatan retur dan pengurangan nilai *Kasbon Divisi* untuk pelanggan *COFFEEQU PUSAT* sebenarnya sudah berhasil masuk ke sistem.
-- Namun, pada versi sebelumnya, angka sisa stok barang di daftar *Produk* & *Kasir* belum langsung ikut bertambah otomatis pada saat yang sama setelah retur disimpan, sehingga di layar masih terlihat angka sebelum retur (*-8*).
+1. *Mengapa tombol ganti shift / closing sebelumnya tampak tidak aktif?*
+- Pada versi sebelumnya, tombol *Kas / Tutup Kas* di layar Kasir/POS bisa menjadi *disabled* (abu-abu) ketika status sesi kas belum selesai dibaca sistem, atau ketika sesi kas masih terikat (tercatat) pada perangkat lain — sehingga kasir tidak punya tombol untuk menutup shift.
+- Akibatnya kasir tampak "terkunci" dan tidak bisa melakukan *closing pergantian shift*.
 
 2. *Apa yang sudah kami perbaiki sekarang?*
-- Untuk nota *AB2612161032560VNQ* (*DEL MONTE SACHET EXTRA HOT 9G* sebanyak *8 pcs*) beserta transaksi retur lainnya yang sudah sempat diinput, angka stoknya di pusat data sudah kami selaraskan kembali sehingga bertambah *+8* sesuai jumlah barang yang diretur.
-- Pada pembaruan aplikasi *Versi 1.34.161 (build 327)* di bawah ini (baik untuk Komputer/Laptop Windows maupun Tablet/HP Android di *Toko Al-Bahjah* dan *TokoQu An-Nahl*), setiap kali Supervisor/Admin melakukan *Retur Penjualan*, *Ubah Retur*, *Hapus Retur*, maupun *Koreksi Nota*, angka stok barang di menu *Produk*, *Stok Rak*, dan layar *Kasir* langsung berubah otomatis saat itu juga.
+- Tombol *Kas / Tutup Kas* kini *selalu aktif*: saat status masih dimuat, tombol berubah menjadi *"Cek Kas"* yang bisa ditekan untuk memeriksa ulang status sesi — tidak lagi mati total.
+- Saat sesi masih terikat perangkat lain, kasir langsung diarahkan untuk *memeriksa ulang status* dan melihat petunjuk/tombol *Lanjutkan Sesi Kas* bila diizinkan, sehingga selalu ada jalan keluar untuk menutup shift.
+- Perbaikan ini berlaku serentak di aplikasi *Desktop Windows (.exe)* maupun *Tablet/HP Android (.apk)* untuk *Toko Al-Bahjah* dan *TokoQu An-Nahl*, pada *Versi 1.34.167 (build 333)* di bawah ini.
 
-3. *Langkah mudah di komputer / tablet kasir:*
-- Untuk langsung melihat angka stok terbaru sekarang juga: buka menu *Master Data -> Produk*, lalu klik tombol *Sinkron Produk* di pojok kanan atas. Angka stok *DEL MONTE SACHET EXTRA HOT 9G* akan langsung terbarui.
-- Catatan penting saat input *Retur Penjualan* ke depan:
-  • Pastikan pilihan *"Kembalikan ke Stok"* tetap aktif/tercentang apabila barang yang dikembalikan kondisinya masih bagus dan layak dijual kembali (stok otomatis bertambah).
-  • Matikan centang *"Kembalikan ke Stok"* hanya jika barang yang diretur dalam kondisi rusak/bocor/kedaluwarsa agar tidak ikut terhitung sebagai stok layak jual di kasir.
+3. *Langkah mudah setelah pembaruan:*
+- Buka layar *Kasir / POS*. Tekan tombol *Kas* (atau *Cek Kas* / *Tutup Kas* sesuai status) di baris atas.
+- Bila muncul pesan "Kas aktif di perangkat lain", pilih *Periksa Ulang Status Kas*; bila disediakan tombol *Lanjutkan Sesi Kas di Perangkat Ini*, gunakan untuk mengambil alih sesi.
+- Setelah sesi terbuka di perangkat ini, kasir dapat menutup shift seperti biasa melalui *Tutup Kas*.
 
-4. *Link Update Aplikasi Resmi (Komputer Windows & Tablet/HP Android - Versi 1.34.161 build 327)*:
-*Al-Bahjah POS - Versi 1.34.161 (build 327)*:
-- Windows Desktop (.exe) (86.42 MB):
-  https://github.com/Zishof/zishof-platform/releases/download/albahjah-v1.34.161-build327/Al-Bahjah-POS-Setup-1.34.161.exe
-- Android Tablet/HP (.apk) (194.99 MB):
-  https://github.com/Zishof/zishof-platform/releases/download/albahjah-v1.34.161-build327/Al-Bahjah-POS-1.34.161.apk
+4. *Link Update Aplikasi Resmi (Komputer Windows & Tablet/HP Android - Versi 1.34.167 build 333)*:
+*Al-Bahjah POS - Versi 1.34.167 (build 333)*:
+- Windows Desktop (.exe) (86.47 MB):
+  https://github.com/Zishof/zishof-platform/releases/download/albahjah-v1.34.167-build333/Al-Bahjah-POS-Setup-1.34.167.exe
+- Android Tablet/HP (.apk) (195.68 MB):
+  https://github.com/Zishof/zishof-platform/releases/download/albahjah-v1.34.167-build333/Al-Bahjah-POS-1.34.167.apk
 
-*TokoQu Al-Bahjah An Nahl - Versi 1.34.161 (build 327)*:
-- Windows Desktop (.exe) (86.57 MB):
-  https://github.com/Zishof/zishof-platform/releases/download/nahl-v1.34.161-build327/TokoQu-Al-Bahjah-An-Nahl-Setup-1.34.161.exe
-- Android Tablet/HP (.apk) (194.98 MB):
-  https://github.com/Zishof/zishof-platform/releases/download/nahl-v1.34.161-build327/TokoQu-Al-Bahjah-An-Nahl-1.34.161.apk
+*TokoQu Al-Bahjah An Nahl - Versi 1.34.167 (build 333)*:
+- Windows Desktop (.exe) (86.61 MB):
+  https://github.com/Zishof/zishof-platform/releases/download/nahl-v1.34.167-build333/TokoQu-Al-Bahjah-An-Nahl-Setup-1.34.167.exe
+- Android Tablet/HP (.apk) (195.68 MB):
+  https://github.com/Zishof/zishof-platform/releases/download/nahl-v1.34.167-build333/TokoQu-Al-Bahjah-An-Nahl-1.34.167.apk
 
 *Cara Update Aplikasi*:
 - *Komputer / Laptop Windows*: Klik tombol *Perbarui Otomatis* di bagian bawah aplikasi, atau tutup aplikasi POS lalu jalankan file *Setup .exe* di atas sampai selesai.
 - *Tablet / HP Android*: Unduh file *.apk* dari tautan di atas lalu buka untuk memasang pembaruan.
 
-Silakan dicoba klik *Sinkron Produk* untuk mengecek stok item Del Monte tadi ya Mba Evicha. Apabila masih ada angka stok yang dirasa belum sesuai, silakan kabari kembali. Jazakumullahu khairan.
+Silakan dicoba kembali aksi *ganti shift / closing* pada kasir yang sebelumnya terkendala. Apabila masih ada kendala, silakan kabari kembali. Jazakumullahu khairan.
