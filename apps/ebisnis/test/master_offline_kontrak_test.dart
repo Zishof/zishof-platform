@@ -35,7 +35,10 @@ void main() {
     ],
     'lib/screens/mutasi_antar_outlet_screen.dart': [
       "daftarCacheDulu('mutasi_stok_list'",
-      "aksi: 'mutasi_stok_simpan'",
+      // Sejak mutasi BANYAK PRODUK (23-12-2026) layar memakai aksi batch
+      // `mutasi_stok_simpan_batch` (server memproses items[] dalam satu transaksi
+      // atomik). Penanda dikunci di aksi batch agar jalur lokal-dulu tetap terjaga.
+      "aksi: 'mutasi_stok_simpan_batch'",
     ],
     'lib/screens/anggota/tab_mutasi_hutang.dart': [
       "aksi: 'hutang_bayar_simpan'",
