@@ -42,6 +42,11 @@ class _MutasiAntarOutletScreenState extends State<MutasiAntarOutletScreen>
   Map<String, dynamic>? _produkAsalTerpilih;
   Map<String, dynamic>? _produkTujuanManualTerpilih;
 
+  // ---- MUTASI BANYAK PRODUK (permintaan grup WA "Bidang Ekopel C1", 23-12-2026)
+  // Daftar produk yang akan dikirim sekaligus; tiap baris punya qty sendiri.
+  // Dikirim lewat aksi `mutasi_stok_simpan_batch` (satu transaksi atomik).
+  final List<_BarisMutasi> _barisProduk = [];
+
   final _qtyController = TextEditingController();
   final _keteranganController = TextEditingController();
   bool _menyimpan = false;
@@ -71,6 +76,9 @@ class _MutasiAntarOutletScreenState extends State<MutasiAntarOutletScreen>
   void dispose() {
     _qtyController.dispose();
     _keteranganController.dispose();
+    for (final b in _barisProduk) {
+      b.dispose();
+    }
     super.dispose();
   }
 
@@ -149,6 +157,39 @@ class _MutasiAntarOutletScreenState extends State<MutasiAntarOutletScreen>
     if (dipilih != null) setStateIfMounted(() => _produkAsalTerpilih = dipilih);
   }
 
+  /// Tambah BEBERAPA produk sekaligus ke daftar yang akan dimutasi.
+  Future<void> _tambahProdukBanyak() async {
+    final tokoId = _tokoAsalId;
+    if (tokoId == null) {
+      setStateIfMounted(() => _errorForm = 'Pilih Toko Asal terlebih dahulu.');
+      return;
+    }
+    final dipilih = await showModalBottomSheet<List<Map<String, dynamic>>>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _SheetPilihProdukBanyak(
+        tokoId: tokoId,
+        judul: 'Pilih Produk (boleh lebih dari satu)',
+        sudahDipilih: {for (final b in _barisProduk) '${b.produk['id']}'},
+      ),
+    );
+    if (dipilih == null || dipilih.isEmpty) return;
+    setStateIfMounted(() {
+      for (final p in dipilih) {
+        final id = '${p['id']}';
+        if (_barisProduk.any((b) => '${b.produk['id']}' == id)) continue;
+        _barisProduk.add(_BarisMutasi(p, '1'));
+      }
+      _errorForm = null;
+    });
+  }
+
+  void _hapusBaris(int index) {
+    setStateIfMounted(() {
+      _barisProduk.removeAt(index).dispose();
+    });
+  }
+
   Future<void> _pilihProdukTujuanManual() async {
     final tokoTujuanId = _tokoTujuanTerpilih?['id'];
     if (tokoTujuanId == null) return;
@@ -170,18 +211,48 @@ class _MutasiAntarOutletScreenState extends State<MutasiAntarOutletScreen>
   Future<void> _kirimStok() async {
     final tokoAsalId = _tokoAsalId;
     final tokoTujuanId = _tokoTujuanTerpilih?['id'];
-    final produkAsalId = _produkAsalTerpilih?['id'];
-    final qty = parseDesimal(_qtyController.text);
 
-    if (tokoAsalId == null || tokoTujuanId == null || produkAsalId == null) {
+    if (tokoAsalId == null || tokoTujuanId == null) {
       setStateIfMounted(
-          () => _errorForm = 'Toko asal, toko tujuan, dan produk wajib diisi.');
+          () => _errorForm = 'Toko asal dan toko tujuan wajib diisi.');
       return;
     }
-    if (qty == null || qty <= 0) {
-      setStateIfMounted(
-          () => _errorForm = 'Jumlah (qty) wajib diisi lebih dari 0.');
-      return;
+
+    // Susun daftar baris yang akan dikirim: daftar multi-produk (_barisProduk)
+    // bila ada; bila kosong -> pakai formulir satu-produk lama (kompatibel).
+    final items = <Map<String, dynamic>>[];
+    for (final b in _barisProduk) {
+      final q = parseDesimal(b.qtyController.text);
+      if (q == null || q <= 0) {
+        final nama = '${b.produk['nama'] ?? b.produk['kode'] ?? ''}';
+        setStateIfMounted(() => _errorForm =
+            'Jumlah (qty) untuk "$nama" wajib diisi lebih dari 0.');
+        return;
+      }
+      items.add({
+        'produk_asal_id': b.produk['id'],
+        'qty': q,
+      });
+    }
+    if (items.isEmpty) {
+      final produkAsalId = _produkAsalTerpilih?['id'];
+      final qty = parseDesimal(_qtyController.text);
+      if (produkAsalId == null) {
+        setStateIfMounted(
+            () => _errorForm = 'Toko asal, toko tujuan, dan produk wajib diisi.');
+        return;
+      }
+      if (qty == null || qty <= 0) {
+        setStateIfMounted(
+            () => _errorForm = 'Jumlah (qty) wajib diisi lebih dari 0.');
+        return;
+      }
+      items.add({
+        'produk_asal_id': produkAsalId,
+        'qty': qty,
+        if (_produkTujuanManualTerpilih != null)
+          'produk_tujuan_id': _produkTujuanManualTerpilih!['id'],
+      });
     }
 
     setStateIfMounted(() {
@@ -189,27 +260,35 @@ class _MutasiAntarOutletScreenState extends State<MutasiAntarOutletScreen>
       _errorForm = null;
     });
     try {
+      final keterangan = _keteranganController.text.trim();
       final payload = <String, dynamic>{
         'toko_id': tokoAsalId,
-        'produk_asal_id': produkAsalId,
         'toko_tujuan_id': tokoTujuanId,
-        'qty': qty,
-        'keterangan': _keteranganController.text.trim(),
-        if (_produkTujuanManualTerpilih != null)
-          'produk_tujuan_id': _produkTujuanManualTerpilih!['id'],
+        'keterangan': keterangan,
+        'items': items,
       };
+      final namaBaris = _barisProduk.isNotEmpty
+          ? _barisProduk
+              .map((b) => '${b.produk['nama'] ?? b.produk['kode'] ?? ''}')
+              .join(', ')
+          : '${_produkAsalTerpilih?['nama'] ?? ''}';
+
       // LOKAL DULU: kiriman ditulis ke antrean + snapshot daftar sebelum menyentuh
       // jaringan, lalu dikirim. Offline tidak menahan pengguna.
       final hasil = await prosesSimpanMaster(
         context,
-        aksi: 'mutasi_stok_simpan',
+        aksi: 'mutasi_stok_simpan_batch',
         body: payload,
         kunci: 'mutasi_stok:baru:${DateTime.now().microsecondsSinceEpoch}',
         cacheKey: 'master:mutasi_stok:$tokoAsalId',
         rowLokal: {
-          ...payload,
+          'toko_id': tokoAsalId,
+          'toko_tujuan_id': tokoTujuanId,
+          'qty': items.fold<double>(
+              0, (t, e) => t + (e['qty'] as num).toDouble()),
+          'keterangan': keterangan,
           'waktu': DateTime.now().toIso8601String(),
-          'produkAsalNama': '${_produkAsalTerpilih?['nama'] ?? ''}',
+          'produkAsalNama': namaBaris,
           'produkTujuanNama': '${_produkTujuanManualTerpilih?['nama'] ?? ''}',
         },
       );
@@ -221,29 +300,40 @@ class _MutasiAntarOutletScreenState extends State<MutasiAntarOutletScreen>
             content: Text(
                 'Kiriman tersimpan di perangkat dan akan dikirim otomatis. '
                 'Bila produk tujuan perlu dipilih manual, pertanyaannya muncul setelah terkirim.')));
-        setStateIfMounted(() => _qtyController.clear());
-        return;
-      }
-      // Gap-closure: server memetakan "00" DAN "92" (butuh pilih manual) ke status HTTP "success"
-      // (bukan cuma "00") supaya ApiClient.aksi tidak melempar ApiException dan membuang body
-      // (butuhPilihManual/kandidat) -- lihat komentar di PosApi.java dispatch mutasi_stok_simpan.
-      // Bedakan via flag butuhPilihManual, BUKAN exception.
-      if (hasil['butuhPilihManual'] == true) {
         setStateIfMounted(() {
-          _butuhPilihManual = true;
-          _errorForm = hasil['description'] as String?;
+          _qtyController.clear();
+          for (final b in _barisProduk) {
+            b.dispose();
+          }
+          _barisProduk.clear();
         });
         return;
       }
+      // Server memetakan "00" DAN "92" (butuh pilih manual) ke status "success"
+      // supaya ApiClient.aksi tidak membuang body (butuhPilihManual/kandidatPerBaris).
+      if (hasil['butuhPilihManual'] == true) {
+        setStateIfMounted(() {
+          _butuhPilihManual = true;
+          _errorForm = (hasil['description'] as String?) ??
+              'Ada produk yang perlu dipilih manual di toko tujuan.';
+        });
+        return;
+      }
+      final jumlah = (hasil['jumlah'] as num?)?.toInt() ?? items.length;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(
-                'Stok berhasil dikirim ke ${hasil['produkTujuanNama'] ?? ''}.')));
+            content: Text(jumlah > 1
+                ? 'Stok berhasil dikirim: $jumlah produk ke ${_tokoTujuanTerpilih?['nama'] ?? 'toko tujuan'}.'
+                : 'Stok berhasil dikirim ke ${_tokoTujuanTerpilih?['nama'] ?? 'toko tujuan'}.')));
       }
       setStateIfMounted(() {
         _qtyController.clear();
         _keteranganController.clear();
         _produkAsalTerpilih = null;
+        for (final b in _barisProduk) {
+          b.dispose();
+        }
+        _barisProduk.clear();
         _resetPilihManual();
       });
       await _muatRiwayat();
@@ -323,6 +413,86 @@ class _MutasiAntarOutletScreenState extends State<MutasiAntarOutletScreen>
                           style: const TextStyle(
                               fontSize: 11, color: Colors.black54)),
                     ),
+                  const SizedBox(height: 12),
+
+                  // ---- MUTASI BANYAK PRODUK: tombol tambah + daftar baris (qty per produk)
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _tokoAsalId == null ? null : _tambahProdukBanyak,
+                        icon: const Icon(Icons.playlist_add, size: 18),
+                        label: const Text('Tambah Produk (bisa banyak)'),
+                      ),
+                      if (_barisProduk.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Text('${_barisProduk.length} produk dipilih',
+                            style: const TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w600)),
+                      ],
+                    ],
+                  ),
+                  if (_barisProduk.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      decoration: BoxDecoration(
+                        border: Border.all(color: AppColors.borderOf(context)),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < _barisProduk.length; i++)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 6),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                            '${_barisProduk[i].produk['nama'] ?? ''}',
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600)),
+                                        Text(
+                                            'Kode: ${_barisProduk[i].produk['kode'] ?? '-'} · Stok: ${_formatAngka.format(_barisProduk[i].produk['stok'] ?? 0)}',
+                                            style: const TextStyle(
+                                                fontSize: 11,
+                                                color: Colors.black54)),
+                                      ],
+                                    ),
+                                  ),
+                                  SizedBox(
+                                    width: 84,
+                                    child: TextField(
+                                      controller:
+                                          _barisProduk[i].qtyController,
+                                      keyboardType: const TextInputType
+                                          .numberWithOptions(decimal: true),
+                                      decoration: AppFormStyle.fieldDecoration(
+                                          context,
+                                          labelText: 'Qty'),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Hapus produk ini',
+                                    onPressed: () => _hapusBaris(i),
+                                    icon: const Icon(Icons.close,
+                                        size: 18, color: Colors.red),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   TextField(
                     controller: _qtyController,
@@ -583,6 +753,16 @@ class _SheetPilihTokoState extends State<_SheetPilihToko> with JejakGalat {
   }
 }
 
+/// Satu baris produk pada formulir Mutasi Stok Antar Outlet (mutasi banyak produk).
+class _BarisMutasi {
+  final Map<String, dynamic> produk;
+  final TextEditingController qtyController;
+  _BarisMutasi(this.produk, String qtyAwal)
+      : qtyController = TextEditingController(text: qtyAwal);
+
+  void dispose() => qtyController.dispose();
+}
+
 /// Bottom-sheet picker Produk DI TOKO MANAPUN (lihat JavaDoc server `KantinHelper.mutasiStokProdukList`
 /// -- beda dari `PencarianProdukBanbox` yg bersumber dari cache lokal toko SENDIRI, di sini `toko_id`
 /// eksplisit boleh toko lain).
@@ -680,6 +860,168 @@ class _SheetPilihProdukState extends State<_SheetPilihProduk> with JejakGalat {
                                   child: Text('Tidak ada produk ditemukan.')),
                           ],
                         ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom-sheet picker BEBERAPA produk sekaligus (mutasi banyak produk).
+/// Mengembalikan `List<Map<String,dynamic>>` berisi produk yang dicentang.
+class _SheetPilihProdukBanyak extends StatefulWidget {
+  final String tokoId;
+  final String judul;
+  final Set<String> sudahDipilih;
+  const _SheetPilihProdukBanyak({
+    required this.tokoId,
+    required this.judul,
+    this.sudahDipilih = const {},
+  });
+  @override
+  State<_SheetPilihProdukBanyak> createState() =>
+      _SheetPilihProdukBanyakState();
+}
+
+class _SheetPilihProdukBanyakState extends State<_SheetPilihProdukBanyak>
+    with JejakGalat {
+  final _cariController = TextEditingController();
+  bool _memuat = true;
+  String? _error;
+  List<Map<String, dynamic>> _daftar = [];
+  final Set<String> _dipilih = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _cari('');
+  }
+
+  @override
+  void dispose() {
+    _cariController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cari(String keyword) async {
+    setStateIfMounted(() {
+      _memuat = true;
+      _error = null;
+    });
+    try {
+      final hasil = await ApiClient.instance.aksi('mutasi_stok_produk_list',
+          {'toko_id': widget.tokoId, 'keyword': keyword});
+      setStateIfMounted(() => _daftar =
+          ((hasil['data'] as List?) ?? []).cast<Map<String, dynamic>>());
+    } catch (e) {
+      setStateIfMounted(() => _error = terapkanGalat(e));
+    } finally {
+      if (mounted) setStateIfMounted(() => _memuat = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DraggableScrollableSheet(
+      initialChildSize: 0.8,
+      minChildSize: 0.4,
+      maxChildSize: 0.92,
+      expand: false,
+      builder: (context, scrollController) => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(widget.judul,
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 16)),
+                ),
+                Text('${_dipilih.length} dipilih',
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w600)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            AppSearchField(
+              controller: _cariController,
+              labelText: 'Cari nama/kode produk...',
+              scanProduk: true,
+              gayaForm: true,
+              onChanged: _cari,
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: _memuat
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null
+                      ? Center(
+                          child:
+                              Column(mainAxisSize: MainAxisSize.min, children: [
+                          Text(_error!),
+                          AppDetailGalatOpsional(detail: detailUntuk(_error)),
+                        ]))
+                      : ListView(
+                          controller: scrollController,
+                          children: [
+                            ..._daftar.map((p) {
+                              final id = '${p['id']}';
+                              final sudah =
+                                  widget.sudahDipilih.contains(id) ||
+                                      _dipilih.contains(id);
+                              return CheckboxListTile(
+                                value: sudah,
+                                dense: true,
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                title: Text('${p['nama']}'),
+                                subtitle: Text(
+                                    'Kode: ${p['kode'] ?? '-'} · Stok: ${_formatAngka.format(p['stok'] ?? 0)}'),
+                                onChanged: widget.sudahDipilih.contains(id)
+                                    ? null
+                                    : (cek) => setStateIfMounted(() {
+                                          if (cek == true) {
+                                            _dipilih.add(id);
+                                          } else {
+                                            _dipilih.remove(id);
+                                          }
+                                        }),
+                              );
+                            }),
+                            if (_daftar.isEmpty)
+                              const Padding(
+                                  padding: EdgeInsets.all(20),
+                                  child: Text('Tidak ada produk ditemukan.')),
+                          ],
+                        ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(null),
+                    child: const Text('Batal'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _dipilih.isEmpty
+                        ? null
+                        : () {
+                            final terpilih = _daftar
+                                .where((p) => _dipilih.contains('${p['id']}'))
+                                .toList();
+                            Navigator.of(context).pop(terpilih);
+                          },
+                    child: Text('Tambahkan (${_dipilih.length})'),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
