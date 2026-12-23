@@ -714,6 +714,9 @@ class ApiClient {
     'kulakan_faktur_simpan',
     'kulakan_faktur_batal',
     'mutasi_stok_simpan',
+    // Mutasi BANYAK PRODUK (23-12-2026): aksi batch wajib disegarkan juga agar
+    // cache produk lokal (produk_cache) & layar Produk/Kasir tidak basi.
+    'mutasi_stok_simpan_batch',
     'mutasi_stok_hapus',
   };
 
