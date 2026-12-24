@@ -83,6 +83,21 @@ void main() {
     );
   });
 
+  test('profil mabda terisolasi dan hanya merakit POS', () {
+    const mabda = AppProductProfile.mabda();
+    expect(mabda.kode, 'mabda');
+    expect(mabda.namaAplikasi, 'TokoQu & KantinQu Mabda');
+    expect(mabda.namaSidebar, 'TokoQu & KantinQu');
+    expect(mabda.updateAssetKeyword, 'mabda');
+    expect(mabda.logoAsset, 'assets/images/mabda/icon.png');
+    expect(mabda.fiturGrup, const {FiturGrup.pos});
+    expect(mabda.tagRilisPrefix, 'mabda-');
+    expect(
+      mabda.cocokDenganDartDefine(),
+      AppProductProfile.dariDartDefine().kode == 'mabda',
+    );
+  });
+
   test('profil eBisnis memakai kanal rilis utama yang terisolasi', () {
     const ebisnis = AppProductProfile.ebisnis();
     const inventory = AppProductProfile.inventorySales();

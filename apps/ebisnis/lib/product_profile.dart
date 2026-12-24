@@ -77,6 +77,18 @@ class AppProductProfile {
           fiturGrup: const {FiturGrup.pos},
         );
 
+  /// Profil POS Pondok Pesantren Mabda Al-Bahjah Bogor: satu binary untuk
+  /// TokoQu (ritel) & KantinQu (kantin). Server: mabda-bogor.albahjah.or.id/mabda.
+  const AppProductProfile.mabda()
+      : this._(
+          kode: 'mabda',
+          namaAplikasi: 'TokoQu & KantinQu Mabda',
+          namaSidebar: 'TokoQu & KantinQu',
+          updateAssetKeyword: 'mabda',
+          logoAsset: 'assets/images/mabda/icon.png',
+          fiturGrup: const {FiturGrup.pos},
+        );
+
   const AppProductProfile.inventorySales()
       : this._(
           kode: 'inventory_sales',
@@ -175,6 +187,7 @@ class AppProductProfile {
   factory AppProductProfile.dariDartDefine() {
     if (AppVariant.isAlBahjah) return const AppProductProfile.alBahjah();
     if (AppVariant.isNahl) return const AppProductProfile.nahl();
+    if (AppVariant.isMabda) return const AppProductProfile.mabda();
     if (AppVariant.isInventorySales) {
       return const AppProductProfile.inventorySales();
     }
@@ -219,6 +232,7 @@ class AppProductProfile {
     if (kode == 'petra') return 'petra-';
     if (kode == 'frozenfood') return 'frozenfood-';
     if (kode == 'nahl') return 'nahl-';
+    if (kode == 'mabda') return 'mabda-';
     if (kode == 'abchicken') return 'dkb-';
     // eBisnis memakai kanal rilis utama `v*`. Prefix eksplisit diperlukan
     // supaya checker tidak membaca `releases/latest` yang dapat menunjuk rilis

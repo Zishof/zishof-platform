@@ -3,8 +3,8 @@
 setlocal
 chcp 65001 >nul
 echo ============================================================================
-echo   ZISHOF POS - AUTOMATED DUAL VARIANT BUILD ^& GITHUB PUBLISHER (v5)
-echo   Varian : albahjah (Al-Bahjah POS) ^& nahl (TokoQu Al-Bahjah An Nahl)
+echo   ZISHOF POS - AUTOMATED MULTI-VARIANT BUILD ^& GITHUB PUBLISHER (v6)
+echo   Varian : albahjah (Al-Bahjah POS) ^& nahl (TokoQu An Nahl) ^& mabda (TokoQu ^& KantinQu Mabda Bogor)
 echo   Target : Windows Installer (.exe) + Android Tablet/HP (.apk) Versi Seragam
 echo ============================================================================
 set "AIS_BUILD_ARGS=%*"
@@ -13,11 +13,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$raw = [System.IO.File]:
 set "EXIT_CODE=%ERRORLEVEL%"
 if not "%EXIT_CODE%"=="0" (
     echo.
-    echo [GAGAL] Proses build/publish Al-Bahjah ^& An-Nahl berhenti dengan kode error %EXIT_CODE%.
+    echo [GAGAL] Proses build/publish berhenti dengan kode error %EXIT_CODE%.
     exit /b %EXIT_CODE%
 )
 echo.
-echo [SUKSES] Build ^& Publish Al-Bahjah + An-Nahl selesai! Draf WA tersimpan di .tmp-wa-reply-albahjah-nahl.txt ^(dan disalin ke Clipboard^).
+echo [SUKSES] Build ^& Publish selesai! Draf WA tersimpan di .tmp-wa-reply-^<varian^>.txt ^(dan disalin ke Clipboard^).
 exit /b 0
 #>
 
@@ -205,7 +205,12 @@ if ((Test-Path -LiteralPath $rootJavaPatch) -and (Test-Path -LiteralPath 'C:\opt
 }
 
 $rekonScriptPath = Join-Path $repoRoot 'rekonsiliasi_stok_retur_albahjah_nahl.ps1'
-if ((-not $SkipRekonsiliasi.IsPresent) -and (Test-Path -LiteralPath $rekonScriptPath) -and (Test-Path -LiteralPath 'C:\opt\key.txt')) {
+# Rekonsiliasi live menyentuh stok Al-Bahjah & An-Nahl; lewati bila yang
+# dibangun hanya varian mabda agar data tenant lain tidak tersentuh.
+$hanyaMabda = ($Hanya -and (@($Hanya | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ }) -notcontains 'albahjah') -and (@($Hanya | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ }) -notcontains 'nahl'))
+if ($hanyaMabda) {
+    Write-Host "`n[0a/5] Rekonsiliasi live stok Al-Bahjah/An-Nahl dilewati (build khusus varian mabda)." -ForegroundColor DarkGray
+} elseif ((-not $SkipRekonsiliasi.IsPresent) -and (Test-Path -LiteralPath $rekonScriptPath) -and (Test-Path -LiteralPath 'C:\opt\key.txt')) {
     Write-Host "`n[0a/5] Menjalankan rekonsiliasi live stok Retur Penjualan (Al-Bahjah & An-Nahl) tanpa restart server..." -ForegroundColor Yellow
     try {
         & powershell -NoProfile -ExecutionPolicy Bypass -File $rekonScriptPath
@@ -250,9 +255,12 @@ if (-not $SkipPush) {
 
 $varianList = @($Hanya | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToLower() } | Where-Object { $_ })
 if ($varianList.Count -eq 0) { $varianList = @('albahjah', 'nahl') }
-$asing = $varianList | Where-Object { @('albahjah', 'nahl') -notcontains $_ }
+# Varian yang dilayani skrip ini: albahjah, nahl, dan mabda (Pondok Pesantren
+# Mabda Al-Bahjah Bogor -- TokoQu & KantinQu). Varian lain dibangun lewat
+# apps\ebisnis\tool\build_semua_varian.ps1 langsung.
+$asing = $varianList | Where-Object { @('albahjah', 'nahl', 'mabda') -notcontains $_ }
 if ($asing) {
-    throw "Skrip ini dikhususkan untuk varian 'albahjah' dan 'nahl'. Varian tidak valid: $($asing -join ', ')"
+    throw "Skrip ini dikhususkan untuk varian 'albahjah', 'nahl', dan 'mabda'. Varian tidak valid: $($asing -join ', ')"
 }
 $daftarVarian = $varianList -join ','
 
@@ -377,7 +385,7 @@ if ($gitTagRes.ExitCode -eq 0) {
 }
 
 foreach ($t in $semuaTag) {
-    if ($t -match '^(?:albahjah-v|nahl-v|pos-desktop-v|v)(1\.\d+\.\d+)(?:-build(\d+))?') {
+    if ($t -match '^(?:albahjah-v|nahl-v|mabda-v|pos-desktop-v|v)(1\.\d+\.\d+)(?:-build(\d+))?') {
         $tv = [version]$Matches[1]
         if ($tv -gt $maxRemoteSemver) { $maxRemoteSemver = $tv }
     }
@@ -452,6 +460,15 @@ $metaVarian = @{
         SetupName = "TokoQu-Al-Bahjah-An-Nahl-Setup-$versi.exe"
         RawApk    = 'app-nahl-release.apk'
         OutApk    = "TokoQu-Al-Bahjah-An-Nahl-$versi.apk"
+    }
+    'mabda' = @{
+        Nama      = 'TokoQu & KantinQu Mabda'
+        Server    = 'https://mabda-bogor.albahjah.or.id/mabda/'
+        Tag       = "mabda-v$versi-build$buildNo"
+        Title     = "TokoQu & KantinQu Mabda (Ponpes Mabda Al-Bahjah Bogor) v$versi (build $buildNo)"
+        SetupName = "TokoQu-KantinQu-Mabda-Setup-$versi.exe"
+        RawApk    = 'app-mabda-release.apk'
+        OutApk    = "TokoQu-KantinQu-Mabda-$versi.apk"
     }
 }
 
@@ -587,8 +604,9 @@ foreach ($vk in $varianList) {
 # ============================================================================
 # [3/5] Siapkan Berkas Catatan Rilis
 # ============================================================================
-Write-Host "`n[3/5] Menyiapkan catatan rilis Al-Bahjah & An-Nahl..." -ForegroundColor Yellow
-$notesRelPath = "RELEASE_NOTES_albahjah_nahl_v$versi.md"
+Write-Host "`n[3/5] Menyiapkan catatan rilis ($daftarVarian)..." -ForegroundColor Yellow
+$slugCatatan = ($varianList -join "_")
+$notesRelPath = "RELEASE_NOTES_${slugCatatan}_v$versi.md"
 $notesPath    = Join-Path $repoRoot $notesRelPath
 
 $barisTabelMd = @()
@@ -601,7 +619,7 @@ foreach ($vk in $varianList) {
 $blokCatatan = if ([string]::IsNullOrWhiteSpace($Catatan)) { '' } else { "`r`n### Catatan Tambahan`r`n- $($Catatan.Trim())`r`n" }
 
 $notesContent = @"
-## Rilis Serentak Al-Bahjah POS & TokoQu Al-Bahjah An Nahl v$versi (build $buildNo)
+## Rilis ($daftarVarian) v$versi (build $buildNo)
 $blokCatatan
 ### Pembaruan & Perbaikan Utama
 1. **Stok Opname — Ringkasan (Lebih / Kurang / Nilai Selisih) tidak lagi salah & tidak lagi basi**:
@@ -632,6 +650,9 @@ if (-not $SkipPush) {
     if (Test-Path -LiteralPath (Join-Path $repoRoot 'build_albahjah_nahl.bat')) {
         $pathsToAdd += 'build_albahjah_nahl.bat'
     }
+    if (Test-Path -LiteralPath (Join-Path $repoRoot 'mabda.bat')) {
+        $pathsToAdd += 'mabda.bat'
+    }
 
     Invoke-NativeCommand -ErrorMessage 'git add gagal.' -Command {
         & git -c core.safecrlf=false add -- @pathsToAdd
@@ -640,9 +661,9 @@ if (-not $SkipPush) {
     $diffExit = Invoke-NativeCommand -AllowNonZeroExit -Quiet -Command { & git diff --cached --quiet }
     if ($diffExit -eq 1) {
         $pesanCommit = if ([string]::IsNullOrWhiteSpace($Catatan)) {
-            "release(albahjah,nahl): v$versi+$buildNo perbaikan Stok Opname (ringkasan Lebih/Kurang/Nilai Selisih + qty tidak bisa terisi kode produk) + ganti shift/closing kasir (exe+apk)"
+            "release($daftarVarian): v$versi+$buildNo perbaikan Stok Opname (ringkasan Lebih/Kurang/Nilai Selisih + qty tidak bisa terisi kode produk) + ganti shift/closing kasir (exe+apk)"
         } else {
-            "release(albahjah,nahl): v$versi+$buildNo $($Catatan.Trim())"
+            "release($daftarVarian): v$versi+$buildNo $($Catatan.Trim())"
         }
         Invoke-NativeCommand -ErrorMessage 'git commit gagal.' -Command {
             & git commit -m $pesanCommit
@@ -813,6 +834,33 @@ foreach ($vk in $varianList) {
 }
 $teksLinkWa = ($blokLinkWa -join "`r`n").Trim()
 
+if ($hanyaMabda) {
+    # Build khusus Mabda: draf WA tidak membahas Stok Opname Al-Bahjah.
+    $waText = @"
+Assalamu'alaikum warahmatullahi wabarakatuh,
+
+Alhamdulillah aplikasi *TokoQu & KantinQu Mabda* (Pondok Pesantren Mabda
+Al-Bahjah Bogor) versi *$versi (build $buildNo)* sudah siap.
+
+*Link Unduhan*:
+$teksLinkWa
+
+*Cara Pasang*:
+- *Windows*: tutup aplikasi bila sedang terbuka, lalu jalankan file *Setup .exe*
+  di atas sampai selesai.
+- *Android (tablet/HP)*: unduh file *.apk* lalu buka untuk memasang pembaruan.
+
+*Alamat server bawaan*: https://mabda-bogor.albahjah.or.id/mabda
+(akun kasir/admin dibuatkan oleh pengelola pondok).
+
+*Yang sudah tersedia*: data produk TokoQu & KantinQu (1.292 item) sudah masuk
+ke database, jadi tinggal atur stok awal lewat menu *Stok Opname* atau
+*Kulakan/Pengadaan*, lalu transaksi kasir bisa langsung dipakai.
+
+Silakan dicoba, dan bila ada yang perlu disesuaikan mohon kabari kami.
+Jazakumullahu khairan.
+"@
+} else {
 $waText = @"
 Wa'alaikumussalam warahmatullahi wabarakatuh,
 Terima kasih atas laporan dan tangkapan layarnya terkait *Stok Opname* (ringkasan angka yang tidak sesuai serta kolom nama produk yang tampil kode). Alhamdulillah sudah kami periksa menyeluruh dan kami perbaiki. Berikut penjelasannya:
@@ -847,8 +895,9 @@ $teksLinkWa
 
 Silakan dicek ulang setelah pembaruan. Apabila masih ada yang belum sesuai, mohon kabari kembali. Jazakumullahu khairan.
 "@
+}
 
-$waFile    = Join-Path $repoRoot '.tmp-wa-reply-albahjah-nahl.txt'
+$waFile    = Join-Path $repoRoot ".tmp-wa-reply-$(($varianList -join '-')).txt"
 $waDocFile = Join-Path $repoRoot 'WA_BALASAN_STOK_OPNAME.txt'
 [System.IO.File]::WriteAllText($waFile, $waText, (New-Object System.Text.UTF8Encoding($false)))
 [System.IO.File]::WriteAllText($waDocFile, $waText, (New-Object System.Text.UTF8Encoding($false)))

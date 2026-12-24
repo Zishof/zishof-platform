@@ -9,6 +9,9 @@ void main() {
     } else if (AppVariant.kode == 'nahl') {
       expect(AppVariant.updateAssetKeyword, 'nahl');
       expect(AppVariant.updateTagPrefix, 'nahl-');
+    } else if (AppVariant.kode == 'mabda') {
+      expect(AppVariant.updateAssetKeyword, 'mabda');
+      expect(AppVariant.updateTagPrefix, 'mabda-');
     } else if (AppVariant.kode == 'abchicken') {
       expect(AppVariant.updateAssetKeyword, 'dkb');
       expect(AppVariant.updateTagPrefix, 'dkb-');

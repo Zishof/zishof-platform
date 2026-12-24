@@ -13,6 +13,13 @@ class AppVariant {
   /// Al-Bahjah umum agar transaksi, cache, serta outbox tidak bercampur.
   static const isNahl = kode == 'nahl';
 
+  /// Varian POS Pondok Pesantren Mabda Al-Bahjah Bogor (TokoQu & KantinQu).
+  /// Server bawaan: https://mabda-bogor.albahjah.or.id/mabda (context `mabda`,
+  /// Tomcat5 port 26880 di 38.47.178.42). Namespace lokal dipisahkan agar
+  /// transaksi/cache/outbox tidak bercampur dengan Al-Bahjah maupun An-Nahl.
+  /// Build: `-t lib/main_mabda.dart --dart-define=EBISNIS_VARIANT=mabda`.
+  static const isMabda = kode == 'mabda';
+
   /// Varian "eBisnis Inventory & Sales" (48 layar legacy + Nota Sales -- lihat
   /// docs/pos-inventory-sales). Build WAJIB memakai KEDUANYA:
   /// `-t lib/main_inventory_sales.dart --dart-define=EBISNIS_VARIANT=inventory_sales`
@@ -67,7 +74,9 @@ class AppVariant {
       ? 'albahjah'
       : (isNahl
           ? 'nahl'
-          : (isInventorySales
+          : (isMabda
+              ? 'mabda'
+              : (isInventorySales
               ? 'inventory_sales'
               : (isApotik
                   ? 'apotik'
@@ -77,7 +86,7 @@ class AppVariant {
                           ? 'mitrainap'
                           : (isPetra
                               ? 'petra'
-                              : (isFrozenFood ? 'frozenfood' : 'ebisnis')))))));
+                              : (isFrozenFood ? 'frozenfood' : 'ebisnis'))))))));
 
   static const storageNamespace =
       isAbChicken ? 'abchicken' : _storageNamespaceNonAbChicken;
@@ -86,7 +95,9 @@ class AppVariant {
       ? 'Al-Bahjah POS'
       : (isNahl
           ? 'TokoQu Al-Bahjah An Nahl'
-          : (isInventorySales
+          : (isMabda
+              ? 'TokoQu & KantinQu Mabda'
+              : (isInventorySales
               ? 'eBisnis Inventory & Sales'
               : (isApotik
                   ? 'eBisnis POS Apotik'
@@ -98,7 +109,7 @@ class AppVariant {
                               ? 'eKantin Petra'
                               : (isFrozenFood
                                   ? 'Sarimpi Jaya Frozen POS'
-                                  : 'eBisnis')))))));
+                                  : 'eBisnis'))))))));
   static const namaAplikasi =
       isAbChicken ? 'dkb' : _namaAplikasiNonAbChicken;
 
@@ -106,7 +117,9 @@ class AppVariant {
       ? 'Al-Bahjah POS'
       : (isNahl
           ? 'TokoQu An Nahl'
-          : (isInventorySales
+          : (isMabda
+              ? 'TokoQu & KantinQu'
+              : (isInventorySales
               ? 'Inventory & Sales'
               : (isApotik
                   ? 'POS Apotik'
@@ -118,7 +131,7 @@ class AppVariant {
                               ? 'eKantin Petra'
                               : (isFrozenFood
                                   ? 'Sarimpi Jaya Frozen'
-                                  : 'eBisnis POS')))))));
+                                  : 'eBisnis POS'))))))));
   static const namaSidebar =
       isAbChicken ? 'dkb' : _namaSidebarNonAbChicken;
 
@@ -126,7 +139,9 @@ class AppVariant {
       ? 'albahjah'
       : (isNahl
           ? 'nahl'
-          : (isInventorySales
+          : (isMabda
+              ? 'mabda'
+              : (isInventorySales
               ? 'inventorysales'
               : (isApotik
                   ? 'apotik'
@@ -136,7 +151,7 @@ class AppVariant {
                           ? 'mitrainap'
                           : (isPetra
                               ? 'petra'
-                              : (isFrozenFood ? 'frozenfood' : 'ebisnis')))))));
+                              : (isFrozenFood ? 'frozenfood' : 'ebisnis'))))))));
 
   static const updateAssetKeyword =
       isAbChicken ? 'dkb' : _updateAssetKeywordNonAbChicken;
@@ -160,7 +175,9 @@ class AppVariant {
                               ? 'frozenfood-'
                               : (isNahl
                                   ? 'nahl-'
-                                  : (isEBisnis ? 'v' : null))))))));
+                                  : (isMabda
+                                      ? 'mabda-'
+                                      : (isEBisnis ? 'v' : null)))))))));
   static const String? updateTagPrefix =
       isAbChicken ? 'dkb-' : _updateTagPrefixNonAbChicken;
 
@@ -168,7 +185,9 @@ class AppVariant {
       ? 'Al-Bahjah POS Flutter Pilot'
       : (isNahl
           ? 'TokoQu Al-Bahjah An Nahl Flutter'
-          : (isInventorySales
+          : (isMabda
+              ? 'TokoQu & KantinQu Mabda Flutter'
+              : (isInventorySales
               ? 'eBisnis Inventory & Sales Flutter'
               : (isApotik
                   ? 'eBisnis POS Apotik Flutter'
@@ -180,7 +199,7 @@ class AppVariant {
                               ? 'eKantin Petra Flutter'
                               : (isFrozenFood
                                   ? 'Sarimpi Jaya Frozen POS Flutter'
-                                  : 'eBisnis Flutter Pilot')))))));
+                                  : 'eBisnis Flutter Pilot'))))))));
   static const labelPerangkat =
       isAbChicken ? 'dkb POS & Operations' : _labelPerangkatNonAbChicken;
 
@@ -188,7 +207,9 @@ class AppVariant {
       ? 'assets/images/albahjah/icon.png'
       : (isNahl
           ? 'assets/images/nahl/icon.png'
-          : (isInventorySales
+          : (isMabda
+              ? 'assets/images/mabda/icon.png'
+              : (isInventorySales
               ? 'assets/images/inventory_sales/icon.png'
               : (isApotik
                   ? 'assets/images/apotik/icon.png'
@@ -198,7 +219,7 @@ class AppVariant {
                           ? 'assets/images/petra/icon.png'
                           : (isFrozenFood
                               ? 'assets/images/frozenfood/icon.png'
-                              : 'assets/images/ebisnis/icon.png'))))));
+                              : 'assets/images/ebisnis/icon.png')))))));
 
   static const logoAsset =
       isAbChicken ? 'assets/images/abchicken/icon.png' : _logoAssetNonAbChicken;
@@ -210,7 +231,9 @@ class AppVariant {
       ? 'assets/images/albahjah/login-background.png'
       : (isNahl
           ? 'assets/images/nahl/login-background.jpg'
-          : (isInventorySales
+          : (isMabda
+              ? 'assets/images/mabda/login-background.png'
+              : (isInventorySales
               ? 'assets/images/inventory_sales/login-background.png'
               : (isApotik
                   ? 'assets/images/apotik/login-background.png'
@@ -220,7 +243,7 @@ class AppVariant {
                           ? 'assets/images/petra/login-background.png'
                           : (isFrozenFood
                               ? 'assets/images/frozenfood/login-background.png'
-                              : 'assets/images/ebisnis/login-background.png'))))));
+                              : 'assets/images/ebisnis/login-background.png')))))));
 
   static const loginBackgroundAsset = isAbChicken
       ? 'assets/images/abchicken/login-background.png'
@@ -234,9 +257,11 @@ class AppVariant {
       ? 'Unit Usaha Al Bahjah'
       : (isNahl
           ? 'TokoQu Al-Bahjah An Nahl'
-          : (isPetra
+          : (isMabda
+              ? 'TokoQu & KantinQu Mabda'
+              : (isPetra
               ? 'Masuk eKantin'
-              : (isFrozenFood ? 'Sarimpi Jaya Frozen' : namaAplikasi)));
+              : (isFrozenFood ? 'Sarimpi Jaya Frozen' : namaAplikasi))));
 
   static const judulLogin =
       isAbChicken ? 'dkb' : _judulLoginNonAbChicken;
@@ -247,7 +272,9 @@ class AppVariant {
       ? 'Membangun Masyarakat Berahlaq Mulia, Bersendikan Al-Qur’an dan Sunnah Rasulullah SAW'
       : (isNahl
           ? 'Menyiapkan generasi Qur’ani yang berakhlakul karimah dan berwawasan global'
-          : (isInventorySales
+          : (isMabda
+              ? 'Unit usaha Pondok Pesantren Mabda Al-Bahjah Bogor'
+              : (isInventorySales
               ? 'Kelola persediaan, penjualan, dan operasional usaha'
               : (isApotik
                   ? 'Masuk sesuai peran Anda di layanan Apotik'
@@ -257,7 +284,7 @@ class AppVariant {
                           ? 'Selamat datang kembali, silakan masuk ke akun Anda.'
                           : (isFrozenFood
                               ? 'Produk Frozen Food & Olahan Daging Berkualitas'
-                              : 'Masuk ke sistem operasional eBisnis'))))));
+                              : 'Masuk ke sistem operasional eBisnis')))))));
 
   static const subJudulLogin = isAbChicken
       ? 'Satu alur untuk outlet, gudang pusat, produksi, pengiriman, dan keuangan'

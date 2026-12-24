@@ -45,26 +45,31 @@ class AppSetting {
   ///
   /// Al-Bahjah tetap memakai server khusus
   /// https://ecampus.staialbahjah.ac.id/albahjah, eKantin Petra memakai
-  /// https://kantinpcu.ecampus.id/petra, dan Sarimpi Jaya Frozen memakai
-  /// https://sarimpijaya.ebisnis.id/ebisnis.
+  /// https://kantinpcu.ecampus.id/petra, Sarimpi Jaya Frozen memakai
+  /// https://sarimpijaya.ebisnis.id/ebisnis, dan Mabda Al-Bahjah Bogor memakai
+  /// https://mabda-bogor.albahjah.or.id/mabda.
   static const String baseUrlHost = AppVariant.isAbChicken
       ? 'dkb.ebisnis.id'
       : (AppVariant.isAlBahjah
           ? 'ecampus.staialbahjah.ac.id'
           : (AppVariant.isNahl
               ? 'an-nahl.santri.info'
-              : (AppVariant.isPetra
-                  ? 'kantinpcu.ecampus.id'
-                  : (AppVariant.isFrozenFood
-                      ? 'sarimpijaya.ebisnis.id'
-                      : 'ebisnis.id'))));
+              : (AppVariant.isMabda
+                  ? 'mabda-bogor.albahjah.or.id'
+                  : (AppVariant.isPetra
+                      ? 'kantinpcu.ecampus.id'
+                      : (AppVariant.isFrozenFood
+                          ? 'sarimpijaya.ebisnis.id'
+                          : 'ebisnis.id')))));
   static const String baseUrlContextPath = AppVariant.isAbChicken
       ? 'dkb'
       : (AppVariant.isAlBahjah
           ? 'albahjah'
           : (AppVariant.isNahl
               ? 'nahl'
-              : (AppVariant.isPetra ? 'petra' : 'ebisnis')));
+              : (AppVariant.isMabda
+                  ? 'mabda'
+                  : (AppVariant.isPetra ? 'petra' : 'ebisnis'))));
   static const bool baseUrlHttps = true;
 
   /// Warna tema BAWAAN varian ini, sebelum pengguna pernah mengubahnya
@@ -74,7 +79,7 @@ class AppSetting {
   /// tetap biru spt sebelumnya.
   static const AppThemeWarna temaBawaan = AppVariant.isAbChicken
       ? AppThemeWarna.merah
-      : AppVariant.isAlBahjah || AppVariant.isNahl
+      : AppVariant.isAlBahjah || AppVariant.isNahl || AppVariant.isMabda
           ? AppThemeWarna.hijau
           : AppThemeWarna.biru;
 }

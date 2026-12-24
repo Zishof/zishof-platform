@@ -94,6 +94,11 @@ android {
             applicationId "id.zishof.ebisnis.nahl"
             resValue "string", "app_name", "TokoQu Al-Bahjah An Nahl"
         }
+        mabda {
+            dimension "product"
+            applicationId "id.zishof.ebisnis.mabda"
+            resValue "string", "app_name", "TokoQu & KantinQu Mabda"
+        }
         mitrainap {
             dimension "product"
             applicationId "id.zishof.mitrainap"

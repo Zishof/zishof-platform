@@ -15,6 +15,9 @@ void main() {
     } else if (AppVariant.isNahl) {
       expect(AppSetting.baseUrlHost, 'an-nahl.santri.info');
       expect(AppSetting.baseUrlContextPath, 'nahl');
+    } else if (AppVariant.isMabda) {
+      expect(AppSetting.baseUrlHost, 'mabda-bogor.albahjah.or.id');
+      expect(AppSetting.baseUrlContextPath, 'mabda');
     } else {
       expect(AppSetting.baseUrlHost, 'ebisnis.id');
       expect(AppSetting.baseUrlContextPath, 'ebisnis');

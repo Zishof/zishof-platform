@@ -56,6 +56,8 @@ END
 IDI_APP_ICON            ICON                    "resources\\icon_albahjah.ico"
 #elif defined(EBISNIS_VARIANT_NAHL)
 IDI_APP_ICON            ICON                    "resources\\icon_nahl.ico"
+#elif defined(EBISNIS_VARIANT_MABDA)
+IDI_APP_ICON            ICON                    "resources\\icon_mabda.ico"
 #elif defined(EBISNIS_VARIANT_INVENTORY_SALES)
 IDI_APP_ICON            ICON                    "resources\\icon_inventory_sales.ico"
 #elif defined(EBISNIS_VARIANT_ABCHICKEN)
@@ -118,6 +120,11 @@ BEGIN
             VALUE "InternalName", "ebisnis_nahl" "\0"
             VALUE "OriginalFilename", "ebisnis_nahl.exe" "\0"
             VALUE "ProductName", "TokoQu Al-Bahjah An Nahl" "\0"
+#elif defined(EBISNIS_VARIANT_MABDA)
+            VALUE "FileDescription", "TokoQu & KantinQu Mabda" "\0"
+            VALUE "InternalName", "ebisnis_mabda" "\0"
+            VALUE "OriginalFilename", "ebisnis_mabda.exe" "\0"
+            VALUE "ProductName", "TokoQu & KantinQu Mabda" "\0"
 #elif defined(EBISNIS_VARIANT_INVENTORY_SALES)
             VALUE "FileDescription", "eBisnis Inventory & Sales" "\0"
             VALUE "InternalName", "ebisnis_inventory_sales" "\0"

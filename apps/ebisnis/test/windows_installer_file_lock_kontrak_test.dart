@@ -10,6 +10,7 @@ void main() {
     final expectedExePerIss = <String, String>{
       'albahjah.iss': 'ebisnis_albahjah.exe',
       'nahl.iss': 'ebisnis_nahl.exe',
+      'mabda.iss': 'ebisnis_mabda.exe',
       'ebisnis.iss': 'ebisnis.exe',
       'inventory_sales.iss': 'ebisnis_inventory_sales.exe',
       'abchicken.iss': 'dkb.exe',
