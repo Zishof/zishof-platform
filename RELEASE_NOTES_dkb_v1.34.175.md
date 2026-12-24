@@ -11,7 +11,7 @@
 3. **Tampilan kasir lebih ringkas** — tombol *Ringkas* melipat panel keranjang menjadi tombol melayang (jumlah item + total); tombol *Mode* menyembunyikan pilihan Jenis/Mode Transaksi. Preferensi tersimpan per perangkat.
 4. **Nominal pembayaran** — dialog Uang Diterima menampilkan pemisah ribuan ("Terketik: 33.000").
 5. **Struk: logo, alamat & format angka** — konfigurasi POS kini mengirim alamat/kota/kode pos/telepon toko sehingga kop struk lengkap; placeholder "Alamat toko" dihapus (tidak dicetak bila kosong); perbaikan tata letak agar pemisah ribuan tidak lagi terpotong menjadi spasi.
-6. **Akses cepat Riwayat Transaksi** — menu *Riwayat Transaksi* di menu aksi kasir (mobile) dan tombol *Riwayat* di toolbar kasir (desktop).
+6. **Akses cepat Riwayat Transaksi** — menu *Riwayat Transaksi* di menu aksi kasir (Android).
 7. **Tutup paksa sesi kas oleh supervisor** — tombol *Tutup Paksa Sesi (Supervisor)* di overlay Buka Kas untuk kasir pengganti ketika kasir sebelumnya belum menutup kas / tablet hilang. Tercatat di keterangan sesi.
 8. **Sinkronisasi katalog tidak lagi gagal di tablet tertentu** — perbaikan `no such function: json_extract` (SQLite tanpa ekstensi JSON1) pada sinkronisasi `produk_cache` dan filter pemasok.
 9. **Member bersifat global** lintas outlet dalam satu tenant (bisa dibatasi per toko lewat Profil Toko bila diinginkan).
@@ -31,4 +31,4 @@
 ### Catatan Build
 
 - APK ditandatangani dengan debug key (build UAT) — `AIS_ALLOW_DEBUG_SIGNING=true`; rilis produksi tetap memakai keystore rilis milik pemilik.
-- Paket Windows (.exe) menyusul pada build Windows (mesin rilis).
+- Rilis DKB saat ini **hanya untuk Android (APK)** — tablet/HP kasir. Paket Windows (.exe) tidak dirilis untuk versi ini.
