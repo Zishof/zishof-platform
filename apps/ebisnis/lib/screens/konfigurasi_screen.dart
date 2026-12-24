@@ -90,6 +90,11 @@ class _KonfigurasiScreenState extends State<KonfigurasiScreen>
   }
 
   Future<void> _logout() async {
+    // Sesi perangkat dibersihkan oleh hapusToken(): token, catatan aktif,
+    // bukti sandi lokal, dan basis data luring. Riwayat akun yang pernah
+    // masuk di perangkat ini SENGAJA tidak ikut dihapus (lihat
+    // [RiwayatAkunLokal]) supaya layar login dapat menyarankan username tanpa
+    // menanyakan lagi.
     await ApiClient.instance.hapusToken(tutupBasisData: true);
     if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(

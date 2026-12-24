@@ -1648,12 +1648,72 @@ class CoreDb {
     };
   }
 
+  /// Penanda id-toko yang biasa tertanam di `detail_json` cache lama.
+  static const List<String> _penandaTokoJson = [
+    '"tokoIdProduk"',
+    '"tokoId"',
+    '"toko_id"',
+  ];
+
   /// Klausa SQLite untuk membatasi `produk_cache` ke [tokoId] yang dipilih.
-  /// Baris dengan `toko_id` terisi WAJIB cocok persis; baris legacy tanpa
-  /// `toko_id` maupun `tokoIdProduk` di `detail_json` (mis. fixture unit test)
-  /// tetap diizinkan, tetapi baris yang nyata-nyata milik toko lain ditolak.
-  static String _klausaFilterTokoProdukCache() =>
-      "(toko_id = ? OR (toko_id IS NULL AND (detail_json IS NULL OR COALESCE(json_extract(detail_json, '\$.tokoIdProduk'), json_extract(detail_json, '\$.tokoId'), json_extract(detail_json, '\$.toko_id')) IS NULL OR CAST(COALESCE(json_extract(detail_json, '\$.tokoIdProduk'), json_extract(detail_json, '\$.tokoId'), json_extract(detail_json, '\$.toko_id')) AS INTEGER) = ?)))";
+  ///
+  /// <h3>Kenapa TIDAK memakai `json_extract`</h3>
+  /// Sebagian build SQLite di perangkat menolak `json_extract` dengan
+  /// `DatabaseException(no such function: json_extract (code 1 SQLITE_ERROR))`
+  /// bila pustaka SQLite di-compile tanpa ekstensi JSON1 (terjadi di tablet
+  /// Android tertentu). Kegagalan itu dulu meledak DI TENGAH transaksi
+  /// `replaceProdukCache`, sehingga sinkronisasi katalog batal total --
+  /// gejalanya "Sinkronisasi data lokal gagal produk_cache". Klausa ini
+  /// memakai pencocokan teks biasa yang didukung SQLite manapun.
+  ///
+  /// <h3>Detail pencocokan</h3>
+  /// - `REPLACE(...,' ','')` menormalkan JSON ber-spasi (`"tokoId": 84`).
+  /// - Penanda diakhiri `:` lalu id toko, dan nilai id WAJIB ditutup `,`
+  ///   atau `}` supaya toko `84` tidak ikut mencocokkan `840`.
+  /// - Ditambah varian id ber-kutip (`"tokoId":"84"`) untuk cache lama.
+  /// - Baris dengan `toko_id` terisi harus cocok persis; baris legacy
+  ///   (`toko_id` NULL) yang punya penanda toko harus cocok nilainya,
+  ///   sedangkan baris tanpa penanda (fixture unit test) diizinkan.
+  static String _klausaFilterTokoProdukCache(int tokoId) {
+    final norm = "REPLACE(COALESCE(detail_json, ''), ' ', '')";
+    final pola = <String>[];
+    for (final k in _penandaTokoJson) {
+      pola.add("$norm LIKE '%$k:$tokoId,%'");
+      pola.add("$norm LIKE '%$k:$tokoId}%'");
+      pola.add("$norm LIKE '%$k:\"$tokoId\",%'");
+      pola.add("$norm LIKE '%$k:\"$tokoId\"}%'");
+    }
+    final cocok = pola.join(' OR ');
+    final punyaPenanda = _penandaTokoJson
+        .map((k) => "$norm LIKE '%$k:%'")
+        .join(' OR ');
+    return "(toko_id = $tokoId OR (toko_id IS NULL AND (detail_json IS NULL "
+        "OR NOT ($punyaPenanda) OR $cocok)))";
+  }
+
+  /// Klausa di atas sudah memuat id toko secara literal, jadi tidak ada
+  /// parameter pengikat tambahan.
+  static List<Object?> _argFilterTokoProdukCache(int tokoId) =>
+      const <Object?>[];
+
+  /// Cek sekali apakah pustaka SQLite perangkat mendukung `json_extract`
+  /// (ekstensi JSON1). Hasil di-cache per proses; satu query ringan saja.
+  static Future<bool> _sqlitePunyaJson1(DatabaseExecutor executor) async {
+    final cache = _json1Didukung;
+    if (cache != null) return cache;
+    var didukung = false;
+    try {
+      final r = await executor.rawQuery(
+          "SELECT json_extract('{\"a\":1}','\$.a') AS v");
+      didukung = r.isNotEmpty;
+    } catch (_) {
+      didukung = false;
+    }
+    _json1Didukung = didukung;
+    return didukung;
+  }
+
+  static bool? _json1Didukung;
 
   Future<void> replaceProdukCache(
     List<Map<String, Object?>> baris, {
@@ -1666,8 +1726,8 @@ class CoreDb {
         // tetap terisolasi rapi tanpa saling menimpa.
         await txn.delete(
           'produk_cache',
-          where: _klausaFilterTokoProdukCache(),
-          whereArgs: <Object?>[tokoId, tokoId],
+          where: _klausaFilterTokoProdukCache(tokoId),
+          whereArgs: _argFilterTokoProdukCache(tokoId),
         );
       } else {
         await txn.delete('produk_cache');
@@ -1811,8 +1871,8 @@ class CoreDb {
         "aktif = 1 AND (jenis_item IS NULL OR jenis_item NOT IN ('BAHAN','EKSTRA'))";
     final whereArgs = <Object?>[];
     if (tokoId != null && tokoId > 0) {
-      where += ' AND ${_klausaFilterTokoProdukCache()}';
-      whereArgs.addAll([tokoId, tokoId]);
+      where += ' AND ${_klausaFilterTokoProdukCache(tokoId)}';
+      whereArgs.addAll(_argFilterTokoProdukCache(tokoId));
     }
     if (kata.isNotEmpty) {
       where +=
@@ -1852,8 +1912,8 @@ class CoreDb {
     final syarat = <String>[];
     final argumen = <Object?>[];
     if (tokoId != null && tokoId > 0) {
-      syarat.add(_klausaFilterTokoProdukCache());
-      argumen.addAll([tokoId, tokoId]);
+      syarat.add(_klausaFilterTokoProdukCache(tokoId));
+      argumen.addAll(_argFilterTokoProdukCache(tokoId));
     }
     final kata = keyword.trim().toLowerCase();
     if (kata.isNotEmpty) {
@@ -1880,9 +1940,13 @@ class CoreDb {
     }
     final pem = pemasok?.trim();
     if (pem != null && pem.isNotEmpty) {
-      syarat.add(
-          "(LOWER(COALESCE(json_extract(detail_json, '\$.pemasokNama'), json_extract(detail_json, '\$.pemasok'), '')) = ?)");
-      argumen.add(pem.toLowerCase());
+      // Tanpa `json_extract` (SQLite tanpa JSON1): cocokkan substring
+      // `"pemasokNama":"<nilai>"` / `"pemasok":"<nilai>"` di detail_json.
+      final nilaiPem = pem.toLowerCase();
+      syarat.add("(LOWER(COALESCE(detail_json, '')) LIKE ? "
+          "OR LOWER(COALESCE(detail_json, '')) LIKE ?)");
+      argumen.add('%"pemasoknama":"$nilaiPem"%');
+      argumen.add('%"pemasok":"$nilaiPem"%');
     }
     try {
       return await _jalankanDenganPemulihanMisuse(
@@ -1929,8 +1993,8 @@ class CoreDb {
     final syarat = <String>[];
     final argumen = <Object?>[];
     if (tokoId != null && tokoId > 0) {
-      syarat.add(_klausaFilterTokoProdukCache());
-      argumen.addAll([tokoId, tokoId]);
+      syarat.add(_klausaFilterTokoProdukCache(tokoId));
+      argumen.addAll(_argFilterTokoProdukCache(tokoId));
     }
     final kata = keyword.trim().toLowerCase();
     if (kata.isNotEmpty) {
@@ -1955,9 +2019,13 @@ class CoreDb {
     }
     final pem = pemasok?.trim();
     if (pem != null && pem.isNotEmpty) {
-      syarat.add(
-          "(LOWER(COALESCE(json_extract(detail_json, '\$.pemasokNama'), json_extract(detail_json, '\$.pemasok'), '')) = ?)");
-      argumen.add(pem.toLowerCase());
+      // Tanpa `json_extract` (SQLite tanpa JSON1): cocokkan substring
+      // `"pemasokNama":"<nilai>"` / `"pemasok":"<nilai>"` di detail_json.
+      final nilaiPem = pem.toLowerCase();
+      syarat.add("(LOWER(COALESCE(detail_json, '')) LIKE ? "
+          "OR LOWER(COALESCE(detail_json, '')) LIKE ?)");
+      argumen.add('%"pemasoknama":"$nilaiPem"%');
+      argumen.add('%"pemasok":"$nilaiPem"%');
     }
     try {
       final hasil = await database.rawQuery(
@@ -1975,59 +2043,65 @@ class CoreDb {
 
   /// Mengambil daftar nama pemasok unik yang tersimpan pada cache produk lokal.
   /// Dipakai untuk dropdown filter pencarian per supplier dan autocomplete form produk.
+  ///
+  /// Bila SQLite perangkat tidak punya ekstensi JSON1, langsung memakai jalur
+  /// `jsonDecode` Dart (tidak pernah memanggil `json_extract` yang pasti gagal).
   Future<List<String>> daftarPemasokCache({int? tokoId}) async {
     final database = await db;
     final filterTokoSql = (tokoId != null && tokoId > 0)
-        ? ' AND ${_klausaFilterTokoProdukCache()}'
+        ? ' AND ${_klausaFilterTokoProdukCache(tokoId)}'
         : '';
     final filterArgs =
-        (tokoId != null && tokoId > 0) ? <Object?>[tokoId, tokoId] : null;
-    try {
-      final rows = await database.rawQuery('''
-        SELECT DISTINCT COALESCE(json_extract(detail_json, '\$.pemasokNama'), json_extract(detail_json, '\$.pemasok')) AS pemasok
-        FROM produk_cache
-        WHERE COALESCE(json_extract(detail_json, '\$.pemasokNama'), json_extract(detail_json, '\$.pemasok')) IS NOT NULL
-          AND TRIM(COALESCE(json_extract(detail_json, '\$.pemasokNama'), json_extract(detail_json, '\$.pemasok'))) != ''$filterTokoSql
-        ORDER BY pemasok COLLATE NOCASE ASC
-      ''', filterArgs);
-      return rows
-          .map((r) => r['pemasok'] as String?)
-          .where((s) => s != null && s.trim().isNotEmpty)
-          .map((s) => s!.trim())
-          .toSet()
-          .toList();
-    } catch (_) {
+        (tokoId != null && tokoId > 0) ? _argFilterTokoProdukCache(tokoId) : null;
+    if (await _sqlitePunyaJson1(database)) {
       try {
-        final rows = await database.query(
-          'produk_cache',
-          columns: ['detail_json'],
-          where: (tokoId != null && tokoId > 0)
-              ? _klausaFilterTokoProdukCache()
-              : null,
-          whereArgs: filterArgs,
-        );
-        final setPemasok = <String>{};
-        for (final r in rows) {
-          final dj = r['detail_json'] as String?;
-          if (dj != null && dj.isNotEmpty) {
-            try {
-              final m = jsonDecode(dj);
-              if (m is Map) {
-                final s = '${m['pemasokNama'] ?? m['pemasok'] ?? ''}'.trim();
-                if (s.isNotEmpty) setPemasok.add(s);
-              }
-            } catch (_) {}
-          }
-        }
-        final list = setPemasok.toList();
-        list.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-        return list;
-      } catch (e) {
-        if (kDebugMode) {
-          debugPrint('daftarPemasokCache gagal: $e');
-        }
-        return const <String>[];
+        final rows = await database.rawQuery('''
+          SELECT DISTINCT COALESCE(json_extract(detail_json, '\$.pemasokNama'), json_extract(detail_json, '\$.pemasok')) AS pemasok
+          FROM produk_cache
+          WHERE COALESCE(json_extract(detail_json, '\$.pemasokNama'), json_extract(detail_json, '\$.pemasok')) IS NOT NULL
+            AND TRIM(COALESCE(json_extract(detail_json, '\$.pemasokNama'), json_extract(detail_json, '\$.pemasok'))) != ''$filterTokoSql
+          ORDER BY pemasok COLLATE NOCASE ASC
+        ''', filterArgs);
+        return rows
+            .map((r) => r['pemasok'] as String?)
+            .where((s) => s != null && s.trim().isNotEmpty)
+            .map((s) => s!.trim())
+            .toSet()
+            .toList();
+      } catch (_) {
+        // Ekstensi ternyata tetap menolak (cache deteksi basi) -> jalur Dart.
       }
+    }
+    try {
+      final rows = await database.query(
+        'produk_cache',
+        columns: ['detail_json'],
+        where: (tokoId != null && tokoId > 0)
+            ? _klausaFilterTokoProdukCache(tokoId)
+            : null,
+        whereArgs: filterArgs,
+      );
+      final setPemasok = <String>{};
+      for (final r in rows) {
+        final dj = r['detail_json'] as String?;
+        if (dj != null && dj.isNotEmpty) {
+          try {
+            final m = jsonDecode(dj);
+            if (m is Map) {
+              final s = '${m['pemasokNama'] ?? m['pemasok'] ?? ''}'.trim();
+              if (s.isNotEmpty) setPemasok.add(s);
+            }
+          } catch (_) {}
+        }
+      }
+      final list = setPemasok.toList();
+      list.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+      return list;
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('daftarPemasokCache gagal: $e');
+      }
+      return const <String>[];
     }
   }
 
@@ -2056,8 +2130,8 @@ class CoreDb {
     final database = await db;
     final hasil = (tokoId != null && tokoId > 0)
         ? await database.rawQuery(
-            'SELECT COUNT(*) AS n FROM produk_cache WHERE ${_klausaFilterTokoProdukCache()}',
-            <Object?>[tokoId, tokoId],
+            'SELECT COUNT(*) AS n FROM produk_cache WHERE ${_klausaFilterTokoProdukCache(tokoId)}',
+            _argFilterTokoProdukCache(tokoId),
           )
         : await database.rawQuery('SELECT COUNT(*) AS n FROM produk_cache');
     return (hasil.first['n'] as int?) ?? 0;

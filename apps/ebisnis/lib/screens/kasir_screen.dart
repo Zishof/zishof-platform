@@ -1260,6 +1260,68 @@ class _KasirScreenState extends State<KasirScreen> {
     }
   }
 
+  /// Menutup paksa sesi kas yang masih terbuka pada perangkat lain/lain orang
+  /// (khusus SUPERVISOR/ADMIN toko). Dipakai ketika kasir yang membuka sesi
+  /// sudah pulang / perangkat asal hilang, sehingga kasir pengganti tidak
+  /// terblokir "Kas Aktif di Perangkat Lain".
+  Future<void> _tutupPaksaSesiKasLain() async {
+    try {
+      final status = await ApiClient.instance.aksi('sesi_kas_status', {
+        'id_toko': Sesi.instance.tokoId,
+        'id_perangkat': IdentitasMesin.instance.idMesin,
+        'nama_perangkat': IdentitasMesin.instance.namaMesin,
+      });
+      final kodeSesi =
+          '${status['kodeSesiKas'] ?? status['kode'] ?? ''}'.trim();
+      if (kodeSesi.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Kode sesi kas aktif tidak ditemukan.')));
+        }
+        return;
+      }
+      if (!mounted) return;
+      final ya = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+          title: const Text('Tutup paksa sesi kas?'),
+          content: Text(
+              'Sesi kas ${status['kasirNama'] ?? 'kasir lain'} akan ditutup '
+              'dari perangkat ini sebagai SUPERVISOR. Tindakan ini tercatat '
+              'di keterangan sesi.\n\nKode sesi: $kodeSesi'),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(d).pop(false),
+                child: const Text('Batal')),
+            TextButton(
+                onPressed: () => Navigator.of(d).pop(true),
+                child: const Text('Tutup Paksa')),
+          ],
+        ),
+      );
+      if (ya != true) return;
+      await ApiClient.instance.aksi('sesi_kas_tutup', {
+        'id_toko': Sesi.instance.tokoId,
+        'kode': kodeSesi,
+        'id_perangkat': IdentitasMesin.instance.idMesin,
+        'nama_perangkat': IdentitasMesin.instance.namaMesin,
+        'uang_fisik': (status['kasSaatIni'] as num?)?.toDouble() ?? 0,
+        'keterangan': 'Ditutup paksa oleh supervisor dari perangkat lain.',
+        'tutup_paksa': true,
+      });
+      await _periksaSesiKas();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Sesi kas berhasil ditutup paksa.')));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+      }
+    }
+  }
+
   /// Memulihkan ikatan perangkat sesi kas terbuka milik akun kasir sendiri ke
   /// perangkat ini (mis. setelah mati listrik mendadak atau pergantian PC kasir
   /// di toko yang sama) tanpa kehilangan modal awal maupun transaksi berjalan.
@@ -3185,6 +3247,7 @@ class _KasirScreenState extends State<KasirScreen> {
                     pesan: _pesanSesiKas,
                     onPeriksaUlang: _periksaSesiKas,
                     onAmbilAlih: _ambilAlihSesiKasKePerangkatIni,
+                    onTutupPaksa: _tutupPaksaSesiKasLain,
                     onBuka: (modal, catatan) {
                       setStateIfMounted(() => _modalAwalKas = modal);
                       _bukaKas(_modalAwalKas, catatan);
@@ -3888,6 +3951,7 @@ class _OverlayBukaKas extends StatefulWidget {
   final String pesan;
   final Future<void> Function() onPeriksaUlang;
   final Future<void> Function()? onAmbilAlih;
+  final Future<void> Function()? onTutupPaksa;
   const _OverlayBukaKas(
       {required this.onBuka,
       required this.sesiDiPerangkatLain,
@@ -3895,7 +3959,8 @@ class _OverlayBukaKas extends StatefulWidget {
       required this.namaPerangkatLain,
       required this.pesan,
       required this.onPeriksaUlang,
-      this.onAmbilAlih});
+      this.onAmbilAlih,
+      this.onTutupPaksa});
 
   @override
   State<_OverlayBukaKas> createState() => _OverlayBukaKasState();
@@ -4044,6 +4109,33 @@ class _OverlayBukaKasState extends State<_OverlayBukaKas> {
                           child: const Text('Periksa Ulang Status Kas'),
                         ),
                       ),
+                      if (widget.onTutupPaksa != null &&
+                          (Sesi.instance.supervisorPedagang ||
+                              Sesi.instance.isAdmin)) ...[
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: TextButton.icon(
+                            onPressed: _sedangMemproses
+                                ? null
+                                : () async {
+                                    setState(() => _sedangMemproses = true);
+                                    try {
+                                      await widget.onTutupPaksa!();
+                                    } finally {
+                                      if (mounted) {
+                                        setState(
+                                            () => _sedangMemproses = false);
+                                      }
+                                    }
+                                  },
+                            icon: const Icon(Icons.lock_open_outlined,
+                                size: 16),
+                            label: const Text(
+                                'Tutup Paksa Sesi (Supervisor)'),
+                          ),
+                        ),
+                      ],
                     ] else
                       SizedBox(
                         width: double.infinity,

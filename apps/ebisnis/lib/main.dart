@@ -241,9 +241,38 @@ class _EBisnisAppState extends State<EBisnisApp> with WidgetsBindingObserver {
       if (ApiClient.instance.sudahLogin) {
         unawaited(PengaturanSesiLokal.instance.catatAktifSekarang());
       }
+      return;
+    }
+    // Kembali dari background: bila lewat batas sesi (bawaan 6 jam), kunci
+    // layar sekarang juga seperti bootstrap.dart.
+    if (state == AppLifecycleState.resumed && ApiClient.instance.sudahLogin) {
+      unawaited(_periksaKedaluwarsaSesiSaatResume());
     }
   }
 
+  /// Cegah dua push layar kunci bertumpuk saat beberapa event resume beruntun.
+  bool _kunciResumeSedangDitampilkan = false;
+
+  Future<void> _periksaKedaluwarsaSesiSaatResume() async {
+    if (_kunciResumeSedangDitampilkan) return;
+    try {
+      final kedaluwarsa =
+          await PengaturanSesiLokal.instance.perluKunciUlang();
+      if (!kedaluwarsa) {
+        await PengaturanSesiLokal.instance.catatAktifSekarang();
+        return;
+      }
+      final nav = kunciNavigatorUtama.currentState;
+      if (nav == null) return;
+      _kunciResumeSedangDitampilkan = true;
+      nav.pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LayarKunciScreen()),
+        (route) => false,
+      ).whenComplete(() => _kunciResumeSedangDitampilkan = false);
+    } catch (_) {
+      // Gagal memeriksa tidak boleh mengganggu kasir.
+    }
+  }
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<ThemeMode>(

@@ -9,6 +9,7 @@ import 'pengaturan_server_screen.dart';
 import '../widgets/safe_state.dart';
 import '../widgets/app_error_info.dart';
 import '../widgets/app_version_label.dart';
+import '../services/riwayat_akun_lokal.dart';
 import '../services/transaksi_outbox_service.dart';
 import '../services/pengikatan_tenant.dart';
 import '../widgets/app_shell.dart';
@@ -25,7 +26,40 @@ class _LoginScreenState extends State<LoginScreen> {
   final _userCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   bool _memproses = false;
+  bool _sandiTersembunyi = true;
   AppErrorInfo? _pesanError;
+
+  /// Riwayat username yang pernah berhasil masuk di perangkat ini (lihat
+  /// [RiwayatAkunLokal]). Dimuat sekali saat layar dibuka; kata sandi TIDAK
+  /// pernah ikut disimpan.
+  List<String> _riwayatAkun = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _muatRiwayat();
+  }
+
+  @override
+  void dispose() {
+    _userCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muatRiwayat() async {
+    await RiwayatAkunLokal.instance.muat();
+    if (!mounted) return;
+    setStateIfMounted(() {
+      _riwayatAkun = RiwayatAkunLokal.instance.daftar;
+    });
+  }
+
+  Future<void> _lupakanRiwayat() async {
+    await RiwayatAkunLokal.instance.lupakanSemua();
+    if (!mounted) return;
+    setStateIfMounted(() => _riwayatAkun = const []);
+  }
 
   Future<void> _login() async {
     if (_userCtrl.text.trim().isEmpty || _passCtrl.text.isEmpty) {
@@ -109,6 +143,9 @@ class _LoginScreenState extends State<LoginScreen> {
       // Dipakai LayarKunciScreen saat sesi terkunci dan server tak terjangkau.
       await VerifikatorSandiLokal.instance
           .simpan(_userCtrl.text.trim(), _passCtrl.text);
+      // Catat username setelah server benar-benar menerima kredensial, supaya
+      // layar Masuk berikutnya bisa menyarankannya (password tidak disimpan).
+      await RiwayatAkunLokal.instance.catat(_userCtrl.text.trim());
       TransaksiOutboxService.instance.mulai();
       if (ikat.keputusan == KeputusanPengikatan.dialihkan && mounted) {
         // Bukan galat, tetapi pengguna berhak tahu kenapa datanya kosong.
@@ -244,12 +281,64 @@ class _LoginScreenState extends State<LoginScreen> {
               labelText: 'Username', border: OutlineInputBorder()),
           textInputAction: TextInputAction.next,
         ),
+        if (_riwayatAkun.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text('Akun yang pernah masuk di perangkat ini:',
+                    style: TextStyle(fontSize: 11, color: warnaSubjudul)),
+              ),
+              InkWell(
+                onTap: _lupakanRiwayat,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 4, vertical: 2),
+                  child: Text('Hapus riwayat',
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: warnaSubjudul)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              for (final nama in _riwayatAkun)
+                ActionChip(
+                  label: Text(nama, style: const TextStyle(fontSize: 12)),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _memproses
+                      ? null
+                      : () => setStateIfMounted(() {
+                            _userCtrl.text = nama;
+                            _passCtrl.clear();
+                          }),
+                ),
+            ],
+          ),
+        ],
         const SizedBox(height: 14),
         TextField(
           controller: _passCtrl,
-          decoration: const InputDecoration(
-              labelText: 'Password', border: OutlineInputBorder()),
-          obscureText: true,
+          decoration: InputDecoration(
+              labelText: 'Password',
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                tooltip: _sandiTersembunyi
+                    ? 'Tampilkan kata sandi'
+                    : 'Sembunyikan kata sandi',
+                icon: Icon(_sandiTersembunyi
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined),
+                onPressed: () => setStateIfMounted(
+                    () => _sandiTersembunyi = !_sandiTersembunyi),
+              )),
+          obscureText: _sandiTersembunyi,
           onSubmitted: (_) => _login(),
         ),
         if (_pesanError != null) ...[

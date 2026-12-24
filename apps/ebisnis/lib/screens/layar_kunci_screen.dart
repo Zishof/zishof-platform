@@ -5,6 +5,7 @@ import '../api_client.dart';
 import '../app_variant.dart';
 import '../product_profile.dart';
 import '../services/pengaturan_sesi_lokal.dart';
+import '../services/riwayat_akun_lokal.dart';
 import '../services/transaksi_outbox_service.dart';
 import '../widgets/app_error_info.dart';
 import '../widgets/app_shell.dart';
@@ -96,6 +97,7 @@ class _LayarKunciScreenState extends State<LayarKunciScreen> {
       // supaya perubahan kata sandi di server ikut terbawa ke jalur luring.
       await ApiClient.instance.simpanToken(hasil['token'] as String);
       await VerifikatorSandiLokal.instance.simpan(_username, _passCtrl.text);
+      await RiwayatAkunLokal.instance.catat(_username);
       await _lanjutMasuk();
     } on ApiException catch (e) {
       if (!e.offline) {

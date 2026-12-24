@@ -9,7 +9,11 @@ class PengaturanSesiLokal {
   PengaturanSesiLokal._();
   static final PengaturanSesiLokal instance = PengaturanSesiLokal._();
 
-  static const defaultTimeoutMenit = 60;
+  /// 6 jam (360 menit) -- sesuai permintaan pengguna: tab yang tidak dipakai
+  /// lebih dari 6 jam wajib masuk ulang. Dibaca dari kunci yang SAMA
+  /// (`session_timeout_minutes`) supaya nilai yang sudah tersimpan di
+  /// perangkat tidak hilang; lihat [maxTimeoutMenit] untuk batas atasnya.
+  static const defaultTimeoutMenit = 360;
   static const minTimeoutMenit = 1;
   static const maxTimeoutMenit = 10080; // 7 hari
 
@@ -20,13 +24,26 @@ class PengaturanSesiLokal {
 
   Future<void> muat() async {
     final sp = await SharedPreferences.getInstance();
-    timeoutMenit = _normalisasi(sp.getInt(_kTimeoutMenit));
+    final tersimpan = sp.getInt(_kTimeoutMenit);
+    await _bersihkanBawaanLama(sp, tersimpan);
+    timeoutMenit = _normalisasi(tersimpan);
   }
 
   Future<void> simpanTimeoutMenit(int menit) async {
     timeoutMenit = _normalisasi(menit);
     final sp = await SharedPreferences.getInstance();
     await sp.setInt(_kTimeoutMenit, timeoutMenit);
+  }
+
+  /// Bersihkan nilai `session_timeout_minutes` lama yang belum pernah disentuh
+  /// pengguna, supaya perangkat lama (pernah memakai bawaan 60 menit) ikut
+  /// memakai bawaan baru 6 jam. Dipanggil sekali saat [muat] mendapati kunci
+  /// tersimpan sama dengan nilai bawaan LAMA (60) -- nilai yang sengaja dipilih
+  /// pengguna (mis. 120) tidak diubah.
+  Future<void> _bersihkanBawaanLama(SharedPreferences sp, int? tersimpan) async {
+    if (tersimpan == 60) {
+      await sp.remove(_kTimeoutMenit);
+    }
   }
 
   Future<void> catatAktifSekarang() async {
@@ -49,6 +66,12 @@ class PengaturanSesiLokal {
     final batas = Duration(minutes: timeoutMenit);
     return DateTime.now().difference(terakhirAktif) > batas;
   }
+
+  /// Apakah sesi perangkat ini perlu dikunci ulang SEKARANG -- dipakai saat
+  /// aplikasi kembali dari background/resume. Semantiknya sama dengan
+  /// [sudahKedaluwarsa] (nama berbeda supaya pemanggil resume tidak tertukar
+  /// dengan gerbang awal saat aplikasi dibuka dari nol).
+  Future<bool> perluKunciUlang() => sudahKedaluwarsa();
 
   int _normalisasi(int? menit) {
     final nilai = menit ?? defaultTimeoutMenit;

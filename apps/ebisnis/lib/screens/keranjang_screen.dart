@@ -139,6 +139,14 @@ class PanelKeranjang extends StatefulWidget {
 
   /// Kanal penjualan dipilih di layar kasir; ikut disimpan pada header transaksi.
   final String jenisPenjualan;
+
+  /// Menampilkan pilihan "Jenis / Mode Transaksi" (Jajan Harian, Delivery,
+  /// Kebutuhan, Pre-Order, Manager/Crew Meal) di panel pembayaran walaupun
+  /// mode aktif masih NORMAL. Default false: saat NORMAL daftar itu
+  /// disembunyikan supaya tampilan kasir lebih ringkas; aktif otomatis bila
+  /// mode yang sedang berjalan bukan NORMAL.
+  final bool tampilkanModeTransaksi;
+
   const PanelKeranjang({
     super.key,
     required this.keranjang,
@@ -152,6 +160,7 @@ class PanelKeranjang extends StatefulWidget {
     this.aksiHeader,
     this.onSelesai,
     this.jenisPenjualan = 'TOKO',
+    this.tampilkanModeTransaksi = false,
   });
 
   @override
@@ -3707,7 +3716,11 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
             _pemilihMember(),
             _promoManualPicker(),
             const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
+            // Mode transaksi hanya ditampilkan lengkap bila sedang BUKAN
+            // NORMAL; saat normal cukup satu baris ringkas agar panel
+            // pembayaran tidak penuh pilihan yang jarang dipakai kasir.
+            if (_jenisKonsumsi != 'NORMAL' || widget.tampilkanModeTransaksi)
+              DropdownButtonFormField<String>(
               // ignore: deprecated_member_use
               value: _jenisKonsumsi,
               isExpanded: true,
@@ -5388,6 +5401,21 @@ class _DialogUangDiterimaState extends State<_DialogUangDiterima> {
     return double.tryParse(teks) ?? 0;
   }
 
+  /// Tampilan ribuan pada kolom Nominal Uang (33000 -> 33.000) supaya angka
+  /// yang diketik kasir mudah dibaca dan tidak tertukar nol. Isi kolom tetap
+  /// digit murni; pemformatan hanya pada teks yang ditampilkan.
+  String _formatPemisah(String digit) {
+    final bersih = digit.replaceAll(RegExp(r'[^0-9]'), '');
+    if (bersih.isEmpty) return '';
+    final buffer = StringBuffer();
+    for (var i = 0; i < bersih.length; i++) {
+      final posisiDariBelakang = bersih.length - i;
+      if (i > 0 && posisiDariBelakang % 3 == 0) buffer.write('.');
+      buffer.write(bersih[i]);
+    }
+    return buffer.toString();
+  }
+
   void _pilihNominal(int nominal) {
     setState(() {
       _controller.text = nominal.toString();
@@ -5417,10 +5445,13 @@ class _DialogUangDiterimaState extends State<_DialogUangDiterima> {
               autofocus: true,
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 labelText: 'Nominal Uang',
                 prefixText: 'Rp ',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                helperText: _nilai > 0
+                    ? 'Terketik: ${_formatPemisah(_nilai.toStringAsFixed(0))}'
+                    : null,
               ),
               onChanged: (_) => setState(() {}),
               onSubmitted: (_) => _simpan(),

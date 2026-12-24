@@ -211,6 +211,40 @@ class _EBisnisAppState extends State<EBisnisApp> with WidgetsBindingObserver {
       if (ApiClient.instance.sudahLogin) {
         unawaited(PengaturanSesiLokal.instance.catatAktifSekarang());
       }
+      return;
+    }
+    // Kembali dari background/resume: bila perangkat tidak dipakai lebih lama
+    // dari batas sesi (bawaan 6 jam), kunci layar sekarang juga -- tanpa
+    // menunggu aplikasi ditutup paksa. Sebelumnya pemeriksaan hanya terjadi
+    // saat aplikasi dibuka dari awal, sehingga tab yang ditinggal seharian di
+    // latar tetap terbuka penuh saat pengguna kembali.
+    if (state == AppLifecycleState.resumed && ApiClient.instance.sudahLogin) {
+      unawaited(_periksaKedaluwarsaSesiSaatResume());
+    }
+  }
+
+  /// Mencegah dua push layar kunci bertumpuk saat beberapa event resume
+  /// beruntun dalam sekejap.
+  bool _kunciResumeSedangDitampilkan = false;
+
+  Future<void> _periksaKedaluwarsaSesiSaatResume() async {
+    if (_kunciResumeSedangDitampilkan) return;
+    try {
+      final kedaluwarsa =
+          await PengaturanSesiLokal.instance.perluKunciUlang();
+      if (!kedaluwarsa) {
+        await PengaturanSesiLokal.instance.catatAktifSekarang();
+        return;
+      }
+      final nav = kunciNavigatorUtama.currentState;
+      if (nav == null) return;
+      _kunciResumeSedangDitampilkan = true;
+      nav.pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LayarKunciScreen()),
+        (route) => false,
+      ).whenComplete(() => _kunciResumeSedangDitampilkan = false);
+    } catch (_) {
+      // Gagal memeriksa tidak boleh mengganggu kasir -- biarkan sesi berjalan.
     }
   }
 

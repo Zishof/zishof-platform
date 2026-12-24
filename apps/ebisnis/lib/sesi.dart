@@ -225,7 +225,20 @@ class Sesi {
   /// `_terapkanKonfigDenganGuardToko`).
   void terapkanKonfig(Map<String, dynamic> konfig) {
     tokoNama = (konfig['tokoNama'] ?? '') as String;
-    tokoAlamat = '${konfig['tokoAlamat'] ?? konfig['alamat'] ?? ''}'.trim();
+    // Alamat toko untuk kop struk: utamakan `tokoAlamat` yang sudah komposit;
+    // bila server hanya mengirim bagian-bagiannya (tokoAlamat kosong tetapi
+    // tokoKota/tokoKodePos ada), susun sendiri supaya struk tetap mencetak
+    // alamat. Server (PosApi konfigurasi) mengirim keempat field ini.
+    final alamatDariServer = '${konfig['tokoAlamat'] ?? konfig['alamat'] ?? ''}'
+        .trim();
+    if (alamatDariServer.isNotEmpty) {
+      tokoAlamat = alamatDariServer;
+    } else {
+      final kota = '${konfig['tokoKota'] ?? ''}'.trim();
+      final kodePos = '${konfig['tokoKodePos'] ?? ''}'.trim();
+      tokoAlamat = [if (kota.isNotEmpty) kota, if (kodePos.isNotEmpty) kodePos]
+          .join(', ');
+    }
     tokoTelp =
         '${konfig['tokoTelp'] ?? konfig['telp'] ?? konfig['picHp'] ?? konfig['kontak'] ?? ''}'
             .trim();
