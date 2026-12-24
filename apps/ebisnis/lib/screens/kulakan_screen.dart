@@ -435,9 +435,16 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
     int? satuanId;
     String satuanNama = 'Pcs';
     try {
+      // Keluhan grup "Bidang Ekopel C1" 24-12-2026: "bagian satuan/UOM nya ga
+      // muncul semua, sebelumnya sudah tambahkan pcs tapi belum muncul".
+      // Sebelumnya hanya kirim {'hanya_aktif': true} -> server memakai page_size
+      // default 25 dan urut nama, sementara di data banyak nama UOM ganda
+      // (BALL/Bnd/DUS/gram x3) -> 25 baris pertama habis oleh duplikat dan "Pcs"
+      // tidak pernah tampil. Minta daftar penuh (tanpa_paging) + ukuran besar,
+      // sama seperti layar Produk/Keranjang.
       final resUom = await MasterOffline.daftarDenganCache(
         'uom_list',
-        const {'hanya_aktif': true},
+        const {'hanya_aktif': true, 'tanpa_paging': true, 'page': 1, 'page_size': 500},
         'master:uom:aktif',
       );
       daftarUom = ((resUom['data'] as List?) ?? const [])
