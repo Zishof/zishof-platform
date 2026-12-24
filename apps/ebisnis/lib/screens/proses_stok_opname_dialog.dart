@@ -1170,10 +1170,19 @@ String _sumberNama(Map<String, dynamic> it) {
         .where((e) => ((e['selisih'] as num?)?.toDouble() ?? 0).abs() >= 0.000001)
         .length;
 
+    // Dialog hampir selebar layar: tabel memuat 11 kolom (KODE/NAMA/SUMBER
+    // NAMA/RAK/SAT/STOK SISTEM/FISIK/SELISIH/NILAI/KETERANGAN/AKSI) sehingga
+    // pada 1320px tiap kolom terlalu sempit (permintaan Pak Fauzi 24-12-2026:
+    // "perlebar popup agar kolomnya tidak kecil-kecil").
+    final lebarLayar = MediaQuery.of(context).size.width;
+    final tinggiLayar = MediaQuery.of(context).size.height;
+    final lebarDialog = lebarLayar > 1500 ? 1500.0 : lebarLayar - 24;
     return Dialog(
-      insetPadding: const EdgeInsets.all(16),
+      insetPadding: const EdgeInsets.all(12),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1320, maxHeight: 860),
+        constraints: BoxConstraints(
+            maxWidth: lebarDialog,
+            maxHeight: tinggiLayar > 950 ? 950 : tinggiLayar - 24),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -1445,12 +1454,14 @@ String _sumberNama(Map<String, dynamic> it) {
                                 'Tidak ada rincian barang yang sesuai filter.'))
                         : SingleChildScrollView(
                             child: AppDataTable(
-                              minWidth: 1180,
+                              // 11 kolom -> jangan dipaksa sempit; dialog sudah
+                              // dilebarkan (lihat Dialog di build).
+                              minWidth: 1400,
                               emptyText: 'Belum ada item opname.',
                               columns: [
                                 const AppTableColumn('Kode / Barcode', flex: 2),
-                                const AppTableColumn('Nama Produk', flex: 3),
-                                const AppTableColumn('Sumber Nama', flex: 1),
+                                const AppTableColumn('Nama Produk', flex: 5),
+                                const AppTableColumn('Sumber Nama', flex: 2),
                                 const AppTableColumn('Rak', flex: 2),
                                 const AppTableColumn('Sat', flex: 1),
                                 const AppTableColumn('Stok Sistem',
@@ -1499,10 +1510,10 @@ String _sumberNama(Map<String, dynamic> it) {
                                     maxLines: 2,
                                   ),
                                   AppTableCell.text(_namaProduk(it),
-                                      flex: 3, maxLines: 2),
+                                      flex: 5, maxLines: 2),
                                   // Penanda versi + sumber nama (1.34.173+).
                                   AppTableCell(
-                                    flex: 1,
+                                    flex: 2,
                                     child: Builder(builder: (_) {
                                       final sumber = _sumberNama(it);
                                       final hijau = sumber.startsWith('Server');
