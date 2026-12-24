@@ -11,6 +11,7 @@ class NavigasiLaporanTransaksi extends StatelessWidget {
     'Penjualan per Kasir',
     'Penerimaan per Kasir',
     'Rincian Produk',
+    'Laporan TokoQu',
   ];
   final TabController controller;
   const NavigasiLaporanTransaksi({super.key, required this.controller});

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:core_db/core_db.dart';
 import 'package:flutter/material.dart';
+import 'laporan_tokoqu_screen.dart';
 import 'package:intl/intl.dart';
 import '../api_client.dart';
 import '../services/diff_daftar_lokal.dart';
@@ -505,6 +506,7 @@ class _LaporanTransaksiScreenState extends State<LaporanTransaksiScreen>
               _TabPenerimaanKasir(
                   key: _penerimaanKasirKey, statistik: _statistik),
               _TabRincianProduk(key: _rincianProdukKey, statistik: _statistik),
+              const TabLaporanTokoQu(),
             ]),
           ),
         ],

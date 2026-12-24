@@ -329,6 +329,227 @@ class _DistribusiGudangScreenState extends State<DistribusiGudangScreen>
     if (berubah == true) await _muatSemua();
   }
 
+  /// Pilih format cetak Surat Jalan:
+  /// - "Format TOKOQu (ACCURATE)" -- kop TOKOQu, kolom Kode|Nama|Harga Beli|Kts|Satuan|Total,
+  ///   footer "Dari Gudang / Keterangan / Grand Total" + tanda tangan
+  ///   Disiapkan Oleh, DiSetujui Oleh, Penerima (permintaan Pak Fikri, 24-12-2026).
+  /// - "Format Standar" -- format lama (Qty PR / Qty Kirim / Qty Terima + selisih).
+  Future<void> _pilihFormatCetakSuratJalan(int id) async {
+    final format = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Format Cetak Surat Jalan'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.receipt_long, color: Colors.teal),
+            title: const Text('Format TOKOQu (ACCURATE)'),
+            subtitle: const Text(
+                'Kop TOKOQu · Harga Beli · Grand Total · 3 kolom tanda tangan',
+                style: TextStyle(fontSize: 11)),
+            onTap: () => Navigator.of(c).pop('tokoqu'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.receipt_outlined),
+            title: const Text('Format Standar (Kontrol Penerimaan)'),
+            subtitle: const Text(
+                'Qty PR / Qty Kirim / Qty Terima + kolom kondisi & selisih',
+                style: TextStyle(fontSize: 11)),
+            onTap: () => Navigator.of(c).pop('standar'),
+          ),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(c).pop(null),
+              child: const Text('Batal')),
+        ],
+      ),
+    );
+    if (!mounted || format == null) return;
+    if (format == 'tokoqu') {
+      await _cetakSuratJalanTokoqu(id);
+    } else {
+      await _cetakSuratJalan(id);
+    }
+  }
+
+  /// Surat Jalan format TOKOQu (meniru contoh ACCURATE yang dikirim Pak Fikri:
+  /// surat_jalan_pengiriman_tokoqu_261224125823.pdf).
+  Future<void> _cetakSuratJalanTokoqu(int id) async {
+    try {
+      final res =
+          await ApiClient.instance.aksi('distribusi_gudang_detail', {'id': id});
+      if (!mounted) return;
+      final h = Map<String, dynamic>.from((res['header'] as Map?) ?? const {});
+      final lines = ((res['detail'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final doc = pw.Document();
+      final nomor = '${h['nomor'] ?? 'IT.$id'}';
+      final tglKirim = '${h['tanggalKirim'] ?? h['tanggalDibuat'] ?? ''}';
+      final fAngka = NumberFormat.decimalPattern('id_ID');
+      final fDesimal = NumberFormat.decimalPattern('id_ID');
+
+      double grandTotal = 0;
+      final dataBaris = <List<String>>[];
+      for (final b in lines) {
+        final harga = (b['hargaModal'] as num?)?.toDouble() ??
+            (b['hargaBeli'] as num?)?.toDouble() ??
+            (b['hargaSatuan'] as num?)?.toDouble() ??
+            0;
+        final qty = (b['qty'] as num?)?.toDouble() ?? 0;
+        final total = harga * qty;
+        grandTotal += total;
+        dataBaris.add([
+          '${b['kode'] ?? '-'}',
+          '${b['nama'] ?? '-'}',
+          fDesimal.format(harga),
+          fAngka.format(qty),
+          '${b['uom'] ?? b['satuan'] ?? 'Pcs'}',
+          fDesimal.format(total),
+        ]);
+      }
+
+      pw.Widget ttd(String label) => pw.Column(children: [
+            pw.Text(label, style: const pw.TextStyle(fontSize: 9)),
+            pw.SizedBox(height: 34),
+            pw.Text('(....................)',
+                style: const pw.TextStyle(fontSize: 9)),
+            pw.Text('Tgl. ....................',
+                style: const pw.TextStyle(fontSize: 8)),
+          ]);
+
+      doc.addPage(pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.all(24),
+        footer: (ctx) => pw.Align(
+          alignment: pw.Alignment.centerRight,
+          child: pw.Text('Halaman ${ctx.pageNumber} dari ${ctx.pagesCount}',
+              style: const pw.TextStyle(fontSize: 8)),
+        ),
+        build: (_) => [
+          pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+            pw.Expanded(
+              child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('TOKOQu',
+                        style: pw.TextStyle(
+                            fontSize: 20,
+                            fontWeight: pw.FontWeight.bold,
+                            color: PdfColors.teal900)),
+                    pw.Text('Kab. Cirebon Jawa Barat Indonesia',
+                        style: const pw.TextStyle(fontSize: 9)),
+                  ]),
+            ),
+            pw.Expanded(
+              child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.end,
+                  children: [
+                    pw.Text('Kirim ke Gudang',
+                        style: pw.TextStyle(
+                            fontSize: 12,
+                            fontWeight: pw.FontWeight.bold,
+                            decoration: pw.TextDecoration.underline)),
+                    pw.Text('${h['tujuanToko'] ?? '-'}',
+                        style: const pw.TextStyle(fontSize: 10)),
+                  ]),
+            ),
+          ]),
+          pw.SizedBox(height: 6),
+          pw.Row(children: [
+            pw.Expanded(
+              child: pw.Text('${h['asalToko'] ?? '-'}',
+                  style: pw.TextStyle(
+                      fontSize: 12, fontWeight: pw.FontWeight.bold)),
+            ),
+            pw.Expanded(
+              child: pw.Align(
+                alignment: pw.Alignment.centerRight,
+                child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                    children: [
+                      pw.Text('Pengiriman Barang',
+                          style: pw.TextStyle(
+                              fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                      pw.Text('Nomor : $nomor',
+                          style: const pw.TextStyle(fontSize: 10)),
+                      pw.Text(
+                          'Tanggal : ${tglKirim.isEmpty ? '-' : tglKirim}',
+                          style: const pw.TextStyle(fontSize: 10)),
+                    ]),
+              ),
+            ),
+          ]),
+          pw.SizedBox(height: 8),
+          pw.TableHelper.fromTextArray(
+            headerStyle:
+                pw.TextStyle(fontSize: 8.5, fontWeight: pw.FontWeight.bold),
+            cellStyle: const pw.TextStyle(fontSize: 8.5),
+            headers: const [
+              'Kode Barang',
+              'Nama Barang',
+              'Harga Beli',
+              'Kts.',
+              'Satuan',
+              'Total',
+            ],
+            columnWidths: const {
+              0: pw.FlexColumnWidth(2),
+              1: pw.FlexColumnWidth(5),
+              2: pw.FlexColumnWidth(2),
+              3: pw.FlexColumnWidth(1),
+              4: pw.FlexColumnWidth(1.5),
+              5: pw.FlexColumnWidth(2.5),
+            },
+            data: dataBaris,
+            border: pw.TableBorder.all(color: PdfColors.grey400, width: .4),
+            headerDecoration:
+                const pw.BoxDecoration(color: PdfColors.grey100),
+          ),
+          pw.SizedBox(height: 8),
+          pw.Row(children: [
+            pw.Expanded(
+              child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text('Dari Gudang',
+                        style: pw.TextStyle(
+                            fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                    pw.Text('Keterangan : ${h['asalToko'] ?? 'Gudang Utama'}',
+                        style: const pw.TextStyle(fontSize: 9)),
+                  ]),
+            ),
+            pw.Expanded(
+              child: pw.Align(
+                alignment: pw.Alignment.centerRight,
+                child: pw.Text(
+                    'Grand Total : ${fDesimal.format(grandTotal)}',
+                    style: pw.TextStyle(
+                        fontSize: 11, fontWeight: pw.FontWeight.bold)),
+              ),
+            ),
+          ]),
+          pw.SizedBox(height: 18),
+          pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceAround,
+              children: [
+                ttd('Disiapkan Oleh,'),
+                ttd('DiSetujui Oleh,'),
+                ttd('Penerima,'),
+              ]),
+        ],
+      ));
+      final isi = await doc.save();
+      if (!mounted) return;
+      await tampilkanPratinjauPdf(context, judul: 'TOKOQu - Surat Jalan $nomor', isi: isi);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Gagal menyiapkan PDF: $e')));
+    }
+  }
+
   Future<void> _cetakSuratJalan(int id) async {
     try {
       final res =
@@ -1000,9 +1221,9 @@ class _DistribusiGudangScreenState extends State<DistribusiGudangScreen>
         width: konteksToko ? 155 : 150,
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           IconButton(
-            tooltip: 'Cetak Surat Jalan',
+            tooltip: 'Cetak Surat Jalan (pilih format)',
             icon: const Icon(Icons.print_outlined, size: 18),
-            onPressed: () => _cetakSuratJalan(id),
+            onPressed: () => _pilihFormatCetakSuratJalan(id),
           ),
           FilledButton.tonal(
             onPressed: () =>
