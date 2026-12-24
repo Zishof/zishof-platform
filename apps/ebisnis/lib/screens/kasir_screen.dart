@@ -158,6 +158,27 @@ enum _AksiKasirMobile {
   keluar
 }
 
+
+/// Apakah status `sesi_kas_status` berarti perangkat INI terkunci?
+///
+/// Server bisa mengirim `sesiDiPerangkatLain=true` karena sesi kas akun ini
+/// terbuka di TOKO LAIN (mis. kasir pindah dari SHOPPING CENTER BANIN ke
+/// TOKOQU SD BANIN — laporan grup WA "Bidang Ekopel C1", 24-12-2026). Sesi di
+/// toko lain TIDAK boleh mengunci transaksi di toko yang sedang aktif, jadi
+/// bila `tokoIdSesiLain` ada dan berbeda dari toko aktif → tidak mengunci.
+/// (Perbaikan server juga sudah dilakukan: r123670.)
+bool _sesiMengunciPerangkat(Map<String, dynamic> hasil, bool diPerangkatLain) {
+  if (!diPerangkatLain) return false;
+  final tokoSesiLain = hasil['tokoIdSesiLain'];
+  final tokoAktif = Sesi.instance.tokoId ?? Sesi.instance.idTokoTerpilih;
+  if (tokoSesiLain != null && tokoAktif != null) {
+    final a = int.tryParse('$tokoSesiLain');
+    final b = int.tryParse('$tokoAktif');
+    if (a != null && b != null && a != b) return false;
+  }
+  return true;
+}
+
 class _KasirScreenState extends State<KasirScreen> {
   bool _memuat = true;
   String? _pesanError;
@@ -316,6 +337,33 @@ class _KasirScreenState extends State<KasirScreen> {
   bool _fokusKeranjang = false;
   static const _kKunciFokusKeranjang = 'kasir_fokus_keranjang';
 
+  /// Panel KERANJANG dilipat (mode ringkas) -- permintaan pengguna: "tampilan
+  /// untuk menu kasir bisa disimpelkan kembali". Saat dilipat, katalog produk
+  /// memakai seluruh lebar layar dan panel keranjang dikembalikan menjadi
+  /// tombol kecil di kanan bawah (dengan jumlah item & total, ketuk untuk
+  /// membuka). Tersimpan per perangkat.
+  bool _keranjangDilipat = false;
+  static const _kKunciKeranjangDilipat = 'kasir_keranjang_dilipat';
+
+  /// Apakah pilihan "Jenis / Mode Transaksi" ditampilkan walau mode NORMAL --
+  /// tersimpan per perangkat. Default false (ringkas).
+  bool _tampilkanModeTransaksiKasir = false;
+  static const _kKunciTampilModeTransaksi = 'kasir_tampilkan_mode_transaksi';
+
+  Future<void> _toggleTampilModeTransaksi() async {
+    setStateIfMounted(
+        () => _tampilkanModeTransaksiKasir = !_tampilkanModeTransaksiKasir);
+    final sp = await SharedPreferences.getInstance();
+    await sp.setBool(_kKunciTampilModeTransaksi, _tampilkanModeTransaksiKasir);
+  }
+
+  Future<void> _toggleKeranjangDilipat() async {
+    setStateIfMounted(() => _keranjangDilipat = !_keranjangDilipat);
+    final sp = await SharedPreferences.getInstance();
+    await sp.setBool(_kKunciKeranjangDilipat, _keranjangDilipat);
+    _jadwalkanFokusCariItem();
+  }
+
   Future<void> _toggleFokusKeranjang() async {
     setStateIfMounted(() => _fokusKeranjang = !_fokusKeranjang);
     final sp = await SharedPreferences.getInstance();
@@ -397,8 +445,14 @@ class _KasirScreenState extends State<KasirScreen> {
   Future<void> _muatPreferensiTampilan() async {
     final sp = await SharedPreferences.getInstance();
     final tersimpan = sp.getBool(_kKunciFokusKeranjang);
-    if (tersimpan != null && mounted) {
-      setStateIfMounted(() => _fokusKeranjang = tersimpan);
+    final dilipat = sp.getBool(_kKunciKeranjangDilipat);
+    final tampilMode = sp.getBool(_kKunciTampilModeTransaksi);
+    if (mounted) {
+      setStateIfMounted(() {
+        if (tersimpan != null) _fokusKeranjang = tersimpan;
+        if (dilipat != null) _keranjangDilipat = dilipat;
+        if (tampilMode != null) _tampilkanModeTransaksiKasir = tampilMode;
+      });
       _jadwalkanFokusCariItem();
     }
   }
@@ -1137,7 +1191,7 @@ class _KasirScreenState extends State<KasirScreen> {
         'nama_perangkat': IdentitasMesin.instance.namaMesin,
       });
       final terbuka = hasil['terbuka'] == true;
-      final diPerangkatLain = hasil['sesiDiPerangkatLain'] == true;
+      final diPerangkatLain = _sesiMengunciPerangkat(hasil, hasil['sesiDiPerangkatLain'] == true);
       if (terbuka) {
         // disinkronkan:true -- ini status ASLI dari server (sudah terkonfirmasi),
         // bukan optimistic-write, jadi tak perlu masuk antrian retry.
@@ -1258,7 +1312,7 @@ class _KasirScreenState extends State<KasirScreen> {
         'nama_perangkat': IdentitasMesin.instance.namaMesin,
       });
       final terbuka = hasil['terbuka'] == true;
-      final diPerangkatLain = hasil['sesiDiPerangkatLain'] == true;
+      final diPerangkatLain = _sesiMengunciPerangkat(hasil, hasil['sesiDiPerangkatLain'] == true);
       if (mounted) {
         setStateIfMounted(() {
           _kasTerbuka = terbuka;
@@ -2654,6 +2708,48 @@ class _KasirScreenState extends State<KasirScreen> {
                   style: const TextStyle(fontSize: 12)),
             ),
           ),
+          // Lipat/buka panel keranjang (mode ringkas) -- menyimpelkan
+          // tampilan Kasir tanpa mengubah alur transaksi.
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Tooltip(
+              message: _keranjangDilipat
+                  ? 'Tampilkan panel keranjang'
+                  : 'Sembunyikan panel keranjang (tampilan ringkas)',
+              child: TextButton.icon(
+                onPressed:
+                    _aksiKasirAktif ? _toggleKeranjangDilipat : null,
+                icon: Icon(
+                    _keranjangDilipat
+                        ? Icons.shopping_cart_outlined
+                        : Icons.keyboard_double_arrow_right,
+                    size: 16),
+                label: Text(
+                    _keranjangDilipat ? 'Buka Keranjang' : 'Ringkas',
+                    style: const TextStyle(fontSize: 12)),
+              ),
+            ),
+          ),
+          // Tampilkan/sembunyikan pilihan "Jenis / Mode Transaksi" di panel
+          // pembayaran (ringkasan tampilan Kasir).
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Tooltip(
+              message: _tampilkanModeTransaksiKasir
+                  ? 'Sembunyikan pilihan Mode Transaksi'
+                  : 'Tampilkan pilihan Mode Transaksi',
+              child: TextButton.icon(
+                onPressed:
+                    _aksiKasirAktif ? _toggleTampilModeTransaksi : null,
+                icon: Icon(
+                    _tampilkanModeTransaksiKasir
+                        ? Icons.tune
+                        : Icons.tune_outlined,
+                    size: 16),
+                label: const Text('Mode', style: TextStyle(fontSize: 12)),
+              ),
+            ),
+          ),
           _pilStatusJaringan(),
           if (_kasSaatIni != null)
             Padding(
@@ -3136,6 +3232,7 @@ class _KasirScreenState extends State<KasirScreen> {
             ),
       onSelesai: _setelahTransaksiSelesai,
       jenisPenjualan: _jenisPenjualan,
+      tampilkanModeTransaksi: _tampilkanModeTransaksiKasir,
     );
     if (_fokusKeranjang) {
       // Stack (bukan Column polos) -- dropdown hasil pencarian WAJIB jadi
@@ -3156,6 +3253,54 @@ class _KasirScreenState extends State<KasirScreen> {
                   child: _dropdownHasilPencarian()),
           ],
         ),
+      );
+    }
+    if (_keranjangDilipat) {
+      // Mode RINGKAS: katalog memakai seluruh lebar, keranjang menjadi satu
+      // tombol kecil melayang di kanan bawah (jumlah item + total). Ketuk
+      // untuk membuka panel keranjang penuh.
+      return Stack(
+        children: [
+          Positioned.fill(child: _kontenKatalog()),
+          Positioned(
+            right: 16,
+            bottom: 16,
+            child: Material(
+              elevation: 6,
+              borderRadius: BorderRadius.circular(28),
+              color: AppColors.primary,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(28),
+                onTap: _toggleKeranjangDilipat,
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.shopping_cart_outlined,
+                          color: Colors.white, size: 18),
+                      const SizedBox(width: 8),
+                      Text('Keranjang ($_jumlahItemKeranjang)',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12)),
+                      if (_keranjang.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Text(_formatRupiah.format(_totalKeranjang),
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12)),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       );
     }
     return Row(
