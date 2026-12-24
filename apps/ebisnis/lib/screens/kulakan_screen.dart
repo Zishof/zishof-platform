@@ -187,6 +187,11 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
   // ==== Tambah baris produk (belum tersimpan -- lokal saja sampai "Simpan Faktur") ====
   final _barcodeController = TextEditingController();
   String _modeUpdateHpp = 'RATA_RATA_STOK';
+
+  /// KULAKAN 2 LANGKAH (permintaan Pak Fikri, 24-12-2026): bila true, faktur
+  /// disimpan sebagai USULAN dan STOK BELUM bertambah sampai disetujui pada
+  /// tab Riwayat Faktur (tombol "Setujui" / "Tolak").
+  bool _ajukanPersetujuan = false;
   final _qtyController = TextEditingController();
   final _hargaController = TextEditingController();
   final _diskonBarisController = TextEditingController();
@@ -1325,6 +1330,8 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
           'totalFakturFinal': _totalManual ?? _totalHitung,
           'diskon': _diskonPreview > 0 ? _diskonPreview : 0,
           'keterangan': _keteranganController.text.trim(),
+          'statusPersetujuan':
+              _ajukanPersetujuan ? 'DIUSULKAN' : 'DISETUJUI',
         },
         body: {
           if (sedangEdit) 'faktur_id': idFakturEdit,
@@ -1334,6 +1341,7 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
             'supplier_id': _supplierTerpilih!['id'],
           if (_totalManual != null) 'total_faktur_manual': _totalManual,
           'mode_update_hpp': _modeUpdateHpp,
+          'ajukan_persetujuan': _ajukanPersetujuan,
           'keterangan': _keteranganController.text.trim(),
           'items': _itemsFaktur
               .map((it) => {
@@ -1506,6 +1514,24 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                   labelText: 'Total Faktur (opsional)',
                   hintText: 'Kosongkan bila sama dgn hitungan baris di bawah'),
               onChanged: (_) => _setStateEntri(() {}),
+            ),
+            const SizedBox(height: 12),
+            CheckboxListTile(
+              value: _ajukanPersetujuan,
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: const Text(
+                'Ajukan persetujuan dulu (stok baru bertambah setelah disetujui)',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+              subtitle: Text(
+                _ajukanPersetujuan
+                    ? 'Faktur tersimpan sebagai USULAN. Setujui/tolak dari tab Riwayat Faktur.'
+                    : 'Langsung menambah stok seperti biasa.',
+                style: const TextStyle(fontSize: 11),
+              ),
+              onChanged: (v) => _setStateEntri(() => _ajukanPersetujuan = v == true),
             ),
             const SizedBox(height: 12),
             if (Sesi.instance.bolehUbahHargaKulakan) ...[
@@ -2056,6 +2082,94 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
   /// dua sisi berbeda sementara. Karena itu pesan offline-nya menyebut hal tersebut,
   /// dan barisnya hanya ditandai terhapus di perangkat (bisa diurungkan) sampai
   /// server mengonfirmasi.
+  /// Setujui faktur kulakan berstatus USULAN -> server menambah stok.
+  Future<void> _setujuiFaktur(Map<String, dynamic> f) async {
+    final nomorFaktur = '${f['nomorFaktur'] ?? ''}'.trim();
+    final yakin = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Setujui Faktur Kulakan?'),
+        content: Text('Faktur $nomorFaktur akan DISETUJUI dan stok barang yang '
+            'masuk akan langsung ditambahkan ke persediaan.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(c).pop(false),
+              child: const Text('Kembali')),
+          FilledButton(
+              onPressed: () => Navigator.of(c).pop(true),
+              child: const Text('Ya, Setujui')),
+        ],
+      ),
+    );
+    if (yakin != true || !mounted) return;
+    try {
+      final res = await ApiClient.instance.aksi(
+        'kulakan_faktur_setujui',
+        {'faktur_id': f['fakturId'], if (Sesi.instance.idTokoTerpilih != null) 'toko_id': Sesi.instance.idTokoTerpilih},
+      );
+      final sukses = res['status'] == '00' || res['status'] == 'success';
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(sukses
+              ? '${res['description'] ?? 'Faktur disetujui.'}'
+              : 'Gagal: ${res['description'] ?? res['status']}')));
+      if (sukses) await _muatRiwayat();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Gagal: $e')));
+    }
+  }
+
+  /// Tolak faktur kulakan berstatus USULAN (tidak menambah stok).
+  Future<void> _tolakFaktur(Map<String, dynamic> f) async {
+    final nomorFaktur = '${f['nomorFaktur'] ?? ''}'.trim();
+    final cAlasan = TextEditingController();
+    final yakin = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Tolak Usulan Faktur?'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('Faktur $nomorFaktur akan DITOLAK dan tidak menambah stok.'),
+          const SizedBox(height: 10),
+          TextField(
+            controller: cAlasan,
+            decoration: const InputDecoration(
+                labelText: 'Alasan (opsional)', border: OutlineInputBorder()),
+          ),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(c).pop(false),
+              child: const Text('Kembali')),
+          FilledButton(
+              onPressed: () => Navigator.of(c).pop(true),
+              style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+              child: const Text('Ya, Tolak')),
+        ],
+      ),
+    );
+    if (yakin != true || !mounted) return;
+    try {
+      final res = await ApiClient.instance.aksi('kulakan_faktur_tolak', {
+        'faktur_id': f['fakturId'],
+        'alasan': cAlasan.text.trim(),
+        if (Sesi.instance.idTokoTerpilih != null) 'toko_id': Sesi.instance.idTokoTerpilih,
+      });
+      final sukses = res['status'] == '00' || res['status'] == 'success';
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(sukses
+              ? '${res['description'] ?? 'Faktur ditolak.'}'
+              : 'Gagal: ${res['description'] ?? res['status']}')));
+      if (sukses) await _muatRiwayat();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Gagal: $e')));
+    }
+  }
+
   Future<void> _batalkanFaktur(Map<String, dynamic> f,
       [Map<String, dynamic>? header, bool dariDialogDetail = true]) async {
     final nomorFaktur =
@@ -3305,6 +3419,43 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                                         fontWeight: FontWeight.w600,
                                         fontSize: 13)),
                               ),
+                              Builder(builder: (_) {
+                                final st = '${f['statusPersetujuan'] ?? ''}'
+                                    .trim()
+                                    .toUpperCase();
+                                if (st != 'DIUSULKAN' && st != 'DITOLAK') {
+                                  return const SizedBox.shrink();
+                                }
+                                final merah = st == 'DITOLAK';
+                                return Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: merah
+                                          ? Colors.red.shade50
+                                          : Colors.orange.shade50,
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: Border.all(
+                                          color: merah
+                                              ? Colors.red.shade600
+                                              : Colors.orange.shade700,
+                                          width: 0.8),
+                                    ),
+                                    child: Text(
+                                      merah ? 'DITOLAK' : 'USULAN',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: merah
+                                            ? Colors.red.shade900
+                                            : Colors.orange.shade900,
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }),
                               if (sedangAntreLokal) ...[
                                 const SizedBox(width: 6),
                                 Container(
@@ -3362,6 +3513,20 @@ class _TabKulakanFakturState extends State<_TabKulakanFaktur> with JejakGalat {
                     align: TextAlign.center,
                     child: AksiBarisMenu(
                       aksi: [
+                        if ('${f['statusPersetujuan'] ?? ''}'.trim().toUpperCase() ==
+                            'DIUSULKAN') ...[
+                          AksiBaris(
+                            ikon: Icons.check_circle_outline,
+                            label: 'Setujui Faktur (tambah stok)',
+                            onTap: () => _setujuiFaktur(f),
+                          ),
+                          AksiBaris(
+                            ikon: Icons.cancel_outlined,
+                            label: 'Tolak Usulan Faktur',
+                            merusak: true,
+                            onTap: () => _tolakFaktur(f),
+                          ),
+                        ],
                         AksiBaris(
                           ikon: Icons.visibility_outlined,
                           label: 'Detail / Edit Faktur',
