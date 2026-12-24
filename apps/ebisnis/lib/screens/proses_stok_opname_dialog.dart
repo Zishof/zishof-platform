@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:core_db/core_db.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -127,23 +128,101 @@ class _ProsesStokOpnameDialogState extends State<ProsesStokOpnameDialog> {
   /// dijaga agar tidak pernah berisi kode bila nama tersedia). Bila field itu
   /// ada -> pakai. Bila tidak (server lama) -> pakai `nama`; bila nama kosong
   /// atau masih sama dengan kode/barcode, jatuh ke kode agar kolom tidak kosong.
+
+/// Apakah teks ini "terlihat seperti kode produk" (angka murni / sama dgn kode /
+/// barcode), sehingga tidak layak ditampilkan sebagai NAMA PRODUK?
+///
+/// Laporan berulang grup "Back Office Toko Al-Bahjah" & "Bidang Ekopel C1"
+/// (23-12 & 24-12-2026, Pak Rakhmat & Mba Evicha): kolom NAMA PRODUK kadang
+/// menampilkan angka kode (mis. 101528 / 101539) alih-alih nama barang,
+/// terutama pada dokumen lama dibuka dari perangkat tertentu. Helper ini
+/// dipakai (a) memilih antara `namaTampil`/`nama`/fallback dan (b) memicu
+/// pencarian nama dari cache produk lokal (_perkayaNamaDariCacheLokal).
+bool _terlihatSepertiKode(String teks, {String? kode, String? barcode}) {
+  final t = teks.trim();
+  if (t.isEmpty) return true;
+  if (kode != null && kode.trim().isNotEmpty && t == kode.trim()) return true;
+  if (barcode != null && barcode.trim().isNotEmpty && t == barcode.trim()) {
+    return true;
+  }
+  // Angka murni >= 4 digit dianggap kode/barcode (nama barang tidak akan
+  // berupa angka saja di data toko ini).
+  final angka = RegExp(r'^[0-9]{4,}$');
+  return angka.hasMatch(t);
+}
+
   String _namaProduk(Map<String, dynamic> it) {
     final nama = '${it['nama'] ?? ''}'.trim();
     final namaTampil = '${it['namaTampil'] ?? ''}'.trim();
+    final namaCache = '${it['namaCache'] ?? ''}'.trim();
     final kode = '${it['kode'] ?? ''}'.trim();
     final barcode = '${it['barcode'] ?? ''}'.trim();
+    // Urutan: namaTampil -> nama -> namaCache -> kode. Nama yang "terlihat
+    // seperti kode" (angka murni / sama dgn kode/barcode) dilewati agar kolom
+    // NAMA PRODUK tidak pernah menampilkan kode.
     if (namaTampil.isNotEmpty &&
-        namaTampil != kode &&
-        (barcode.isEmpty || namaTampil != barcode)) {
+        !_terlihatSepertiKode(namaTampil, kode: kode, barcode: barcode)) {
       return namaTampil;
     }
-    if (nama.isNotEmpty && nama != kode && (barcode.isEmpty || nama != barcode)) {
+    if (nama.isNotEmpty &&
+        !_terlihatSepertiKode(nama, kode: kode, barcode: barcode)) {
       return nama;
+    }
+    if (namaCache.isNotEmpty &&
+        !_terlihatSepertiKode(namaCache, kode: kode, barcode: barcode)) {
+      return namaCache;
     }
     if (namaTampil.isNotEmpty) return namaTampil;
     if (nama.isNotEmpty) return nama;
+    if (namaCache.isNotEmpty) return namaCache;
     return kode;
   }
+
+  /// Perkaya item yang namanya "terlihat seperti kode" dengan nama barang dari
+  /// cache produk lokal (produk_cache, disinkronkan MasterOffline). Fallback
+  /// untuk kasus JSON server (versi lama / jalur lain) yang mengirim nama
+  /// berupa kode; sinkron (await) sebelum setState agar kolom langsung benar.
+  Future<void> _perkayaNamaDariCacheLokal() async {
+    final butuh = <int, Map<String, dynamic>>{};
+    for (final it in _items) {
+      final pid = (it['produkId'] as num?)?.toInt() ?? 0;
+      if (pid <= 0) continue;
+      final nama = '${it['nama'] ?? ''}'.trim();
+      final namaTampil = '${it['namaTampil'] ?? ''}'.trim();
+      final kode = '${it['kode'] ?? ''}'.trim();
+      final barcode = '${it['barcode'] ?? ''}'.trim();
+      final layak = (namaTampil.isNotEmpty &&
+              !_terlihatSepertiKode(namaTampil, kode: kode, barcode: barcode)) ||
+          (nama.isNotEmpty &&
+              !_terlihatSepertiKode(nama, kode: kode, barcode: barcode));
+      if (!layak) butuh[pid] = it;
+    }
+    if (butuh.isEmpty || !mounted) return;
+    try {
+      final rows = await CoreDb.instance
+          .produkCacheResolveByIds(butuh.keys.toList(growable: false));
+      if (!mounted || rows.isEmpty) return;
+      final petaNama = <int, String>{
+        for (final r in rows)
+          (r['id'] as num).toInt(): '${r['nama'] ?? ''}'.trim(),
+      };
+      var berubah = false;
+      butuh.forEach((pid, it) {
+        final nama = petaNama[pid];
+        if (nama != null &&
+            nama.isNotEmpty &&
+            !_terlihatSepertiKode(nama,
+                kode: '${it['kode'] ?? ''}', barcode: '${it['barcode'] ?? ''}')) {
+          it['namaCache'] = nama;
+          berubah = true;
+        }
+      });
+      if (berubah && mounted) setStateIfMounted(() {});
+    } catch (_) {
+      // Cache lokal tidak tersedia -> biarkan nama apa adanya (jangan gagalkan dialog).
+    }
+  }
+
 
   String _formatAngkaInput(num nilai) {
     final d = nilai.toDouble();
@@ -207,6 +286,7 @@ class _ProsesStokOpnameDialogState extends State<ProsesStokOpnameDialog> {
       setStateIfMounted(() {
         _dokumen = dok;
         _items = listItems;
+        _perkayaNamaDariCacheLokal();
         _penghitungCtrl.text = '${dok['penghitung'] ?? ''}'.trim();
         _pengawasCtrl.text = '${dok['pengawas'] ?? ''}'.trim();
         _ketDokumenCtrl.text = '${dok['keterangan'] ?? ''}'.trim();
