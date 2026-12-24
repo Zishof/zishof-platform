@@ -1,18 +1,27 @@
 Assalamu'alaikum warahmatullahi wabarakatuh,
-Berikut kami sampaikan rilis terbaru aplikasi *DKB (AB Chicken) POS & Operations - Versi 2026.8.23 (build 324)*:
+Berikut kami sampaikan rilis terbaru aplikasi *DKB (AB Chicken) POS & Operations - Versi 1.34.175 (build 341)* sesuai catatan operasional mas Kurnia (AB Bojong & DR Semplak):
 
 *Server Produksi*:
 https://dkb.ebisnis.id/dkb/
 
-*Link Download Resmi (Versi Seragam Desktop & Android)*:
-- *Windows Desktop (.exe)* - *dkb-Setup-2026.8.23.exe* (86.63 MB):
-  https://github.com/Zishof/zishof-platform/releases/download/dkb-v2026.8.23-build324/dkb-Setup-2026.8.23.exe
-- *Android Mobile (.apk)* - *dkb-2026.8.23.apk* (195.20 MB):
-  https://github.com/Zishof/zishof-platform/releases/download/dkb-v2026.8.23-build324/dkb-2026.8.23.apk
+*Link Download Resmi*:
+- *Android Mobile (.apk)* - *dkb-1.34.175.apk* (162.2 MB):
+  https://github.com/Zishof/zishof-platform/releases/download/dkb-v1.34.175-build341/dkb-1.34.175.apk
+- *Halaman Rilis GitHub*:
+  https://github.com/Zishof/zishof-platform/releases/tag/dkb-v1.34.175-build341
 
-*Halaman Rilis GitHub*:
-https://github.com/Zishof/zishof-platform/releases/tag/dkb-v2026.8.23-build324
+*Yang sudah diperbaiki di versi ini*:
+1. *Sesi 6 jam* - tab yang tidak dipakai lebih dari 6 jam otomatis terkunci dan minta login lagi (termasuk saat aplikasi dibuka kembali dari latar).
+2. *Riwayat akun di layar Masuk* - username yang pernah login di tablet tampil sebagai pilihan cepat + tombol lihat password. Kata sandi tidak pernah disimpan di perangkat.
+3. *Tampilan kasir lebih ringkas* - tombol *Ringkas* untuk melipat panel keranjang, dan tombol *Mode* untuk menyembunyikan pilihan Mode Transaksi.
+4. *Nominal pembayaran* - angka di kolom pembayaran kini memakai pemisah ribuan (contoh 33.000).
+5. *Struk: logo dan alamat* - alamat toko (jalan, kota, kode pos, telepon) kini otomatis ikut tercetak di kop struk. Logo struk tetap diatur per tablet di Konfigurasi -> Logo Struk (upload PNG/JPG).
+6. *Format angka di struk* - pemisah ribuan tidak lagi terpotong/menjadi spasi saat cetak.
+7. *Riwayat transaksi* - menu *Riwayat Transaksi* kini ada di menu aksi kasir dan tombol *Riwayat* di toolbar.
+8. *Akun Niken, Hendar & SPV* - kasir pengganti tidak perlu menunggu; supervisor kini punya tombol *Tutup Paksa Sesi (Supervisor)* untuk menutup kas milik kasir sebelumnya yang masih terbuka (mis. tablet hilang/berganti kasir).
+9. *Sinkronisasi* - perbaikan bug 'no such function: json_extract' pada tablet tertentu sehingga sinkron katalog tidak gagal lagi.
 
-*Langkah Update*:
-- *Desktop Windows*: Klik *Perbarui Otomatis* pada bilah bawah aplikasi, atau tutup aplikasi DKB lalu jalankan *dkb-Setup-2026.8.23.exe* sampai selesai.
-- *Android (HP / Tablet Kasir)*: Unduh *dkb-2026.8.23.apk* dari tautan di atas -> buka berkas APK untuk memasang pembaruan -> pastikan tertulis *Versi 2026.8.23 (build 324)*.
+*Langkah Update (Android / Tablet Kasir)*:
+Unduh *dkb-1.34.175.apk* dari tautan di atas -> buka berkas APK untuk memasang pembaruan -> pastikan tertulis *Versi 1.34.175 (build 341)*.
+
+Mohon cek ulang poin 1-9 setelah terpasang ya mas, terima kasih. 🙏
