@@ -151,6 +151,32 @@ bool _terlihatSepertiKode(String teks, {String? kode, String? barcode}) {
   return angka.hasMatch(t);
 }
 
+
+/// Label kecil penanda SUMBER nama yang ditampilkan pada kolom Nama Produk.
+///
+/// Sekaligus penanda versi: kolom ini (dan labelnya) HANYA ADA pada aplikasi
+/// 1.34.173 ke atas -- bila kolom "Sumber Nama" tidak tampak di layar, berarti
+/// perangkat masih memakai aplikasi lama (keluhan berulang 23-24 Des 2026,
+/// Pak Rakhmat & Mba Evicha: "Nama Produk masih kode").
+String _sumberNama(Map<String, dynamic> it) {
+  final namaTampil = '${it['namaTampil'] ?? ''}'.trim();
+  final nama = '${it['nama'] ?? ''}'.trim();
+  final namaCache = '${it['namaCache'] ?? ''}'.trim();
+  final kode = '${it['kode'] ?? ''}'.trim();
+  final barcode = '${it['barcode'] ?? ''}'.trim();
+  final namaTampilLayak = namaTampil.isNotEmpty &&
+      !_terlihatSepertiKode(namaTampil, kode: kode, barcode: barcode);
+  final namaLayak = nama.isNotEmpty &&
+      !_terlihatSepertiKode(nama, kode: kode, barcode: barcode);
+  final namaCacheLayak = namaCache.isNotEmpty &&
+      !_terlihatSepertiKode(namaCache, kode: kode, barcode: barcode);
+  if (namaTampilLayak || namaLayak) {
+    return namaTampilLayak ? 'Server' : 'Server (nama)';
+  }
+  if (namaCacheLayak) return 'Cache Lokal';
+  return 'Kode saja';
+}
+
   String _namaProduk(Map<String, dynamic> it) {
     final nama = '${it['nama'] ?? ''}'.trim();
     final namaTampil = '${it['namaTampil'] ?? ''}'.trim();
@@ -1420,6 +1446,7 @@ bool _terlihatSepertiKode(String teks, {String? kode, String? barcode}) {
                               columns: [
                                 const AppTableColumn('Kode / Barcode', flex: 2),
                                 const AppTableColumn('Nama Produk', flex: 3),
+                                const AppTableColumn('Sumber Nama', flex: 1),
                                 const AppTableColumn('Rak', flex: 2),
                                 const AppTableColumn('Sat', flex: 1),
                                 const AppTableColumn('Stok Sistem',
@@ -1469,6 +1496,53 @@ bool _terlihatSepertiKode(String teks, {String? kode, String? barcode}) {
                                   ),
                                   AppTableCell.text(_namaProduk(it),
                                       flex: 3, maxLines: 2),
+                                  // Penanda versi + sumber nama (1.34.173+).
+                                  AppTableCell(
+                                    flex: 1,
+                                    child: Builder(builder: (_) {
+                                      final sumber = _sumberNama(it);
+                                      final hijau = sumber.startsWith('Server');
+                                      final oranye = sumber == 'Cache Lokal';
+                                      return Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: hijau
+                                                ? Colors.green.shade50
+                                                : oranye
+                                                    ? Colors.orange.shade50
+                                                    : Colors.red.shade50,
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                            border: Border.all(
+                                              color: hijau
+                                                  ? Colors.green.shade600
+                                                  : oranye
+                                                      ? Colors.orange.shade700
+                                                      : Colors.red.shade600,
+                                              width: 0.8,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            sumber,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w700,
+                                              color: hijau
+                                                  ? Colors.green.shade900
+                                                  : oranye
+                                                      ? Colors.orange.shade900
+                                                      : Colors.red.shade900,
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }),
+                                  ),
                                   AppTableCell.text('${it['rakNama'] ?? '-'}',
                                       flex: 2, maxLines: 2),
                                   AppTableCell.text('${it['satuan'] ?? 'PCS'}',
