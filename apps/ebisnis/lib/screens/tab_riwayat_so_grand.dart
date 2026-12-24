@@ -597,102 +597,57 @@ class _TabRiwayatSoGrandState extends State<TabRiwayatSoGrand> {
                 ),
                 AppTableCell(
                   flex: 3,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            if (!terkunci)
-                              OutlinedButton.icon(
-                                style: OutlinedButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                onPressed: () {
-                                  final targetRak =
-                                      rakIdRaw <= 0 ? -1 : rakIdRaw;
-                                  widget.onPilihRakUntukEntry
-                                      ?.call(targetRak, rakNama);
-                                },
-                                icon: const Icon(Icons.edit_note, size: 16),
-                                label: Text(sudahEntry > 0
-                                    ? 'Lanjut Entry'
-                                    : 'Mulai Entry'),
-                              ),
-                            if (dokId != null && dokId > 0)
-                              ElevatedButton.icon(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: terkunci
-                                      ? AppColors.info
-                                      : AppColors.primary,
-                                  foregroundColor: Colors.white,
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                onPressed: () async {
-                                  final berubah =
-                                      await ProsesStokOpnameDialog.buka(
-                                    context,
-                                    dokumenId: dokId,
-                                  );
-                                  if (berubah) await _muatData();
-                                },
-                                icon: Icon(
-                                  terkunci
-                                      ? Icons.description_outlined
-                                      : Icons.fact_check_outlined,
-                                  size: 15,
-                                ),
-                                label: Text(
-                                    terkunci ? 'Berita Acara' : 'Proses SO'),
-                              ),
-                          ],
-                        ),
-                      ),
-                      AksiBarisMenu(
-                        tooltip: 'Menu Aksi Rak SO Grand',
-                        aksi: [
-                          if (!terkunci)
-                            AksiBaris(
-                              ikon: Icons.edit_note,
-                              label: sudahEntry > 0
-                                  ? 'Lanjut Entry Fisik Rak Ini'
-                                  : 'Mulai Entry Fisik Rak Ini',
-                              onTap: () {
-                                final targetRak =
-                                    rakIdRaw <= 0 ? -1 : rakIdRaw;
-                                widget.onPilihRakUntukEntry
-                                    ?.call(targetRak, rakNama);
-                              },
-                            ),
-                          if (dokId != null && dokId > 0)
-                            AksiBaris(
-                              ikon: terkunci
-                                  ? Icons.description_outlined
-                                  : Icons.fact_check_outlined,
-                              label: terkunci
-                                  ? 'Lihat / Cetak Berita Acara SO'
-                                  : 'Proses SO & Bandingkan Selisih',
-                              onTap: () async {
-                                final berubah =
-                                    await ProsesStokOpnameDialog.buka(
-                                  context,
-                                  dokumenId: dokId,
-                                );
-                                if (berubah) await _muatData();
-                              },
-                            ),
-                          if (!terkunci &&
-                              (sudahEntry > 0 || (dokId != null && dokId > 0)))
-                            AksiBaris(
-                              ikon: Icons.delete_outline,
-                              label: 'Hapus / Reset Entry SO Grand',
-                              merusak: true,
-                              onTap: () => _hapusRiwayatRak(r),
-                            ),
-                        ],
-                      ),
-                    ],
+                  // ATURAN MUTLAK 14/16 (docs/AGENTS.md) + laporan layar SO Grand
+                  // (24-12-2026): kolom Aksi Cepat sebelumnya merender tombol-tombol
+                  // langsung (Wrap) BERDAMPINGAN dengan kebab -- kolom jadi sempit,
+                  // label tombol pecah per huruf ("M u l a i E n t r y") dan aksinya
+                  // dobel. Sekarang SELURUH aksi hanya lewat AksiBarisMenu: bila aksi
+                  // > 1 otomatis jadi kebab, bila hanya 1 tampil tombol langsung
+                  // (tampilLangsungJikaTunggal=true bawaan).
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: AksiBarisMenu(
+                      tooltip: 'Menu Aksi Rak SO Grand',
+                      aksi: [
+                        if (!terkunci)
+                          AksiBaris(
+                            ikon: Icons.edit_note,
+                            label: sudahEntry > 0
+                                ? 'Lanjut Entry Fisik Rak Ini'
+                                : 'Mulai Entry Fisik Rak Ini',
+                            onTap: () {
+                              final targetRak = rakIdRaw <= 0 ? -1 : rakIdRaw;
+                              widget.onPilihRakUntukEntry
+                                  ?.call(targetRak, rakNama);
+                            },
+                          ),
+                        if (dokId != null && dokId > 0)
+                          AksiBaris(
+                            ikon: terkunci
+                                ? Icons.description_outlined
+                                : Icons.fact_check_outlined,
+                            label: terkunci
+                                ? 'Lihat / Cetak Berita Acara SO'
+                                : 'Proses SO & Bandingkan Selisih',
+                            onTap: () async {
+                              final berubah =
+                                  await ProsesStokOpnameDialog.buka(
+                                context,
+                                dokumenId: dokId,
+                              );
+                              if (berubah) await _muatData();
+                            },
+                          ),
+                        if (!terkunci &&
+                            (sudahEntry > 0 || (dokId != null && dokId > 0)))
+                          AksiBaris(
+                            ikon: Icons.delete_outline,
+                            label: 'Hapus / Reset Entry SO Grand',
+                            merusak: true,
+                            onTap: () => _hapusRiwayatRak(r),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ]);
