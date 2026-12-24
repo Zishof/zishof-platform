@@ -173,7 +173,7 @@ String _sumberNama(Map<String, dynamic> it) {
   if (namaTampilLayak || namaLayak) {
     return namaTampilLayak ? 'Server' : 'Server (nama)';
   }
-  if (namaCacheLayak) return 'Cache Lokal';
+  if (namaCacheLayak) return 'Cadangan';
   return 'Kode saja';
 }
 
@@ -1107,6 +1107,10 @@ String _sumberNama(Map<String, dynamic> it) {
         if (itemsBaru.isNotEmpty) _items = itemsBaru;
         _adaPerubahan = true;
       });
+      // Item dari respons setujui ikut diperkaya (dulu jalur ini tidak
+      // memanggil perkaya -> kolom Nama Produk bisa jatuh ke kode lagi
+      // sesaat setelah dokumen disetujui; 24-12-2026).
+      _perkayaNamaDariCacheLokal();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: AppColors.success,
@@ -1502,7 +1506,7 @@ String _sumberNama(Map<String, dynamic> it) {
                                     child: Builder(builder: (_) {
                                       final sumber = _sumberNama(it);
                                       final hijau = sumber.startsWith('Server');
-                                      final oranye = sumber == 'Cache Lokal';
+                                      final oranye = sumber == 'Cadangan';
                                       return Align(
                                         alignment: Alignment.centerLeft,
                                         child: Container(
