@@ -152,6 +152,7 @@ enum _AksiKasirMobile {
   transaksiBaru,
   kas,
   rekapItem,
+  riwayat,
   sinkron,
   muatUlang,
   akun,
@@ -2630,6 +2631,13 @@ class _KasirScreenState extends State<KasirScreen> {
               case _AksiKasirMobile.rekapItem:
                 _bukaRekapPenjualanItem();
                 return;
+              case _AksiKasirMobile.riwayat:
+                // Riwayat transaksi: buka tab Riwayat Penjualan pada workspace
+                // (kasir butuh jalan cepat mengecek transaksi hari ini --
+                // permintaan operasional Kurnia 19-12-2026 "biasanya ini untuk
+                // riwayat transaksi").
+                bukaMenuEBisnis(context, MenuEBisnis.riwayatPenjualan);
+                return;
               case _AksiKasirMobile.sinkron:
                 if (!_sinkronBerjalan) _sinkronkanSekarang();
                 return;
@@ -2677,6 +2685,14 @@ class _KasirScreenState extends State<KasirScreen> {
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.receipt_long_outlined),
                 title: Text('Rekap Penjualan Item'),
+              ),
+            ),
+            const PopupMenuItem(
+              value: _AksiKasirMobile.riwayat,
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.history),
+                title: Text('Riwayat Transaksi'),
               ),
             ),
             PopupMenuItem(
@@ -2756,6 +2772,12 @@ class _KasirScreenState extends State<KasirScreen> {
               label: 'Rekap Item',
               onPressed: _bukaRekapPenjualanItem,
               tooltip: 'Rekap Penjualan Item Harian & Cetak Struk (F10)'),
+          _tombolToolbar(
+              icon: const Icon(Icons.history, size: 18),
+              label: 'Riwayat',
+              onPressed: () =>
+                  bukaMenuEBisnis(context, MenuEBisnis.riwayatPenjualan),
+              tooltip: 'Riwayat Transaksi / Riwayat Penjualan'),
           Padding(
             padding: const EdgeInsets.only(right: 4),
             child: OutlinedButton.icon(

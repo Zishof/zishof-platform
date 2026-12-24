@@ -513,8 +513,13 @@ class StrukScreen extends StatelessWidget {
 
   Future<void> _pastikanProfilToko() async {
     await PengaturanStruk.instance.muat();
-    if (Sesi.instance.tokoAlamat.trim().isNotEmpty &&
-        Sesi.instance.tokoTelp.trim().isNotEmpty) {
+    // Alamat kosong / nomor telepon kosong -> profil diambil ulang. Satu syarat
+    // saja tidak cukup: toko yang HANYA punya alamat (tanpa telp) dulu tetap
+    // memanggil server setiap kali cetak, sebaliknya toko yang hanya punya
+    // telp tidak pernah melengkapi alamat.
+    final butuhAlamat = Sesi.instance.tokoAlamat.trim().isEmpty;
+    final butuhTelp = Sesi.instance.tokoTelp.trim().isEmpty;
+    if (!butuhAlamat && !butuhTelp) {
       return;
     }
     try {
@@ -693,13 +698,21 @@ class StrukScreen extends StatelessWidget {
       final left = clean(label);
       final right = clean(value);
       command([0x1B, 0x45, bold ? 0x01 : 0x00]);
-      if (left.length + right.length + 1 <= columns) {
-        text(left + (' ' * (columns - left.length - right.length)) + right);
+      final sisa = columns - left.length;
+      if (sisa >= right.length + 1) {
+        // Nilai angka selalu dipisah minimal SATU spasi dari label; bila muat,
+        // rata kanan rapi. Tanpa spasi terjamin, `Rp 55.000` pernah tercetak
+        // menempel ke label (terbaca seperti "Rp55.000" / spasi berantakan) --
+        // keluhan Kurnia 19-12-2026 "angkanya tidak ada titik namun spasi".
+        final pembatas = sisa - right.length;
+        text(left + (' ' * pembatas) + right);
       } else {
-        for (final line in wrap(left, columns)) {
-          text(line);
+        // Nilai lebih lebar dari sisa baris: cetak di baris BERIKUTNYA, rata
+        // kanan, agar pemisah ribuan tidak pernah terpotong di tengah baris.
+        text(left);
+        for (final line in wrap(right, columns)) {
+          text(line.padLeft(columns));
         }
-        text(right.padLeft(columns));
       }
       command([0x1B, 0x45, 0x00]);
     }
@@ -722,9 +735,9 @@ class StrukScreen extends StatelessWidget {
     centered(
         Sesi.instance.tokoNama.isEmpty ? 'Nama Toko' : Sesi.instance.tokoNama,
         bold: true);
-    centered(Sesi.instance.tokoAlamat.isEmpty
-        ? 'Alamat toko'
-        : Sesi.instance.tokoAlamat);
+    if (Sesi.instance.tokoAlamat.trim().isNotEmpty) {
+      centered(Sesi.instance.tokoAlamat);
+    }
     if (Sesi.instance.tokoTelp.trim().isNotEmpty) {
       centered(Sesi.instance.tokoTelp);
     }
@@ -1062,13 +1075,12 @@ class StrukScreen extends StatelessWidget {
           style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
         ),
         pw.SizedBox(height: 2),
-        pw.Text(
-          Sesi.instance.tokoAlamat.isEmpty
-              ? 'Alamat toko'
-              : Sesi.instance.tokoAlamat,
-          textAlign: pw.TextAlign.center,
-          style: const pw.TextStyle(fontSize: 8),
-        ),
+        if (Sesi.instance.tokoAlamat.trim().isNotEmpty)
+          pw.Text(
+            Sesi.instance.tokoAlamat,
+            textAlign: pw.TextAlign.center,
+            style: const pw.TextStyle(fontSize: 8),
+          ),
         if (Sesi.instance.tokoTelp.isNotEmpty)
           pw.Text(
             Sesi.instance.tokoTelp,
