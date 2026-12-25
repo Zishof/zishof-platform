@@ -83,14 +83,15 @@ void main() {
     );
   });
 
-  test('profil mabda terisolasi dan hanya merakit POS', () {
+  test('profil mabda memuat POS + apotik dan tetap beranda POS', () {
     const mabda = AppProductProfile.mabda();
     expect(mabda.kode, 'mabda');
-    expect(mabda.namaAplikasi, 'TokoQu & KantinQu Mabda');
-    expect(mabda.namaSidebar, 'TokoQu & KantinQu');
+    expect(mabda.namaAplikasi, 'Unit Usaha Al-Bahjah Bogor');
+    expect(mabda.namaSidebar, 'Unit Usaha Al-Bahjah');
     expect(mabda.updateAssetKeyword, 'mabda');
     expect(mabda.logoAsset, 'assets/images/mabda/icon.png');
-    expect(mabda.fiturGrup, const {FiturGrup.pos});
+    expect(mabda.fiturGrup, const {FiturGrup.pos, FiturGrup.apotik});
+    expect(mabda.isApotik, isTrue);
     expect(mabda.tagRilisPrefix, 'mabda-');
     expect(
       mabda.cocokDenganDartDefine(),

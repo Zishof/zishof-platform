@@ -78,15 +78,24 @@ class AppProductProfile {
         );
 
   /// Profil POS Pondok Pesantren Mabda Al-Bahjah Bogor: satu binary untuk
-  /// TokoQu (ritel) & KantinQu (kantin). Server: mabda-bogor.albahjah.or.id/mabda.
+  /// TokoQu (ritel), KantinQu (kantin), DAN Apotik/Poskestren. Server:
+  /// mabda-bogor.albahjah.or.id/mabda.
+  ///
+  /// Sejak 25-12-2026 varian ini memuat [FiturGrup.apotik] juga, supaya
+  /// penyerahan obat Poskestren tetap berjalan local-first (offline-first)
+  /// seperti POS unit usaha -- bukan hanya lewat layar web. Yang membedakan
+  /// tampilan tetap hak akses role di server (`Tbmrole`): role apotik melihat
+  /// menu apotik_*, role kasir melihat menu POS. Beranda utama sengaja TETAP
+  /// POS (lihat [buatLayarAwal]) agar kasir kantin tidak mendarat di beranda
+  /// apotik.
   const AppProductProfile.mabda()
       : this._(
           kode: 'mabda',
-          namaAplikasi: 'TokoQu & KantinQu Mabda',
-          namaSidebar: 'TokoQu & KantinQu',
+          namaAplikasi: 'Unit Usaha Al-Bahjah Bogor',
+          namaSidebar: 'Unit Usaha Al-Bahjah',
           updateAssetKeyword: 'mabda',
           logoAsset: 'assets/images/mabda/icon.png',
-          fiturGrup: const {FiturGrup.pos},
+          fiturGrup: const {FiturGrup.pos, FiturGrup.apotik},
         );
 
   const AppProductProfile.inventorySales()
@@ -266,10 +275,14 @@ class AppProductProfile {
     if (isInventorySales) {
       return const BerandaInventorySalesScreen();
     }
-    if (isApotik || isEmedik) {
+    if ((isApotik || isEmedik) && kode != 'mabda') {
       // Beranda yang SAMA melayani apotik & emedik: kedua grup chip menu
       // dirender dari aksesMenu server, jadi role-lah yang membedakan
       // tampilan -- bukan binary (judul ikut namaSidebar profil).
+      //
+      // PENGECUALIAN mabda: profil ini memuat fitur apotik TAPI tetap
+      // beranda POS, karena satu binary dipakai bersama kasir kantin/tokoqu
+      // dan petugas poskestren. Menu apotik dirakit dari hak akses role.
       return const BerandaApotikScreen();
     }
     if (isMitraInap) {
