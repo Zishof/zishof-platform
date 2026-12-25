@@ -1163,6 +1163,20 @@ class _TabSoGrandState extends State<TabSoGrand> {
                 ],
               ),
             ),
+            // Tombol cepat: fitur Excel SO Grand dulu hanya ada di dalam menu
+            // "Aksi SO Grand" sehingga banyak petugas tidak menemukannya
+            // (pertanyaan Mbak Evicha 25-12-2026: "so grand udah support pake
+            // file engga ya"). Sekarang ditampilkan langsung di toolbar.
+            IconButton(
+              tooltip: 'Unduh Excel SO Grand (semua produk)',
+              onPressed: _mengunduh ? null : _unduhExcel,
+              icon: const Icon(Icons.download_outlined),
+            ),
+            IconButton(
+              tooltip: 'Unggah Excel Hasil Hitung Fisik',
+              onPressed: _mengunggah ? null : _unggahExcel,
+              icon: const Icon(Icons.upload_file_outlined),
+            ),
             AksiToolbarMenu(
               tooltip: 'Aksi SO Grand',
               aksi: [
