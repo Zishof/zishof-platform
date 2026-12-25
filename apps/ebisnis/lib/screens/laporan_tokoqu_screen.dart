@@ -38,6 +38,10 @@ class _TabLaporanTokoQuState extends State<TabLaporanTokoQu> with JejakGalat {
   };
 
   String _mode = 'cabang';
+  /// Tarik data SELURUH cabang yang boleh diakses akun ini (bukan hanya toko
+  /// yang sedang aktif). Permintaan grup "Bidang Ekopel C1" 25-12-2026:
+  /// "penarikan datanya masih belum bisa all cabang".
+  bool _semuaCabang = false;
   DateTime _dari = DateTime(DateTime.now().year, DateTime.now().month, 1);
   DateTime _sampai = DateTime.now();
   final _cari = TextEditingController();
@@ -64,10 +68,18 @@ class _TabLaporanTokoQuState extends State<TabLaporanTokoQu> with JejakGalat {
       _error = null;
     });
     try {
+      final idSemua = Sesi.instance.daftarTokoFilter
+          .map((t) => '${t['id'] ?? ''}'.trim())
+          .where((id) => id.isNotEmpty)
+          .toList();
       final Map<String, dynamic> payload = {
         'tanggal_dari': DateFormat('yyyy-MM-dd').format(_dari),
         'tanggal_sampai': DateFormat('yyyy-MM-dd').format(_sampai),
-        if (Sesi.instance.idTokoTerpilih != null)
+        // Mode "Semua cabang": kirim daftar toko yang boleh diakses akun ini.
+        // Server hanya memakai id yang memang ada di cakupan akun (aman).
+        if (_semuaCabang && idSemua.length > 1)
+          'toko_ids': idSemua.join(',')
+        else if (Sesi.instance.idTokoTerpilih != null)
           'toko_id': Sesi.instance.idTokoTerpilih,
       };
       final res = _mode == 'gudang'
@@ -357,6 +369,19 @@ class _TabLaporanTokoQuState extends State<TabLaporanTokoQu> with JejakGalat {
                 icon: const Icon(Icons.picture_as_pdf, size: 16),
                 label: const Text('PDF'),
               ),
+              if (Sesi.instance.daftarTokoFilter.length > 1) ...[
+                const SizedBox(width: 8),
+                FilterChip(
+                  label: Text(
+                      'Semua cabang (${Sesi.instance.daftarTokoFilter.length})',
+                      style: const TextStyle(fontSize: 11)),
+                  selected: _semuaCabang,
+                  onSelected: (v) {
+                    setStateIfMounted(() => _semuaCabang = v);
+                    _muat();
+                  },
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 8),
