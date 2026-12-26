@@ -110,12 +110,41 @@ void main() {
     expect(bolehTampilMenu(MenuEBisnis.kasirApotik), isTrue);
     expect(bolehTampilMenu(MenuEBisnis.persediaanApotik), isTrue);
     expect(bolehTampilMenu(MenuEBisnis.laporanApotik), isTrue);
+    // Menu Poskestren & Klinik Medis (emedik_* == true pada role apotik) juga tampil,
+    // sedangkan Dapur & Catering (dapur_catering tidak dicentang) tetap tersembunyi.
+    expect(bolehTampilMenu(MenuEBisnis.pendaftaranPoskestren), isTrue);
+    expect(bolehTampilMenu(MenuEBisnis.pelayananEmrPoskestren), isTrue);
+    expect(bolehTampilMenu(MenuEBisnis.kasirMedisPoskestren), isTrue);
+    expect(bolehTampilMenu(MenuEBisnis.dapurCatering), isFalse);
 
     // Menu sistem yang memang diberikan peran (Riwayat Sinkronisasi, Log Error,
     // Konfigurasi) tetap mengikuti grid.
     expect(bolehTampilMenu(MenuEBisnis.riwayatSinkron), isTrue);
     expect(bolehTampilMenu(MenuEBisnis.logError), isTrue);
     expect(bolehTampilMenu(MenuEBisnis.konfigurasi), isTrue);
+  });
+
+  test('peran Dapur & Catering melihat DapurCatering + PO tetapi tidak melihat Kasir/Apotik', () {
+    AppProductProfile.aktif = const AppProductProfile.mabda();
+    Sesi.instance.reset();
+    Sesi.instance.terapkanKonfig({
+      'isAdmin': false,
+      'supervisorPedagang': false,
+      'aksesMenu': <String, dynamic>{
+        'kasir': false,
+        'ringkasan': false,
+        'dapur_catering': true,
+        'pengadaan_pr': true,
+        'pengadaan_po': true,
+        'riwayatsinkronisasi': true,
+      },
+    });
+    expect(bolehTampilMenu(MenuEBisnis.dapurCatering), isTrue);
+    expect(bolehTampilMenu(MenuEBisnis.pengadaanPo), isTrue);
+    expect(bolehTampilMenu(MenuEBisnis.kasir), isFalse);
+    expect(bolehTampilMenu(MenuEBisnis.berandaApotik), isFalse);
+    expect(bolehTampilMenu(MenuEBisnis.pendaftaranPoskestren), isFalse);
+    expect(menuAwalPosSesuaiHakAkses(), MenuEBisnis.dapurCatering);
   });
 
   test('peran POS (tanpa satu pun kunci farmasi) tidak melihat grup Apotik', () {

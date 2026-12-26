@@ -72,6 +72,10 @@ import '../screens/apotik/beranda_apotik_screen.dart';
 import '../screens/apotik/kasir_apotik_screen.dart';
 import '../screens/apotik/persediaan_apotik_screen.dart';
 import '../screens/apotik/laporan_apotik_screen.dart';
+import '../screens/emedik/member_pasien_poskestren_screen.dart';
+import '../screens/emedik/pelayanan_emr_poskestren_screen.dart';
+import '../screens/emedik/kasir_medis_poskestren_screen.dart';
+import '../screens/dapur/dapur_catering_screen.dart';
 import '../screens/mitrainap/beranda_mitrainap_screen.dart';
 import '../screens/mitrainap/properti_hotel_screen.dart';
 import '../screens/mitrainap/kamar_hotel_screen.dart';
@@ -233,6 +237,72 @@ class AppDrawer extends StatelessWidget {
                             context,
                             label: 'Laporan Apotik',
                             builder: (_) => const LaporanApotikScreen(),
+                          ),
+                        ),
+                      if (AppProductProfile.aktif.isEmedik &&
+                          (Sesi.instance.isAdmin ||
+                              Sesi.instance
+                                  .bolehMenuVarianBaru('emedik_pendaftaran') ||
+                              Sesi.instance
+                                  .bolehMenuVarianBaru('emedik_kasir'))) ...[
+                        _ItemMenu(
+                          icon: Icons.how_to_reg_outlined,
+                          label: 'Member & Pasien (No. RM)',
+                          aktif: menuAktif == 'Member & Pasien (No. RM)',
+                          onTap: () => _pindahMenu(
+                            context,
+                            label: 'Member & Pasien (No. RM)',
+                            builder: (_) =>
+                                const MemberPasienPoskestrenScreen(),
+                          ),
+                        ),
+                        _ItemMenu(
+                          icon: Icons.medical_information_outlined,
+                          label: 'Rekam Medis (EMR) & Surat',
+                          aktif: menuAktif == 'Rekam Medis (EMR) & Surat',
+                          onTap: () => _pindahMenu(
+                            context,
+                            label: 'Rekam Medis (EMR) & Surat',
+                            builder: (_) =>
+                                const PelayananEmrPoskestrenScreen(),
+                          ),
+                        ),
+                      ],
+                      if (AppProductProfile.aktif.isEmedik &&
+                          (Sesi.instance.isAdmin ||
+                              Sesi.instance
+                                  .bolehMenuVarianBaru('emedik_kasir') ||
+                              Sesi.instance
+                                  .bolehMenuVarianBaru('emedik_tagihan') ||
+                              Sesi.instance
+                                  .bolehMenuVarianBaru('emedik_deposit') ||
+                              Sesi.instance
+                                  .bolehMenuVarianBaru('emedik_penjamin') ||
+                              Sesi.instance
+                                  .bolehMenuVarianBaru('emedik_laporan')))
+                        _ItemMenu(
+                          icon: Icons.medical_services_outlined,
+                          label: 'Kasir Medis & Laporan ICD-10',
+                          aktif: menuAktif == 'Kasir Medis & Laporan ICD-10',
+                          onTap: () => _pindahMenu(
+                            context,
+                            label: 'Kasir Medis & Laporan ICD-10',
+                            builder: (_) =>
+                                const KasirMedisPoskestrenScreen(),
+                          ),
+                        ),
+                      if (AppProductProfile.aktif.isDapur &&
+                          (Sesi.instance.isAdmin ||
+                              Sesi.instance
+                                  .bolehMenuVarianBaru('dapur_catering')))
+                        _ItemMenu(
+                          icon: Icons.soup_kitchen_outlined,
+                          label: 'Dapur & Catering Pondok',
+                          aktif: menuAktif == 'Dapur & Catering Pondok',
+                          onTap: () => _pindahMenu(
+                            context,
+                            label: 'Dapur & Catering Pondok',
+                            builder: (_) => const DapurCateringScreen(),
                           ),
                         ),
                       if (AppProductProfile.aktif.isMitraInap)

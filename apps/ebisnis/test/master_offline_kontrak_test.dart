@@ -97,6 +97,28 @@ void main() {
       "'master:penyedia'",
       'IndikatorSinkronMaster(',
     ],
+    // Modul Poskestren & Klinik Medis + Dapur & Catering Pondok (Local-First)
+    'lib/screens/emedik/member_pasien_poskestren_screen.dart': [
+      "daftarCacheDulu(",
+      "'emedik_pasien_list'",
+      "aksi: 'emedik_pasien_simpan'",
+      "aksi: 'emedik_pasien_revisi_rm'",
+      'IndikatorSinkronMaster(',
+    ],
+    'lib/screens/emedik/pelayanan_emr_poskestren_screen.dart': [
+      "daftarCacheDulu(",
+      "'emedik_kunjungan_list'",
+      "aksi: 'emedik_kunjungan_simpan'",
+      "aksi: 'emedik_surat_simpan'",
+      'IndikatorSinkronMaster(',
+    ],
+    'lib/screens/dapur/dapur_catering_screen.dart': [
+      "objekDenganCache(",
+      "'dapur_bundle_offline'",
+      "aksi: 'dapur_po_purchasing_simpan'",
+      "aksi: 'dapur_so_simpan'",
+      'IndikatorSinkronMaster(',
+    ],
     'lib/screens/diskon/tab_aturan_diskon.dart': ["'master:diskon'"],
     'lib/screens/diskon/tab_diskon_grup.dart': ["'master:diskon_grup'"],
     'lib/screens/diskon/tab_pencairan_diskon.dart': [

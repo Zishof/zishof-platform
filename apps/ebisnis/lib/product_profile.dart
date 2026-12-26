@@ -18,6 +18,7 @@ class FiturGrup {
   static const inventorySales = 'inventory_sales';
   static const apotik = 'apotik';
   static const emedik = 'emedik';
+  static const dapur = 'dapur';
   static const mitrainap = 'mitrainap';
 }
 
@@ -95,7 +96,12 @@ class AppProductProfile {
           namaSidebar: 'Unit Usaha Al-Bahjah',
           updateAssetKeyword: 'mabda',
           logoAsset: 'assets/images/mabda/icon.png',
-          fiturGrup: const {FiturGrup.pos, FiturGrup.apotik},
+          fiturGrup: const {
+            FiturGrup.pos,
+            FiturGrup.apotik,
+            FiturGrup.emedik,
+            FiturGrup.dapur,
+          },
         );
 
   const AppProductProfile.inventorySales()
@@ -222,6 +228,8 @@ class AppProductProfile {
 
   bool get isEmedik => fiturGrup.contains(FiturGrup.emedik);
 
+  bool get isDapur => fiturGrup.contains(FiturGrup.dapur);
+
   bool get isMitraInap => fiturGrup.contains(FiturGrup.mitrainap);
   bool get isFrozenFood => kode == 'frozenfood';
 
@@ -297,6 +305,7 @@ class AppProductProfile {
     if (kunciMenuVarian == FiturGrup.inventorySales ||
         kunciMenuVarian == FiturGrup.apotik ||
         kunciMenuVarian == FiturGrup.emedik ||
+        kunciMenuVarian == FiturGrup.dapur ||
         kunciMenuVarian == FiturGrup.mitrainap) {
       return fiturGrup.contains(kunciMenuVarian);
     }

@@ -1,0 +1,2227 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../api_client.dart';
+import '../../app_variant.dart';
+import '../../services/master_offline.dart';
+import '../../sesi.dart';
+import '../../theme/app_colors.dart';
+import '../../widgets/app_components.dart';
+import '../../widgets/app_shell.dart';
+import '../../widgets/indikator_sinkron_master.dart';
+import '../../widgets/jejak_galat.dart';
+import '../../widgets/proses_simpan_master.dart';
+import '../../widgets/safe_state.dart';
+import 'poskestren_pdf_helper.dart';
+
+/// Katalog ICD-10 Kemenkes bawaan di klien sebagai cadangan instan 0 ms saat
+/// perangkat sedang offline penuh (ketika online, pencarian mengambil langsung
+/// 180+ diagnosa standar Kemenkes RI / SatuSehat dari `emedik_icd_cari`).
+const _icdOfflineFallback = <Map<String, String>>[
+  {'kode': 'A01.0', 'nama': 'Demam tifoid (Tipes)', 'kategori': 'Infeksi'},
+  {'kode': 'A09.9', 'nama': 'Gastroenteritis & diare akut', 'kategori': 'Pencernaan'},
+  {'kode': 'B86', 'nama': 'Skabies (Gudik / Gatal Kulit Pesantren)', 'kategori': 'Kulit'},
+  {'kode': 'J00', 'nama': 'Nasofaringitis akut (Common Cold / Pilek)', 'kategori': 'Pernapasan'},
+  {'kode': 'J02.9', 'nama': 'Faringitis akut (Radang Tenggorokan)', 'kategori': 'Pernapasan'},
+  {'kode': 'J06.9', 'nama': 'ISPA bagian atas, tidak spesifik', 'kategori': 'Pernapasan'},
+  {'kode': 'J45.9', 'nama': 'Asma bronkial', 'kategori': 'Pernapasan'},
+  {'kode': 'K02.1', 'nama': 'Karies dentin (Sakit Gigi Berlubang)', 'kategori': 'Gigi & Mulut'},
+  {'kode': 'K04.0', 'nama': 'Pulpitis (Radang Saraf Gigi)', 'kategori': 'Gigi & Mulut'},
+  {'kode': 'K29.7', 'nama': 'Gastritis / Dispepsia (Maag)', 'kategori': 'Pencernaan'},
+  {'kode': 'L02.9', 'nama': 'Abses kutan / Furunkel / Bisul', 'kategori': 'Kulit'},
+  {'kode': 'L23.9', 'nama': 'Dermatitis kontak alergi', 'kategori': 'Kulit'},
+  {'kode': 'H10.9', 'nama': 'Konjungtivitis (Mata Merah)', 'kategori': 'Mata'},
+  {'kode': 'H60.9', 'nama': 'Otitis eksterna (Infeksi Telinga)', 'kategori': 'THT'},
+  {'kode': 'R50.9', 'nama': 'Demam / Febris belum spesifik', 'kategori': 'Gejala Umum'},
+  {'kode': 'R51', 'nama': 'Sefalgia / Nyeri kepala', 'kategori': 'Saraf'},
+  {'kode': 'S93.4', 'nama': 'Keseleo dan strain pergelangan kaki (Sprain Ankle)', 'kategori': 'Cedera'},
+  {'kode': 'T14.1', 'nama': 'Luka terbuka / Vulnus laseratum', 'kategori': 'Cedera'},
+];
+
+/// Layar **Pelayanan Medis, Rekam Medis (EMR SOAP), Diagnosa Kemenkes (ICD-10),
+/// Resep Apotek & Surat Medis / Rujukan Poskestren**.
+///
+/// Mencakup seluruh alur klinis yang diminta Pak Asrofi Ridho:
+/// 1. **Daftar Kunjungan Pasien & Pemeriksaan Baru (SOAP + TTV + ICD-10 Kemenkes + Resep Apotek)**.
+/// 2. **Rekam Medis (EMR) Detail** — tampilan *Official Medical Record* hijau zamrud persis referensi
+///    (`NOMOR REKAM MEDIS`, `Revisi No. RM`, `DOKTER PEMERIKSA`, `WAKTU PERIKSA`, `UNIT / DIVISI`,
+///    `LOKASI CABANG: Poskestren Al-Bahjah Bogor`, `Catatan Medis`, `Diagnosa Penyakit ICD-10`,
+///    `Rencana Rawat`, `Resep Obat Diberikan` terhubung ke Antrean Apotek, `Cetak Kartu Status`,
+///    dan `Export Excel Kartu`).
+/// 3. **Surat Medis & Rujukan** — tab `Semua Data`, `Surat Keterangan Sakit (SKS)`,
+///    `Surat Izin Sakit (SUI)`, `Surat Rujukan Medis (SR)` + tombol `+ Terbitkan dari Rekam Medis`
+///    dan cetak PDF persis format `.docx` Poskestren Al-Bahjah Bogor.
+/// 4. **Perpulangan Santri (Sakit) & Pengingat Kontrol Pasien (H+3)**.
+class PelayananEmrPoskestrenScreen extends StatefulWidget {
+  final int tabAwal;
+  final Map<String, dynamic>? pasienAwal;
+
+  const PelayananEmrPoskestrenScreen({
+    super.key,
+    this.tabAwal = 0,
+    this.pasienAwal,
+  });
+
+  @override
+  State<PelayananEmrPoskestrenScreen> createState() =>
+      _PelayananEmrPoskestrenScreenState();
+}
+
+class _PelayananEmrPoskestrenScreenState
+    extends State<PelayananEmrPoskestrenScreen>
+    with SingleTickerProviderStateMixin, JejakGalat {
+  late final TabController _tab;
+
+  bool _memuat = true;
+  String? _error;
+
+  List<Map<String, dynamic>> _daftarKunjungan = [];
+  List<Map<String, dynamic>> _daftarSurat = [];
+  List<Map<String, dynamic>> _daftarPasien = [];
+  List<Map<String, dynamic>> _katalogObat = [];
+
+  Map<String, dynamic>? _kunjunganTerpilih;
+  String _filterJenisSurat = 'SEMUA';
+  final TextEditingController _cariKunjunganCtrl = TextEditingController();
+
+  String _kunciCache(String nama) =>
+      'master:emedik_$nama:${AppVariant.storageNamespace}:'
+      'tenant-${Sesi.instance.tenantId ?? 0}';
+
+  @override
+  void initState() {
+    super.initState();
+    _tab = TabController(
+      length: 4,
+      vsync: this,
+      initialIndex: widget.tabAwal.clamp(0, 3),
+    );
+    _tab.addListener(() {
+      if (!_tab.indexIsChanging && mounted) setState(() {});
+    });
+    _muatSemua();
+    if (widget.pasienAwal != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _bukaDialogPemeriksaanBaru(pasienPrefill: widget.pasienAwal);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _cariKunjunganCtrl.dispose();
+    _tab.dispose();
+    super.dispose();
+  }
+
+  Future<void> _muatSemua() async {
+    setStateIfMounted(() {
+      if (_daftarKunjungan.isEmpty) _memuat = true;
+      _error = null;
+    });
+    try {
+      await Future.wait([
+        MasterOffline.daftarCacheDulu(
+          'emedik_kunjungan_list',
+          const {'page_size': 300},
+          _kunciCache('kunjungan'),
+          kolomKunci: 'id',
+          responsLengkap: true,
+          onData: (res) {
+            final raw = res['data'];
+            final list = <Map<String, dynamic>>[];
+            if (raw is List) {
+              for (final e in raw) {
+                if (e is Map) list.add(Map<String, dynamic>.from(e));
+              }
+            }
+            setStateIfMounted(() {
+              _daftarKunjungan = list;
+              if (_kunjunganTerpilih == null && list.isNotEmpty) {
+                _kunjunganTerpilih = list.first;
+              } else if (_kunjunganTerpilih != null) {
+                final idPilih = _kunjunganTerpilih!['id'];
+                for (final k in list) {
+                  if (k['id'] == idPilih) {
+                    _kunjunganTerpilih = k;
+                    break;
+                  }
+                }
+              }
+            });
+          },
+        ),
+        MasterOffline.daftarCacheDulu(
+          'emedik_surat_list',
+          const {'page_size': 300},
+          _kunciCache('surat'),
+          kolomKunci: 'id',
+          responsLengkap: true,
+          onData: (res) {
+            final raw = res['data'];
+            final list = <Map<String, dynamic>>[];
+            if (raw is List) {
+              for (final e in raw) {
+                if (e is Map) list.add(Map<String, dynamic>.from(e));
+              }
+            }
+            setStateIfMounted(() => _daftarSurat = list);
+          },
+        ),
+        MasterOffline.daftarCacheDulu(
+          'emedik_pasien_list',
+          const {'page_size': 1000},
+          'master:emedik_pasien:${AppVariant.storageNamespace}:tenant-${Sesi.instance.tenantId ?? 0}',
+          kolomKunci: 'id',
+          responsLengkap: true,
+          onData: (res) {
+            final raw = res['data'];
+            final list = <Map<String, dynamic>>[];
+            if (raw is List) {
+              for (final e in raw) {
+                if (e is Map) list.add(Map<String, dynamic>.from(e));
+              }
+            }
+            setStateIfMounted(() => _daftarPasien = list);
+          },
+        ),
+      ]);
+
+      try {
+        final obatRes = await MasterOffline.objekDenganCache(
+          'apotik_item_cari',
+          const {'page_size': 200},
+          _kunciCache('obat_apotik'),
+        );
+        final rawObat = obatRes['data'];
+        if (rawObat is List) {
+          setStateIfMounted(() {
+            _katalogObat = rawObat
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList();
+          });
+        }
+      } catch (_) {}
+
+      setStateIfMounted(() => _memuat = false);
+    } catch (e) {
+      setStateIfMounted(() {
+        _memuat = false;
+        if (_daftarKunjungan.isEmpty) _error = terapkanGalat(e);
+      });
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> _cariDiagnosaKemenkes(String q) async {
+    final bersih = q.trim();
+    try {
+      final res = await ApiClient.instance
+          .aksi('emedik_icd_cari', {'keyword': bersih, 'limit': 25})
+          .timeout(const Duration(seconds: 4));
+      final data = res['data'];
+      if (data is List && data.isNotEmpty) {
+        return data
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+    } catch (_) {}
+
+    final low = bersih.toLowerCase();
+    return _icdOfflineFallback
+        .where((e) =>
+            low.isEmpty ||
+            '${e['kode']} ${e['nama']} ${e['kategori']}'
+                .toLowerCase()
+                .contains(low))
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+  }
+
+  Future<void> _bukaDialogPemeriksaanBaru({
+    Map<String, dynamic>? pasienPrefill,
+  }) async {
+    Map<String, dynamic>? pasienTerpilih = pasienPrefill ??
+        (_daftarPasien.isNotEmpty ? _daftarPasien.first : null);
+    final dokterCtrl = TextEditingController(
+      text: Sesi.instance.userId == 'agus128' || Sesi.instance.userId.isEmpty
+          ? 'dr. Agus Arifin'
+          : 'dr. Agus Arifin',
+    );
+    final lokasiCtrl = TextEditingController(
+      text: 'Poskestren Al-Bahjah Bogor',
+    );
+    final anamnesaCtrl = TextEditingController();
+    final fisikCtrl = TextEditingController(
+      text: 'TD: 110/70 mmHg, Suhu: 37.0 C, Nadi: 82 x/mnt',
+    );
+    final icdCariCtrl = TextEditingController();
+    String icdKode = '';
+    String icdNama = '';
+    List<Map<String, dynamic>> hasilIcd =
+        await _cariDiagnosaKemenkes('');
+    final terapiCtrl = TextEditingController();
+    String rencanaRawat = 'RAWAT JALAN';
+    bool perluPulang = false;
+    final hariIstirahatCtrl = TextEditingController(text: '3');
+
+    final resepItems = <Map<String, dynamic>>[];
+    Map<String, dynamic>? obatDipilih =
+        _katalogObat.isNotEmpty ? _katalogObat.first : null;
+    final qtyObatCtrl = TextEditingController(text: '10');
+    final aturanPakaiCtrl = TextEditingController(text: '3x1 sesudah makan');
+
+    if (!mounted) return;
+    final simpan = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => AlertDialog(
+          title: const Text(
+            'Pemeriksaan Klinis & Rekam Medis Baru (EMR SOAP - Standar Kemenkes)',
+          ),
+          content: SizedBox(
+            width: 760,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  DropdownButtonFormField<int>(
+                    value: (pasienTerpilih?['id'] as num?)?.toInt(),
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Pilih Pasien (Santri / Pejuang / Umum) *',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: _daftarPasien
+                        .map((p) => DropdownMenuItem<int>(
+                              value: (p['id'] as num?)?.toInt(),
+                              child: Text(
+                                '${p['noRm'] ?? '-'} — ${p['nama'] ?? '-'} (${p['unitDivisi'] ?? p['kategori'] ?? ''})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ))
+                        .toList(),
+                    onChanged: (id) {
+                      for (final p in _daftarPasien) {
+                        if ((p['id'] as num?)?.toInt() == id) {
+                          setModal(() => pasienTerpilih = p);
+                          break;
+                        }
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: dokterCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Dokter / Tenaga Medis Pemeriksa *',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: lokasiCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Lokasi Cabang Layanan',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: anamnesaCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'S — Anamnesa Keluhan Pasien *',
+                      hintText: 'Contoh: Gigi sakit di sebelah kanan bawah / Demam 2 hari...',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: fisikCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'O — Pemeriksaan Fisik & Tanda Vital (TTV)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF0FDF4),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                          color: const Color(0xFF16A34A).withValues(alpha: 0.35)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'A — Diagnosa Penyakit Otomatis (Standar Kemenkes RI / ICD-10)',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF166534),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: icdCariCtrl,
+                          onChanged: (val) async {
+                            final res = await _cariDiagnosaKemenkes(val);
+                            setModal(() => hasilIcd = res);
+                          },
+                          decoration: InputDecoration(
+                            prefixIcon: const Icon(Icons.manage_search),
+                            hintText:
+                                'Ketik keluhan atau kode ICD-10 (mis. karies, gigi, tipes, ispa, gudik, K02.1)...',
+                            isDense: true,
+                            filled: true,
+                            fillColor: Colors.white,
+                            border: const OutlineInputBorder(),
+                            suffixIcon: icdKode.isEmpty
+                                ? null
+                                : Chip(
+                                    label: Text(
+                                      '$icdKode - $icdNama',
+                                      style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700),
+                                    ),
+                                    backgroundColor: const Color(0xFFDCFCE7),
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 130,
+                          child: ListView.builder(
+                            itemCount: hasilIcd.length,
+                            itemBuilder: (_, idx) {
+                              final item = hasilIcd[idx];
+                              final kd = '${item['kode'] ?? ''}';
+                              final nm = '${item['nama'] ?? ''}';
+                              final dipilih = kd == icdKode;
+                              return ListTile(
+                                dense: true,
+                                selected: dipilih,
+                                selectedTileColor: const Color(0xFFDCFCE7),
+                                leading: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 3),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF047857),
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                  child: Text(
+                                    kd,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                title: Text(
+                                  nm,
+                                  style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600),
+                                ),
+                                trailing: dipilih
+                                    ? const Icon(Icons.check_circle,
+                                        color: Color(0xFF047857), size: 18)
+                                    : null,
+                                onTap: () {
+                                  setModal(() {
+                                    icdKode = kd;
+                                    icdNama = nm;
+                                    icdCariCtrl.text = '$kd - $nm';
+                                  });
+                                },
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        flex: 2,
+                        child: TextField(
+                          controller: terapiCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'P — Tindakan / Terapi Medis',
+                            hintText: 'Mis. Edukasi kebersihan gigi / Observasi cairan',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          value: rencanaRawat,
+                          decoration: const InputDecoration(
+                            labelText: 'Rencana Rawat',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                                value: 'RAWAT JALAN',
+                                child: Text('RAWAT JALAN')),
+                            DropdownMenuItem(
+                                value: 'OBSERVASI POSKESTREN',
+                                child: Text('OBSERVASI POSKESTREN')),
+                            DropdownMenuItem(
+                                value: 'ISTIRAHAT GHURFAH',
+                                child: Text('ISTIRAHAT GHURFAH')),
+                            DropdownMenuItem(
+                                value: 'PERPULANGAN SAKIT',
+                                child: Text('PERPULANGAN SAKIT')),
+                            DropdownMenuItem(
+                                value: 'RUJUK RUMAH SAKIT',
+                                child: Text('RUJUK RUMAH SAKIT')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setModal(() {
+                                rencanaRawat = v;
+                                if (v == 'PERPULANGAN SAKIT') {
+                                  perluPulang = true;
+                                }
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: CheckboxListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          value: perluPulang,
+                          title: const Text(
+                            'Ajukan Izin Perpulangan Santri (Sakit) & Pengingat Kontrol H+3',
+                            style: TextStyle(fontSize: 12.5),
+                          ),
+                          onChanged: (v) =>
+                              setModal(() => perluPulang = v ?? false),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 130,
+                        child: TextField(
+                          controller: hariIstirahatCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Hari Istirahat',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 22),
+                  const Text(
+                    'Resep Obat Diberikan (Otomatis Masuk ke Antrean Kasir & Resep Apotek)',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  ),
+                  const SizedBox(height: 8),
+                  if (_katalogObat.isNotEmpty)
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: DropdownButtonFormField<int>(
+                            value: (obatDipilih?['id'] as num?)?.toInt(),
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              labelText: 'Pilih Obat Formularium Apotek',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                            items: _katalogObat
+                                .map((o) => DropdownMenuItem<int>(
+                                      value: (o['id'] as num?)?.toInt(),
+                                      child: Text(
+                                        '${o['kode'] ?? o['barcode'] ?? ''} — ${o['nama'] ?? '-'} (Stok: ${o['stok'] ?? 0})',
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ))
+                                .toList(),
+                            onChanged: (id) {
+                              for (final o in _katalogObat) {
+                                if ((o['id'] as num?)?.toInt() == id) {
+                                  setModal(() => obatDipilih = o);
+                                  break;
+                                }
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 90,
+                          child: TextField(
+                            controller: qtyObatCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Qty',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: aturanPakaiCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Aturan Pakai',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: () {
+                            if (obatDipilih == null) return;
+                            final qty =
+                                double.tryParse(qtyObatCtrl.text.trim()) ?? 1;
+                            setModal(() {
+                              resepItems.add({
+                                'item_medis_id': obatDipilih!['id'],
+                                'kode':
+                                    '${obatDipilih!['barcode'] ?? obatDipilih!['kode'] ?? ''}',
+                                'namaObat': '${obatDipilih!['nama'] ?? ''}',
+                                'satuan':
+                                    '${obatDipilih!['satuan'] ?? 'Tab'}',
+                                'qty': qty,
+                                'aturanPakai': aturanPakaiCtrl.text.trim(),
+                              });
+                            });
+                          },
+                          icon: const Icon(Icons.add, size: 17),
+                          label: const Text('Tambah'),
+                        ),
+                      ],
+                    ),
+                  if (resepItems.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    ...resepItems.asMap().entries.map((entry) {
+                      final r = entry.value;
+                      return ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.medication_outlined,
+                            color: Color(0xFF047857)),
+                        title: Text(
+                          '${r['namaObat']} — ${r['qty']} ${r['satuan']}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                            'Barcode/Kode: ${r['kode']}  |  Aturan Pakai: ${r['aturanPakai']}'),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline,
+                              color: Colors.red),
+                          onPressed: () =>
+                              setModal(() => resepItems.removeAt(entry.key)),
+                        ),
+                      );
+                    }),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                if (pasienTerpilih == null) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                        content: Text('Pilih pasien terlebih dahulu.')),
+                  );
+                  return;
+                }
+                if (anamnesaCtrl.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                        content: Text('Anamnesa keluhan pasien wajib diisi.')),
+                  );
+                  return;
+                }
+                if (icdKode.isEmpty && icdCariCtrl.text.trim().isEmpty) {
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                        content:
+                            Text('Pilih diagnosa penyakit standar Kemenkes.')),
+                  );
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              icon: const Icon(Icons.check_circle_outline),
+              label: const Text('Simpan EMR & Kirim Resep ke Apotek'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (simpan != true || !mounted || pasienTerpilih == null) return;
+
+    final idLokal = MasterOffline.idSementaraBaru();
+    final waktuSekarang =
+        DateFormat('dd MMM yyyy, HH:mm').format(DateTime.now());
+    final diagKode = icdKode.isNotEmpty ? icdKode : 'R50.9';
+    final diagNama = icdNama.isNotEmpty ? icdNama : icdCariCtrl.text.trim();
+
+    final body = <String, dynamic>{
+      'pasien_id': pasienTerpilih!['id'],
+      'dokter_pemeriksa': dokterCtrl.text.trim(),
+      'lokasi_cabang': lokasiCtrl.text.trim(),
+      'anamnesa': anamnesaCtrl.text.trim(),
+      'pemeriksaan_fisik': fisikCtrl.text.trim(),
+      'icd_kode': diagKode,
+      'icd_nama': diagNama,
+      'tindakan_terapi': terapiCtrl.text.trim(),
+      'rencana_rawat': rencanaRawat,
+      'perlu_perpulangan': perluPulang,
+      'lama_istirahat_hari': int.tryParse(hariIstirahatCtrl.text.trim()) ?? 3,
+      'resep_items': resepItems,
+    };
+
+    final rowLokal = <String, dynamic>{
+      'id': idLokal,
+      'pasienId': pasienTerpilih!['id'],
+      'noRm': pasienTerpilih!['noRm'],
+      'namaPasien': pasienTerpilih!['nama'],
+      'kategoriPasien': pasienTerpilih!['kategori'],
+      'nis': pasienTerpilih!['nis'],
+      'gender': pasienTerpilih!['gender'],
+      'tanggalLahir': pasienTerpilih!['tanggalLahir'],
+      'unitDivisi': pasienTerpilih!['unitDivisi'],
+      'ghurfah': pasienTerpilih!['ghurfah'],
+      'alamat': pasienTerpilih!['alamat'],
+      'dokterPemeriksa': dokterCtrl.text.trim(),
+      'lokasiCabang': lokasiCtrl.text.trim(),
+      'waktuPeriksa': waktuSekarang,
+      'anamnesa': anamnesaCtrl.text.trim(),
+      'pemeriksaanFisik': fisikCtrl.text.trim(),
+      'icdKode': diagKode,
+      'diagnosaNama': diagNama,
+      'diagnosaDisplay': '$diagKode - $diagNama',
+      'tindakanTerapi': terapiCtrl.text.trim().isEmpty
+          ? 'Tidak ada tindakan khusus'
+          : terapiCtrl.text.trim(),
+      'rencanaRawat': rencanaRawat,
+      'perluPerpulangan': perluPulang,
+      'statusAntreanApotek': resepItems.isEmpty
+          ? 'Tanpa Resep Obat'
+          : 'Menunggu Antrean Apotek (Belum Dilayani)',
+      'resepList': resepItems,
+    };
+
+    try {
+      await prosesSimpanMaster(
+        context,
+        aksi: 'emedik_kunjungan_simpan',
+        body: body,
+        kunci: 'emedik_kunjungan:$idLokal',
+        cacheKey: _kunciCache('kunjungan'),
+        rowLokal: rowLokal,
+        idLokal: idLokal,
+        entitas: 'emedik_kunjungan',
+      );
+      setStateIfMounted(() {
+        _kunjunganTerpilih = rowLokal;
+        _tab.index = 1; // Langsung tampilkan Kartu Official Medical Record
+      });
+      await _muatSemua();
+    } catch (e) {
+      if (!mounted) return;
+      snackbarGalat(context, e);
+    }
+  }
+
+  Future<void> _bukaDialogTerbitkanSurat({
+    Map<String, dynamic>? dariKunjungan,
+    String jenisAwal = 'SKS',
+  }) async {
+    Map<String, dynamic>? kunjungan = dariKunjungan ??
+        _kunjunganTerpilih ??
+        (_daftarKunjungan.isNotEmpty ? _daftarKunjungan.first : null);
+    if (kunjungan == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content:
+                Text('Buat pemeriksaan Rekam Medis terlebih dahulu.')),
+      );
+      return;
+    }
+
+    String jenis = jenisAwal;
+    final mulaiCtrl = TextEditingController(
+      text: DateFormat('yyyy-MM-dd').format(DateTime.now()),
+    );
+    final lamaCtrl = TextEditingController(text: '3');
+    final tempatCtrl = TextEditingController(
+      text: jenis == 'SUI' ? 'rumah' : 'poskestren / ghurfah',
+    );
+    final tujuanRsCtrl =
+        TextEditingController(text: 'RS Medika Dramaga Bogor');
+    final poliCtrl = TextEditingController(text: 'Poli Penyakit Dalam / IGD');
+    final catatanCtrl = TextEditingController(
+      text: '${kunjungan['anamnesa'] ?? ''}',
+    );
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModal) => AlertDialog(
+          title: const Text('Terbitkan Surat Medis / Rujukan dari Rekam Medis'),
+          content: SizedBox(
+            width: 580,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  DropdownButtonFormField<int>(
+                    value: (kunjungan?['id'] as num?)?.toInt(),
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Sumber Rekam Medis (EMR) Pasien *',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: _daftarKunjungan
+                        .map((k) => DropdownMenuItem<int>(
+                              value: (k['id'] as num?)?.toInt(),
+                              child: Text(
+                                '${k['noRm'] ?? ''} — ${k['namaPasien'] ?? ''} (${k['diagnosaDisplay'] ?? ''})',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ))
+                        .toList(),
+                    onChanged: (id) {
+                      for (final k in _daftarKunjungan) {
+                        if ((k['id'] as num?)?.toInt() == id) {
+                          setModal(() {
+                            kunjungan = k;
+                            catatanCtrl.text = '${k['anamnesa'] ?? ''}';
+                          });
+                          break;
+                        }
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    value: jenis,
+                    decoration: const InputDecoration(
+                      labelText: 'Jenis Surat Medis *',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: const [
+                      DropdownMenuItem(
+                        value: 'SKS',
+                        child: Text('Surat Keterangan Sakit (SKS — .../PKP/...)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'SUI',
+                        child: Text(
+                            'Surat Izin Sakit / Perpulangan Santri (SUI — .../PKP-SUI/...)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'SR',
+                        child: Text(
+                            'Surat Rujukan Medis Rumah Sakit (SR — .../PKP-SR/...)'),
+                      ),
+                    ],
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setModal(() {
+                        jenis = v;
+                        tempatCtrl.text =
+                            v == 'SUI' ? 'rumah' : 'poskestren / ghurfah';
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  if (jenis == 'SR') ...[
+                    TextField(
+                      controller: tujuanRsCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Rumah Sakit / Fasilitas Tujuan Rujukan *',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: poliCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Poli Spesialis / Bagian Tujuan *',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ] else ...[
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: mulaiCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Mulai Istirahat (YYYY-MM-DD)',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        SizedBox(
+                          width: 130,
+                          child: TextField(
+                            controller: lamaCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Lama (Hari)',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: tempatCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Tempat Istirahat (rumah / poskestren / ghurfah)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: catatanCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Catatan Klinis / Alasan Tambahan',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(ctx, true),
+              icon: const Icon(Icons.print_outlined),
+              label: const Text('Terbitkan & Cetak PDF'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (ok != true || !mounted || kunjungan == null) return;
+
+    final lama = int.tryParse(lamaCtrl.text.trim()) ?? 3;
+    DateTime tglMulai;
+    try {
+      tglMulai = DateTime.parse(mulaiCtrl.text.trim());
+    } catch (_) {
+      tglMulai = DateTime.now();
+    }
+    final tglSelesai =
+        tglMulai.add(Duration(days: lama > 0 ? lama - 1 : 0));
+    final selesaiIso = DateFormat('yyyy-MM-dd').format(tglSelesai);
+    final idLokal = MasterOffline.idSementaraBaru();
+
+    final body = <String, dynamic>{
+      'kunjungan_id': kunjungan!['id'],
+      'pasien_id': kunjungan!['pasienId'],
+      'jenis_surat': jenis,
+      'tanggal_mulai': mulaiCtrl.text.trim(),
+      'tanggal_selesai': selesaiIso,
+      'lama_hari': lama,
+      'tempat_istirahat': tempatCtrl.text.trim(),
+      'tujuan_rujukan': tujuanRsCtrl.text.trim(),
+      'poli_tujuan': poliCtrl.text.trim(),
+      'diagnosa': '${kunjungan!['diagnosaDisplay'] ?? ''}',
+      'catatan': catatanCtrl.text.trim(),
+    };
+
+    final kodeJenis =
+        jenis == 'SR' ? 'PKP-SR' : (jenis == 'SUI' ? 'PKP-SUI' : 'PKP');
+    final rowLokal = <String, dynamic>{
+      'id': idLokal,
+      'nomorSurat':
+          'AUTO/$kodeJenis/${DateTime.now().month}/${DateTime.now().year}',
+      'jenisSurat': jenis,
+      'pasienId': kunjungan!['pasienId'],
+      'noRm': kunjungan!['noRm'],
+      'namaPasien': kunjungan!['namaPasien'],
+      'kategoriPasien': kunjungan!['kategoriPasien'],
+      'nis': kunjungan!['nis'],
+      'gender': kunjungan!['gender'],
+      'tanggalLahir': kunjungan!['tanggalLahir'],
+      'unitDivisi': kunjungan!['unitDivisi'],
+      'ghurfah': kunjungan!['ghurfah'],
+      'alamat': kunjungan!['alamat'],
+      'tanggalSurat': DateFormat('yyyy-MM-dd').format(DateTime.now()),
+      'tanggalMulai': mulaiCtrl.text.trim(),
+      'tanggalSelesai': selesaiIso,
+      'lamaHari': lama,
+      'tempatIstirahat': tempatCtrl.text.trim(),
+      'tujuanRujukan': tujuanRsCtrl.text.trim(),
+      'poliTujuan': poliCtrl.text.trim(),
+      'diagnosa': '${kunjungan!['diagnosaDisplay'] ?? ''}',
+      'soapS': '${kunjungan!['anamnesa'] ?? ''}',
+      'soapO': '${kunjungan!['pemeriksaanFisik'] ?? ''}',
+      'soapA': '${kunjungan!['diagnosaDisplay'] ?? ''}',
+      'soapP': '${kunjungan!['tindakanTerapi'] ?? ''}',
+      'dokterPemeriksa': '${kunjungan!['dokterPemeriksa'] ?? 'dr. Agus Arifin'}',
+      'catatan': catatanCtrl.text.trim(),
+    };
+
+    try {
+      final res = await prosesSimpanMaster(
+        context,
+        aksi: 'emedik_surat_simpan',
+        body: body,
+        kunci: 'emedik_surat:$idLokal',
+        cacheKey: _kunciCache('surat'),
+        rowLokal: rowLokal,
+        idLokal: idLokal,
+        entitas: 'emedik_surat',
+      );
+      final suratCetak = <String, dynamic>{
+        ...rowLokal,
+        if (res['nomorSurat'] != null) 'nomorSurat': res['nomorSurat'],
+      };
+      setStateIfMounted(() => _tab.index = 2);
+      await _muatSemua();
+      if (!mounted) return;
+      await PoskestrenPdfHelper.cetakSuratMedis(context, suratCetak);
+    } catch (e) {
+      if (!mounted) return;
+      snackbarGalat(context, e);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AppShell(
+      menuAktif: MenuEBisnis.pelayananEmrPoskestren,
+      judul: 'Pelayanan Medis, Rekam Medis (EMR) & Surat Rujukan',
+      subjudul:
+          'Pemeriksaan SOAP, Diagnosa Otomatis Standar Kemenkes (ICD-10), Resep Apotek & Surat Resmi',
+      scrollable: false,
+      actionsAppBar: [
+        const IndikatorSinkronMaster(),
+        IconButton(
+          icon: const Icon(Icons.refresh),
+          tooltip: 'Muat Ulang',
+          onPressed: _muatSemua,
+        ),
+      ],
+      aksiHeader: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          const IndikatorSinkronMaster(),
+          OutlinedButton.icon(
+            onPressed: () => _bukaDialogTerbitkanSurat(),
+            icon: const Icon(Icons.description_outlined, size: 18),
+            label: const Text('+ Terbitkan Surat / Rujukan'),
+          ),
+          FilledButton.icon(
+            onPressed: () => _bukaDialogPemeriksaanBaru(),
+            icon: const Icon(Icons.add_circle_outline, size: 18),
+            label: const Text('+ Pemeriksaan Pasien Baru'),
+          ),
+        ],
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TabBar(
+            controller: _tab,
+            isScrollable: true,
+            labelColor: AppColors.primary,
+            tabs: [
+              Tab(text: 'Daftar Kunjungan (${_daftarKunjungan.length})'),
+              const Tab(text: 'Rekam Medis (EMR)'),
+              Tab(text: 'Surat Medis & Rujukan (${_daftarSurat.length})'),
+              const Tab(text: 'Perpulangan Santri & Pengingat (H+3)'),
+            ],
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: _memuat
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null && _daftarKunjungan.isEmpty
+                    ? Center(child: Text(_error!))
+                    : TabBarView(
+                        controller: _tab,
+                        children: [
+                          _tabDaftarKunjungan(),
+                          _tabRekamMedisDetail(),
+                          _tabSuratMedisDanRujukan(),
+                          _tabPerpulanganDanPengingat(),
+                        ],
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabDaftarKunjungan() {
+    final q = _cariKunjunganCtrl.text.trim().toLowerCase();
+    final rows = _daftarKunjungan.where((k) {
+      if (q.isEmpty) return true;
+      return '${k['noRm']} ${k['namaPasien']} ${k['diagnosaDisplay']} ${k['dokterPemeriksa']} ${k['unitDivisi']}'
+          .toLowerCase()
+          .contains(q);
+    }).toList();
+
+    return Column(
+      children: [
+        const SizedBox(height: 10),
+        TextField(
+          controller: _cariKunjunganCtrl,
+          onChanged: (_) => setStateIfMounted(() {}),
+          decoration: InputDecoration(
+            prefixIcon: const Icon(Icons.search),
+            hintText:
+                'Cari kunjungan berdasarkan No. RM, Nama Pasien, Diagnosa ICD-10, atau Dokter...',
+            isDense: true,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: rows.isEmpty
+              ? Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.medical_services_outlined,
+                          size: 48, color: Colors.grey),
+                      const SizedBox(height: 10),
+                      const Text('Belum ada catatan pemeriksaan medis.'),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: () => _bukaDialogPemeriksaanBaru(),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Mulai Pemeriksaan Pasien Pertama'),
+                      ),
+                    ],
+                  ),
+                )
+              : ListView.separated(
+                  itemCount: rows.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) {
+                    final k = rows[i];
+                    return Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.cardBgOf(context),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: Colors.grey.withValues(alpha: 0.22)),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF047857),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${k['noRm'] ?? '-'}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${k['namaPasien'] ?? '-'}  •  ${k['unitDivisi'] ?? ''}',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 14),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Diagnosa: ${k['diagnosaDisplay'] ?? k['diagnosaNama'] ?? '-'}',
+                                  style: const TextStyle(
+                                    color: Color(0xFF047857),
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Dokter: ${k['dokterPemeriksa'] ?? '-'}  |  Waktu: ${k['waktuPeriksa'] ?? '-'}  |  ${k['rencanaRawat'] ?? 'RAWAT JALAN'}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: AppColors.textSecondaryOf(context),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Wrap(
+                            spacing: 6,
+                            children: [
+                              FilledButton.tonalIcon(
+                                onPressed: () {
+                                  setStateIfMounted(() {
+                                    _kunjunganTerpilih = k;
+                                    _tab.index = 1;
+                                  });
+                                },
+                                icon: const Icon(Icons.folder_shared_outlined,
+                                    size: 17),
+                                label: const Text('Buka EMR'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => _bukaDialogTerbitkanSurat(
+                                  dariKunjungan: k,
+                                ),
+                                icon: const Icon(Icons.description_outlined,
+                                    size: 17),
+                                label: const Text('Surat'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  /// Tampilan **Official Medical Record (EMR)** hijau zamrud persis referensi Poskestren Al-Bahjah Bogor.
+  Widget _tabRekamMedisDetail() {
+    final k = _kunjunganTerpilih ??
+        (_daftarKunjungan.isNotEmpty ? _daftarKunjungan.first : null);
+    if (k == null) {
+      return Center(
+        child: FilledButton.icon(
+          onPressed: () => _bukaDialogPemeriksaanBaru(),
+          icon: const Icon(Icons.add),
+          label: const Text('Buat Pemeriksaan Rekam Medis Baru'),
+        ),
+      );
+    }
+
+    final resepList = ((k['resepList'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      children: [
+        // Kartu Identitas Rekam Medis (Emerald Left Banner + White Right Info)
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.cardBgOf(context),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+                color: const Color(0xFF047857).withValues(alpha: 0.3)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.04),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  width: 215,
+                  padding: const EdgeInsets.all(18),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF065F46),
+                    borderRadius: BorderRadius.horizontal(
+                      left: Radius.circular(13),
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Text(
+                        'NOMOR REKAM MEDIS',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Color(0xFFA7F3D0),
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF047857),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.25)),
+                        ),
+                        child: Text(
+                          '${k['noRm'] ?? '-'}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFFF59E0B),
+                          foregroundColor: Colors.white,
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () => _revisiRmDariEmr(k),
+                        icon: const Icon(Icons.edit_outlined, size: 15),
+                        label: const Text('Revisi No. RM',
+                            style: TextStyle(fontSize: 12)),
+                      ),
+                      const SizedBox(height: 16),
+                      const Icon(Icons.verified_user_outlined,
+                          color: Color(0xFFA7F3D0), size: 22),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'OFFICIAL MEDICAL RECORD\nIdentitas utama rekam medis klinis pasien.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Color(0xFFD1FAE5),
+                          fontSize: 10,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${k['namaPasien'] ?? '-'}',
+                          style: const TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            _chipBadge(
+                              '${k['kategoriPasien'] ?? 'SANTRI'}',
+                              const Color(0xFF047857),
+                            ),
+                            if ('${k['nis'] ?? ''}'.trim().isNotEmpty)
+                              _chipBadge(
+                                'ID: ${k['nis']}',
+                                Colors.blueGrey,
+                              ),
+                            if ('${k['ghurfah'] ?? ''}'.trim().isNotEmpty)
+                              _chipBadge(
+                                '${k['ghurfah']}',
+                                const Color(0xFF0284C7),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        _kotakInfoEmr(
+                            'DOKTER PEMERIKSA',
+                            '${k['dokterPemeriksa'] ?? 'dr. Agus Arifin'}',
+                            Icons.person_outline),
+                        const SizedBox(height: 8),
+                        _kotakInfoEmr(
+                            'WAKTU PERIKSA',
+                            '${k['waktuPeriksa'] ?? '-'}',
+                            Icons.access_time_outlined),
+                        const SizedBox(height: 8),
+                        _kotakInfoEmr(
+                            'UNIT / DIVISI',
+                            '${k['unitDivisi'] ?? 'Pondok Pesantren Al-Bahjah Bogor'}',
+                            Icons.account_balance_outlined),
+                        const SizedBox(height: 8),
+                        _kotakInfoEmr(
+                            'LOKASI CABANG',
+                            '${k['lokasiCabang'] ?? 'Poskestren Al-Bahjah Bogor'}',
+                            Icons.local_hospital_outlined),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFFBEB),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Column(
+                                  children: [
+                                    const Text('GENDER',
+                                        style: TextStyle(
+                                            fontSize: 10,
+                                            color: Colors.black54)),
+                                    Text(
+                                      '${k['gender'] ?? 'L'}'.startsWith('P')
+                                          ? 'PEREMPUAN'
+                                          : 'LAK',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFFB45309)),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(10),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFECFDF5),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Column(
+                                  children: [
+                                    Text('STATUS PASIEN',
+                                        style: TextStyle(
+                                            fontSize: 10,
+                                            color: Colors.black54)),
+                                    Text(
+                                      'AKTIF',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          color: Color(0xFF047857)),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        // Panel Data Hasil Pemeriksaan Klinis
+        Container(
+          decoration: BoxDecoration(
+            color: AppColors.cardBgOf(context),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+                color: const Color(0xFF047857).withValues(alpha: 0.3)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                decoration: const BoxDecoration(
+                  color: Color(0xFF047857),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(11)),
+                ),
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.folder_open, color: Colors.white, size: 19),
+                        SizedBox(width: 8),
+                        Text(
+                          'Data Hasil Pemeriksaan Klinis',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF0284C7),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () => _revisiRmDariEmr(k),
+                          icon: const Icon(Icons.edit_note, size: 16),
+                          label: const Text('Revisi No. RM'),
+                        ),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFF59E0B),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () {
+                            final riwayatPasien = _daftarKunjungan
+                                .where((x) => x['noRm'] == k['noRm'])
+                                .toList();
+                            PoskestrenPdfHelper.cetakKartuStatusPasien(
+                              context,
+                              pasien: {
+                                'noRm': k['noRm'],
+                                'nama': k['namaPasien'],
+                                'kategori': k['kategoriPasien'],
+                                'nis': k['nis'],
+                                'unitDivisi': k['unitDivisi'],
+                                'ghurfah': k['ghurfah'],
+                              },
+                              riwayatKunjungan: riwayatPasien,
+                            );
+                          },
+                          icon: const Icon(Icons.print_outlined, size: 16),
+                          label: const Text('Cetak Kartu Status'),
+                        ),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF10B981),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () {
+                            final riwayatPasien = _daftarKunjungan
+                                .where((x) => x['noRm'] == k['noRm'])
+                                .toList();
+                            PoskestrenPdfHelper.eksporCsvExcel(
+                              context,
+                              namaFileDefault:
+                                  'Kartu_EMR_${'${k['noRm']}'.replaceAll('/', '-')}.csv',
+                              header: const [
+                                'No. RM',
+                                'Nama Pasien',
+                                'Waktu Periksa',
+                                'Dokter',
+                                'Anamnesa (S)',
+                                'Pemeriksaan Fisik (O)',
+                                'Diagnosa Kemenkes (A)',
+                                'Terapi (P)',
+                                'Rencana Rawat',
+                              ],
+                              baris: riwayatPasien
+                                  .map((r) => [
+                                        '${r['noRm'] ?? ''}',
+                                        '${r['namaPasien'] ?? ''}',
+                                        '${r['waktuPeriksa'] ?? ''}',
+                                        '${r['dokterPemeriksa'] ?? ''}',
+                                        '${r['anamnesa'] ?? ''}',
+                                        '${r['pemeriksaanFisik'] ?? ''}',
+                                        '${r['diagnosaDisplay'] ?? ''}',
+                                        '${r['tindakanTerapi'] ?? ''}',
+                                        '${r['rencanaRawat'] ?? ''}',
+                                      ])
+                                  .toList(),
+                            );
+                          },
+                          icon:
+                              const Icon(Icons.table_chart_outlined, size: 16),
+                          label: const Text('Export Excel Kartu'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      '| Catatan Medis (Clinical Notes - SOAP)',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14,
+                        color: Color(0xFF065F46),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _kotakCatatanKlinis(
+                        'ANAMNESA KELUHAN (SUBJECTIVE)',
+                        '${k['anamnesa'] ?? '-'}'),
+                    const SizedBox(height: 8),
+                    _kotakCatatanKlinis(
+                        'PEMERIKSAAN FISIK & TTV (OBJECTIVE)',
+                        '${k['pemeriksaanFisik'] ?? '-'}'),
+                    const SizedBox(height: 8),
+                    _kotakCatatanKlinis(
+                      'DIAGNOSA PENYAKIT (STANDAR KEMENKES RI / ICD-10)',
+                      '${k['diagnosaDisplay'] ?? k['diagnosaNama'] ?? '-'}',
+                      warnaNilai: const Color(0xFF047857),
+                      tebalNilai: true,
+                    ),
+                    const SizedBox(height: 8),
+                    _kotakCatatanKlinis(
+                        'TINDAKAN / TERAPI MEDIS (PLAN)',
+                        '${k['tindakanTerapi'] ?? 'Tidak ada tindakan khusus'}'),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.withValues(alpha: 0.05),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                            color: Colors.grey.withValues(alpha: 0.18)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'RENCANA RAWAT',
+                            style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.black54),
+                          ),
+                          const SizedBox(height: 6),
+                          _chipBadge(
+                            '${k['rencanaRawat'] ?? 'RAWAT JALAN'}',
+                            const Color(0xFF047857),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          '| Resep Obat Diberikan',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14,
+                            color: Color(0xFF065F46),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFEF3C7),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${k['statusAntreanApotek'] ?? (resepList.isEmpty ? 'Tanpa Resep' : 'Menunggu Antrean Apotek')}',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFB45309),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    if (resepList.isEmpty)
+                      const Text(
+                        'Tidak ada resep obat pada kunjungan ini.',
+                        style: TextStyle(color: Colors.black54),
+                      )
+                    else
+                      Table(
+                        border: TableBorder(
+                          horizontalInside: BorderSide(
+                              color: Colors.grey.withValues(alpha: 0.2)),
+                        ),
+                        columnWidths: const {
+                          0: FixedColumnWidth(36),
+                          1: FlexColumnWidth(1.4),
+                          2: FlexColumnWidth(2.6),
+                          3: FlexColumnWidth(1.0),
+                          4: FlexColumnWidth(1.4),
+                        },
+                        children: [
+                          const TableRow(
+                            children: [
+                              Padding(
+                                  padding: EdgeInsets.all(8),
+                                  child: Text('No',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold))),
+                              Padding(
+                                  padding: EdgeInsets.all(8),
+                                  child: Text('Barcode / Kode',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold))),
+                              Padding(
+                                  padding: EdgeInsets.all(8),
+                                  child: Text('Nama Obat',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold))),
+                              Padding(
+                                  padding: EdgeInsets.all(8),
+                                  child: Text('Jumlah (Qty)',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold))),
+                              Padding(
+                                  padding: EdgeInsets.all(8),
+                                  child: Text('Aturan Pakai',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold))),
+                            ],
+                          ),
+                          ...resepList.asMap().entries.map((e) {
+                            final r = e.value;
+                            return TableRow(
+                              children: [
+                                Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Text('${e.key + 1}')),
+                                Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Text('${r['kode'] ?? '-'}')),
+                                Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Text(
+                                      '${r['namaObat'] ?? '-'}',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700),
+                                    )),
+                                Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Text(
+                                        '${r['qty'] ?? ''} ${r['satuan'] ?? ''}')),
+                                Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: Text('${r['aturanPakai'] ?? '-'}')),
+                              ],
+                            );
+                          }),
+                        ],
+                      ),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFFD97706)),
+                          onPressed: () => _bukaDialogTerbitkanSurat(
+                            dariKunjungan: k,
+                            jenisAwal: 'SKS',
+                          ),
+                          icon: const Icon(Icons.sick_outlined, size: 18),
+                          label: const Text('Terbitkan Surat Keterangan Sakit'),
+                        ),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFFDC2626)),
+                          onPressed: () => _bukaDialogTerbitkanSurat(
+                            dariKunjungan: k,
+                            jenisAwal: 'SR',
+                          ),
+                          icon: const Icon(Icons.local_hospital_outlined,
+                              size: 18),
+                          label: const Text('Terbitkan Surat Rujukan (SOAP)'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () => _bukaDialogTerbitkanSurat(
+                            dariKunjungan: k,
+                            jenisAwal: 'SUI',
+                          ),
+                          icon: const Icon(Icons.home_work_outlined, size: 18),
+                          label:
+                              const Text('Surat Izin Sakit / Perpulangan (SUI)'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _revisiRmDariEmr(Map<String, dynamic> k) async {
+    final pasienId = k['pasienId'];
+    if (pasienId == null) return;
+    final ctrl = TextEditingController(text: '${k['noRm'] ?? ''}');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Revisi Nomor Rekam Medis (No. RM)'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(
+            labelText: 'No. RM Baru (Format RM-YYYY-KK-xxxx)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Batal')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Simpan Revisi')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final baru = ctrl.text.trim();
+    if (baru.isEmpty) return;
+    try {
+      await prosesSimpanMaster(
+        context,
+        aksi: 'emedik_pasien_revisi_rm',
+        body: {'id': pasienId, 'no_rm_baru': baru},
+        kunci: 'emedik_pasien_rm:$pasienId',
+      );
+      setStateIfMounted(() {
+        _kunjunganTerpilih = {...k, 'noRm': baru};
+      });
+      await _muatSemua();
+    } catch (e) {
+      if (!mounted) return;
+      snackbarGalat(context, e);
+    }
+  }
+
+  Widget _tabSuratMedisDanRujukan() {
+    final cntSks =
+        _daftarSurat.where((s) => s['jenisSurat'] == 'SKS').length;
+    final cntSui =
+        _daftarSurat.where((s) => s['jenisSurat'] == 'SUI').length;
+    final cntSr = _daftarSurat.where((s) => s['jenisSurat'] == 'SR').length;
+
+    final rows = _daftarSurat.where((s) {
+      if (_filterJenisSurat == 'SEMUA') return true;
+      return '${s['jenisSurat'] ?? ''}'.toUpperCase() == _filterJenisSurat;
+    }).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            Wrap(
+              spacing: 8,
+              children: [
+                ChoiceChip(
+                  label: Text('Semua Data (${_daftarSurat.length})'),
+                  selected: _filterJenisSurat == 'SEMUA',
+                  onSelected: (_) =>
+                      setStateIfMounted(() => _filterJenisSurat = 'SEMUA'),
+                ),
+                ChoiceChip(
+                  label: Text('Surat Keterangan Sakit ($cntSks)'),
+                  selected: _filterJenisSurat == 'SKS',
+                  onSelected: (_) =>
+                      setStateIfMounted(() => _filterJenisSurat = 'SKS'),
+                ),
+                ChoiceChip(
+                  label: Text('Surat Izin Sakit ($cntSui)'),
+                  selected: _filterJenisSurat == 'SUI',
+                  onSelected: (_) =>
+                      setStateIfMounted(() => _filterJenisSurat = 'SUI'),
+                ),
+                ChoiceChip(
+                  label: Text('Surat Rujukan Medis ($cntSr)'),
+                  selected: _filterJenisSurat == 'SR',
+                  onSelected: (_) =>
+                      setStateIfMounted(() => _filterJenisSurat = 'SR'),
+                ),
+              ],
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFF59E0B),
+              ),
+              onPressed: () => _bukaDialogTerbitkanSurat(),
+              icon: const Icon(Icons.add_circle_outline, size: 18),
+              label: const Text('+ Terbitkan dari Rekam Medis'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: rows.isEmpty
+              ? const Center(
+                  child: Text('Belum ada surat medis / rujukan diterbitkan.'),
+                )
+              : ListView.separated(
+                  itemCount: rows.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (_, i) {
+                    final s = rows[i];
+                    final jenis = '${s['jenisSurat'] ?? 'SKS'}'.toUpperCase();
+                    final warna = jenis == 'SR'
+                        ? const Color(0xFFDC2626)
+                        : jenis == 'SUI'
+                            ? const Color(0xFF0284C7)
+                            : const Color(0xFFD97706);
+                    final labelJenis = jenis == 'SR'
+                        ? 'Surat Rujukan (SR)'
+                        : jenis == 'SUI'
+                            ? 'Surat Izin (SUI)'
+                            : 'Surat Sakit (SKS)';
+
+                    return Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.cardBgOf(context),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                            color: Colors.grey.withValues(alpha: 0.22)),
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 175,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${s['nomorSurat'] ?? '-'}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF065F46),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                _chipBadge(labelJenis, warna),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${s['namaPasien'] ?? '-'}  (${s['noRm'] ?? '-'})',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700),
+                                ),
+                                Text(
+                                  jenis == 'SR'
+                                      ? 'Tujuan: ${s['tujuanRujukan'] ?? '-'}  |  Poli: ${s['poliTujuan'] ?? '-'}'
+                                      : 'Mulai: ${s['tanggalMulai'] ?? '-'} s/d ${s['tanggalSelesai'] ?? '-'} (${s['lamaHari'] ?? 0} Hari)',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                Text(
+                                  'Diagnosa: ${s['diagnosa'] ?? '-'}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF047857),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Cetak PDF Resmi',
+                            icon: const Icon(Icons.print_outlined,
+                                color: Color(0xFF0284C7)),
+                            onPressed: () =>
+                                PoskestrenPdfHelper.cetakSuratMedis(context, s),
+                          ),
+                          IconButton(
+                            tooltip: 'Hapus Surat',
+                            icon: const Icon(Icons.delete_outline,
+                                color: Colors.red),
+                            onPressed: () async {
+                              try {
+                                await prosesSimpanMaster(
+                                  context,
+                                  aksi: 'emedik_surat_hapus',
+                                  body: {'id': s['id']},
+                                  kunci: 'emedik_surat:${s['id']}',
+                                  cacheKey: _kunciCache('surat'),
+                                  rowLokal: s,
+                                  hapusLokal: true,
+                                );
+                                await _muatSemua();
+                              } catch (e) {
+                                if (!mounted) return;
+                                snackbarGalat(context, e);
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _tabPerpulanganDanPengingat() {
+    final perpulangan = _daftarKunjungan
+        .where((k) =>
+            k['perluPerpulangan'] == true ||
+            '${k['rencanaRawat'] ?? ''}'.contains('PERPULANGAN'))
+        .toList();
+    final pengingat = _daftarKunjungan
+        .where((k) => '${k['statusPengingat'] ?? 'BELUM'}' != 'SELESAI')
+        .take(40)
+        .toList();
+
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      children: [
+        AppSectionCard(
+          judul:
+              'Perpulangan Santri Sakit (Terintegrasi Izin Gerbang Kepondokan) — ${perpulangan.length} Santri',
+          child: perpulangan.isEmpty
+              ? const Text(
+                  'Belum ada santri dengan status Perpulangan Sakit saat ini.')
+              : Column(
+                  children: perpulangan
+                      .map((k) => ListTile(
+                            leading: const Icon(Icons.home_outlined,
+                                color: Color(0xFFDC2626)),
+                            title: Text(
+                              '${k['namaPasien'] ?? '-'} (${k['noRm'] ?? '-'})',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Text(
+                              '${k['unitDivisi'] ?? ''} • ${k['ghurfah'] ?? ''} • Diagnosa: ${k['diagnosaDisplay'] ?? ''}',
+                            ),
+                            trailing: OutlinedButton.icon(
+                              onPressed: () => _bukaDialogTerbitkanSurat(
+                                dariKunjungan: k,
+                                jenisAwal: 'SUI',
+                              ),
+                              icon: const Icon(Icons.print_outlined, size: 16),
+                              label: const Text('Cetak Surat Izin'),
+                            ),
+                          ))
+                      .toList(),
+                ),
+        ),
+        const SizedBox(height: 14),
+        AppSectionCard(
+          judul:
+              'Pengingat Kontrol Pasien (H+3 Pasca Periksa) — ${pengingat.length} Jadwal',
+          child: pengingat.isEmpty
+              ? const Text('Seluruh kontrol pasien H+3 sudah tertangani.')
+              : Column(
+                  children: pengingat
+                      .map((k) => ListTile(
+                            leading: const Icon(
+                                Icons.notifications_active_outlined,
+                                color: Color(0xFFD97706)),
+                            title: Text(
+                              '${k['namaPasien'] ?? '-'} — Kontrol H+3 (${k['tanggalKontrolH3'] ?? 'Terjadwal'})',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Text(
+                              'Diagnosa awal: ${k['diagnosaDisplay'] ?? '-'}  |  Waktu periksa: ${k['waktuPeriksa'] ?? '-'}',
+                            ),
+                            trailing: FilledButton.tonalIcon(
+                              onPressed: () async {
+                                try {
+                                  await prosesSimpanMaster(
+                                    context,
+                                    aksi: 'emedik_pengingat_update',
+                                    body: {
+                                      'id': k['id'],
+                                      'status_pengingat': 'SELESAI',
+                                    },
+                                    kunci: 'emedik_pengingat:${k['id']}',
+                                  );
+                                  await _muatSemua();
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  snackbarGalat(context, e);
+                                }
+                              },
+                              icon: const Icon(Icons.check, size: 16),
+                              label: const Text('Tandai Sudah Kontrol'),
+                            ),
+                          ))
+                      .toList(),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _chipBadge(String teks, Color warna) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: warna.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: warna.withValues(alpha: 0.3)),
+      ),
+      child: Text(
+        teks,
+        style: TextStyle(
+          color: warna,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+
+  Widget _kotakInfoEmr(String label, String nilai, IconData icon) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      decoration: BoxDecoration(
+        color: Colors.grey.withValues(alpha: 0.045),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.grey.withValues(alpha: 0.15)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: Colors.black54,
+            ),
+          ),
+          const SizedBox(height: 3),
+          Row(
+            children: [
+              Icon(icon, size: 15, color: const Color(0xFF047857)),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  nilai,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kotakCatatanKlinis(
+    String label,
+    String nilai, {
+    Color? warnaNilai,
+    bool tebalNilai = false,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.grey.withValues(alpha: 0.04),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.grey.withValues(alpha: 0.16)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: Colors.black54,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            nilai.trim().isEmpty ? '-' : nilai,
+            style: TextStyle(
+              fontSize: 13.5,
+              color: warnaNilai,
+              fontWeight: tebalNilai ? FontWeight.w800 : FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

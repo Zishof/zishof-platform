@@ -98,6 +98,10 @@ import '../screens/apotik/beranda_apotik_screen.dart';
 import '../screens/apotik/kasir_apotik_screen.dart';
 import '../screens/apotik/persediaan_apotik_screen.dart';
 import '../screens/apotik/laporan_apotik_screen.dart';
+import '../screens/emedik/member_pasien_poskestren_screen.dart';
+import '../screens/emedik/pelayanan_emr_poskestren_screen.dart';
+import '../screens/emedik/kasir_medis_poskestren_screen.dart';
+import '../screens/dapur/dapur_catering_screen.dart';
 import '../screens/mitrainap/beranda_mitrainap_screen.dart';
 import '../screens/mitrainap/properti_hotel_screen.dart';
 import '../screens/mitrainap/kamar_hotel_screen.dart';
@@ -315,6 +319,10 @@ enum MenuEBisnis {
   kasirApotik,
   persediaanApotik,
   laporanApotik,
+  pendaftaranPoskestren,
+  pelayananEmrPoskestren,
+  kasirMedisPoskestren,
+  dapurCatering,
   berandaMitraInap,
   propertiHotel,
   kamarHotel,
@@ -330,6 +338,16 @@ const _menuKhususApotik = <MenuEBisnis>{
   MenuEBisnis.kasirApotik,
   MenuEBisnis.persediaanApotik,
   MenuEBisnis.laporanApotik,
+};
+
+const _menuKhususEmedik = <MenuEBisnis>{
+  MenuEBisnis.pendaftaranPoskestren,
+  MenuEBisnis.pelayananEmrPoskestren,
+  MenuEBisnis.kasirMedisPoskestren,
+};
+
+const _menuKhususDapur = <MenuEBisnis>{
+  MenuEBisnis.dapurCatering,
 };
 
 /// Seluruh kunci menu farmasi (POS Apotik) + layanan medis (POS eMedik) yang
@@ -638,6 +656,12 @@ bool bolehTampilMenu(MenuEBisnis kunci) {
   if (_menuKhususApotik.contains(kunci) && !AppProductProfile.aktif.isApotik) {
     return false;
   }
+  if (_menuKhususEmedik.contains(kunci) && !AppProductProfile.aktif.isEmedik) {
+    return false;
+  }
+  if (_menuKhususDapur.contains(kunci) && !AppProductProfile.aktif.isDapur) {
+    return false;
+  }
   if (_menuKhususMitraInap.contains(kunci) &&
       !AppProductProfile.aktif.isMitraInap) {
     return false;
@@ -688,6 +712,30 @@ bool bolehTampilMenu(MenuEBisnis kunci) {
     }
     return Sesi.instance.bolehMenuVarianBaru('apotik_laporan') ||
         Sesi.instance.bolehMenuVarianBaru('apotik_narkotika');
+  }
+  if (_menuKhususEmedik.contains(kunci)) {
+    if (!AppProductProfile.aktif.isEmedik) return false;
+    if (Sesi.instance.isAdmin) return true;
+    if (kunci == MenuEBisnis.pendaftaranPoskestren) {
+      return Sesi.instance.bolehMenuVarianBaru('emedik_pendaftaran') ||
+          Sesi.instance.bolehMenuVarianBaru('emedik_kasir');
+    }
+    if (kunci == MenuEBisnis.pelayananEmrPoskestren) {
+      return Sesi.instance.bolehMenuVarianBaru('emedik_pendaftaran') ||
+          Sesi.instance.bolehMenuVarianBaru('emedik_kasir');
+    }
+    return const [
+      'emedik_kasir',
+      'emedik_tagihan',
+      'emedik_deposit',
+      'emedik_penjamin',
+      'emedik_laporan',
+    ].any(Sesi.instance.bolehMenuVarianBaru);
+  }
+  if (_menuKhususDapur.contains(kunci)) {
+    if (!AppProductProfile.aktif.isDapur) return false;
+    if (Sesi.instance.isAdmin) return true;
+    return Sesi.instance.bolehMenuVarianBaru('dapur_catering');
   }
   if (_menuKhususMitraInap.contains(kunci)) {
     if (!AppProductProfile.aktif.isMitraInap) return false;
@@ -947,6 +995,18 @@ const _daftarMenu = <_ItemMenuShell>[
   _ItemMenuShell(
       MenuEBisnis.laporanApotik, Icons.analytics_outlined, 'Laporan Apotik',
       builder: _bangunLaporanApotik),
+  _ItemMenuShell(MenuEBisnis.pendaftaranPoskestren, Icons.how_to_reg_outlined,
+      'Member & Pasien (No. RM)',
+      builder: _bangunPendaftaranPoskestren),
+  _ItemMenuShell(MenuEBisnis.pelayananEmrPoskestren,
+      Icons.medical_information_outlined, 'Rekam Medis (EMR) & Surat',
+      builder: _bangunPelayananEmrPoskestren),
+  _ItemMenuShell(MenuEBisnis.kasirMedisPoskestren,
+      Icons.medical_services_outlined, 'Kasir Medis & Laporan ICD-10',
+      builder: _bangunKasirMedisPoskestren),
+  _ItemMenuShell(MenuEBisnis.dapurCatering, Icons.soup_kitchen_outlined,
+      'Dapur & Catering Pondok',
+      builder: _bangunDapurCatering),
   _ItemMenuShell(MenuEBisnis.berandaMitraInap, Icons.night_shelter_outlined,
       'Dashboard MitraInap',
       builder: _bangunBerandaMitraInap),
@@ -1283,6 +1343,14 @@ const _grupMenu = <_GrupMenuShell>[
     MenuEBisnis.kasirApotik,
     MenuEBisnis.persediaanApotik,
     MenuEBisnis.laporanApotik,
+  ]),
+  _GrupMenuShell('Poskestren & Klinik Medis', [
+    MenuEBisnis.pendaftaranPoskestren,
+    MenuEBisnis.pelayananEmrPoskestren,
+    MenuEBisnis.kasirMedisPoskestren,
+  ]),
+  _GrupMenuShell('Dapur & Catering', [
+    MenuEBisnis.dapurCatering,
   ]),
   _GrupMenuShell('MitraInap', [
     MenuEBisnis.berandaMitraInap,
@@ -1690,6 +1758,13 @@ Widget _bangunKasirApotik(BuildContext c) => const KasirApotikScreen();
 Widget _bangunPersediaanApotik(BuildContext c) =>
     const PersediaanApotikScreen();
 Widget _bangunLaporanApotik(BuildContext c) => const LaporanApotikScreen();
+Widget _bangunPendaftaranPoskestren(BuildContext c) =>
+    const MemberPasienPoskestrenScreen();
+Widget _bangunPelayananEmrPoskestren(BuildContext c) =>
+    const PelayananEmrPoskestrenScreen();
+Widget _bangunKasirMedisPoskestren(BuildContext c) =>
+    const KasirMedisPoskestrenScreen();
+Widget _bangunDapurCatering(BuildContext c) => const DapurCateringScreen();
 Widget _bangunBerandaMitraInap(BuildContext c) =>
     const BerandaMitraInapScreen();
 Widget _bangunPropertiHotel(BuildContext c) => _halamanMitraInap(
@@ -2236,6 +2311,14 @@ String _labelDrawer(MenuEBisnis kunci) {
       return 'Obat & Persediaan';
     case MenuEBisnis.laporanApotik:
       return 'Laporan Apotik';
+    case MenuEBisnis.pendaftaranPoskestren:
+      return 'Member & Pasien (No. RM)';
+    case MenuEBisnis.pelayananEmrPoskestren:
+      return 'Rekam Medis (EMR) & Surat';
+    case MenuEBisnis.kasirMedisPoskestren:
+      return 'Kasir Medis & Laporan ICD-10';
+    case MenuEBisnis.dapurCatering:
+      return 'Dapur & Catering Pondok';
     case MenuEBisnis.berandaMitraInap:
       return 'Dashboard MitraInap';
     case MenuEBisnis.propertiHotel:
@@ -2458,6 +2541,14 @@ MenuEBisnis? _menuDariLabel(String label) {
       return MenuEBisnis.persediaanApotik;
     case 'Laporan Apotik':
       return MenuEBisnis.laporanApotik;
+    case 'Member & Pasien (No. RM)':
+      return MenuEBisnis.pendaftaranPoskestren;
+    case 'Rekam Medis (EMR) & Surat':
+      return MenuEBisnis.pelayananEmrPoskestren;
+    case 'Kasir Medis & Laporan ICD-10':
+      return MenuEBisnis.kasirMedisPoskestren;
+    case 'Dapur & Catering Pondok':
+      return MenuEBisnis.dapurCatering;
     case 'Dashboard MitraInap':
       return MenuEBisnis.berandaMitraInap;
     case 'Properti Hotel':

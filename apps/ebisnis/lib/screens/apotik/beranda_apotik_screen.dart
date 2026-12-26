@@ -11,6 +11,9 @@ import '../../widgets/safe_state.dart';
 import 'kasir_apotik_screen.dart';
 import 'persediaan_apotik_screen.dart';
 import 'laporan_apotik_screen.dart';
+import '../emedik/member_pasien_poskestren_screen.dart';
+import '../emedik/pelayanan_emr_poskestren_screen.dart';
+import '../emedik/kasir_medis_poskestren_screen.dart';
 import 'pos_help.dart';
 import '../../widgets/jejak_galat.dart';
 
@@ -305,6 +308,8 @@ class _BerandaApotikScreenState extends State<BerandaApotikScreen>
   Widget? _layarTujuan(String kunci) {
     switch (kunci) {
       case 'apotik_kasir':
+      case 'apotik_resep':
+      case 'apotik_racikan':
         return const KasirApotikScreen();
       case 'apotik_formularium':
         return const PersediaanApotikScreen(tabAwal: 0);
@@ -316,8 +321,21 @@ class _BerandaApotikScreenState extends State<BerandaApotikScreen>
         return const PersediaanApotikScreen(tabAwal: 3);
       case 'apotik_retur':
         return const PersediaanApotikScreen(tabAwal: 4);
+      case 'apotik_narkotika':
       case 'apotik_laporan':
         return const LaporanApotikScreen();
+      case 'emedik_pendaftaran':
+        return const MemberPasienPoskestrenScreen();
+      case 'emedik_kasir':
+        return const PelayananEmrPoskestrenScreen();
+      case 'emedik_tagihan':
+        return const KasirMedisPoskestrenScreen(tabAwal: 0);
+      case 'emedik_deposit':
+        return const KasirMedisPoskestrenScreen(tabAwal: 1);
+      case 'emedik_penjamin':
+        return const KasirMedisPoskestrenScreen(tabAwal: 2);
+      case 'emedik_laporan':
+        return const KasirMedisPoskestrenScreen(tabAwal: 3);
     }
     return null;
   }
