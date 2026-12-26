@@ -18,7 +18,72 @@ import '../services/sesi.dart';
 /// tidak berebut `heroTag` dengan tombol keranjang milik layar.
 class SiapBantuFab extends StatefulWidget {
   final String judul;
-  const SiapBantuFab({super.key, this.judul = ''});
+  final bool embedDialogMode;
+  final String initialAsk;
+
+  const SiapBantuFab({
+    super.key,
+    this.judul = '',
+    this.embedDialogMode = false,
+    this.initialAsk = '',
+  });
+
+  static _SiapBantuFabState? _activeInstance;
+
+  static String susunPromptNotifikasi(
+    String pesan, {
+    String judul = 'Notifikasi eCanteen',
+  }) {
+    final j = judul.trim();
+    var p = pesan.trim();
+    if (p.length > 1800) {
+      p = '${p.substring(0, 1800)}...';
+    }
+    if (p.isEmpty) {
+      return 'Mohon bantuan Operator Sistem terkait aplikasi kantin ini.';
+    }
+    return 'Mohon jelaskan maksud notifikasi/pesan berikut pada aplikasi kantin ini dan langkah yang harus saya lakukan:\n'
+        '${j.isNotEmpty ? "[$j] " : ""}$p';
+  }
+
+  static void tanyaNotifikasi(
+    BuildContext? context, {
+    required String pesan,
+    String judul = 'Notifikasi eCanteen',
+    GlobalKey<NavigatorState>? fallbackNavigatorKey,
+  }) {
+    final prompt = susunPromptNotifikasi(pesan, judul: judul);
+    final aktif = _activeInstance;
+    if (aktif != null && aktif.mounted) {
+      final rute = ModalRoute.of(aktif.context);
+      if (rute != null && rute.isCurrent) {
+        aktif._bukaDenganPertanyaan(prompt);
+        return;
+      }
+    }
+    BuildContext? navCtx;
+    if (context != null) {
+      final nav = Navigator.maybeOf(context, rootNavigator: true);
+      navCtx = nav?.overlay?.context ?? context;
+    }
+    navCtx ??= fallbackNavigatorKey?.currentState?.overlay?.context ??
+        fallbackNavigatorKey?.currentContext;
+    if (navCtx == null) return;
+    showDialog<void>(
+      context: navCtx,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.all(16),
+        alignment: Alignment.bottomRight,
+        child: SiapBantuFab(
+          judul: aktif?.widget.judul ?? judul,
+          embedDialogMode: true,
+          initialAsk: prompt,
+        ),
+      ),
+    );
+  }
 
   @override
   State<SiapBantuFab> createState() => _SiapBantuFabState();
@@ -41,16 +106,33 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
   @override
   void initState() {
     super.initState();
+    if (!widget.embedDialogMode) {
+      SiapBantuFab._activeInstance = this;
+    } else {
+      _buka = true;
+    }
     _pesan.add(const _SbPesan(
       dariBot: true,
       teks: 'Halo! Saya *Operator Sistem* — siap membantu seputar aplikasi '
           'kantin dengan **Data Riil Database**: belanja, keranjang, saldo, '
           'pesanan, dan pembayaran QR.',
     ));
+    if (widget.embedDialogMode) {
+      _aturPolling(true);
+      final tanyaAwal = widget.initialAsk.trim();
+      if (tanyaAwal.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _kirimAtauIsiNotifikasi(tanyaAwal);
+        });
+      }
+    }
   }
 
   @override
   void dispose() {
+    if (identical(SiapBantuFab._activeInstance, this)) {
+      SiapBantuFab._activeInstance = null;
+    }
     _pollTimer?.cancel();
     _kontrol.dispose();
     _gulir.dispose();
@@ -148,6 +230,31 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
     return baris.join('\n');
   }
 
+  Future<void> _bukaDenganPertanyaan(String prompt) async {
+    setState(() => _buka = true);
+    _aturPolling(true);
+    await _kirimAtauIsiNotifikasi(prompt);
+  }
+
+  Future<void> _kirimAtauIsiNotifikasi(String prompt) async {
+    final bersih = prompt.trim();
+    if (bersih.isEmpty) return;
+    if (_uriAsisten() == null) {
+      setState(() {
+        _kontrol.text = bersih;
+        _pesan.add(_SbPesan(dariBot: false, teks: bersih));
+        _pesan.add(const _SbPesan(
+          dariBot: true,
+          teks: 'Pertanyaan notifikasi sudah dimuat ke *Operator Sistem*. '
+              'Pastikan alamat server sudah diatur untuk menerima jawaban berbasis Data Riil Database.',
+        ));
+      });
+      _gulirKeBawah();
+      return;
+    }
+    await _kirim(bersih);
+  }
+
   Future<void> _bukaPanel() async {
     setState(() => _buka = true);
     _aturPolling(true);
@@ -156,6 +263,10 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
 
   void _tutupPanel() {
     _aturPolling(false);
+    if (widget.embedDialogMode) {
+      Navigator.of(context).maybePop();
+      return;
+    }
     setState(() => _buka = false);
   }
 
@@ -487,6 +598,18 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.embedDialogMode) {
+      return Material(
+        elevation: 16,
+        borderRadius: BorderRadius.circular(16),
+        color: Colors.white,
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400, maxHeight: 540),
+          child: SizedBox(width: 360, child: _panelObrolan()),
+        ),
+      );
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
@@ -875,6 +998,108 @@ class _SbPesan {
     this.dariAdmin = false,
     this.liveDb = false,
   });
+}
+
+/// Pembungkus [ScaffoldMessenger] global eCanteen yang menyematkan tombol
+/// **"Tanya / Bantuan"** menuju popup *Operator Sistem* pada setiap [SnackBar].
+class OperatorSistemScaffoldMessenger extends ScaffoldMessenger {
+  final GlobalKey<NavigatorState>? navigatorKey;
+
+  const OperatorSistemScaffoldMessenger({
+    super.key,
+    required super.child,
+    this.navigatorKey,
+  });
+
+  static String ekstrakTeksWidget(Widget widget) {
+    if (widget is Text) {
+      return (widget.data ?? widget.textSpan?.toPlainText() ?? '').trim();
+    }
+    if (widget is RichText) {
+      return widget.text.toPlainText().trim();
+    }
+    if (widget is SelectableText) {
+      return (widget.data ?? widget.textSpan?.toPlainText() ?? '').trim();
+    }
+    if (widget is SingleChildRenderObjectWidget && widget.child != null) {
+      return ekstrakTeksWidget(widget.child!);
+    }
+    if (widget is ProxyWidget) {
+      return ekstrakTeksWidget(widget.child);
+    }
+    if (widget is MultiChildRenderObjectWidget) {
+      final bagian = <String>[];
+      for (final c in widget.children) {
+        final t = ekstrakTeksWidget(c);
+        if (t.isNotEmpty) bagian.add(t);
+      }
+      return bagian.join(' ').trim();
+    }
+    return '';
+  }
+
+  @override
+  ScaffoldMessengerState createState() =>
+      _OperatorSistemScaffoldMessengerState();
+}
+
+class _OperatorSistemScaffoldMessengerState extends ScaffoldMessengerState {
+  @override
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showSnackBar(
+    SnackBar snackBar, {
+    AnimationStyle? snackBarAnimationStyle,
+  }) {
+    if (snackBar.action == null) {
+      final teks =
+          OperatorSistemScaffoldMessenger.ekstrakTeksWidget(snackBar.content);
+      if (teks.isNotEmpty && teks != 'Jawaban berhasil disalin') {
+        final navKey =
+            (widget as OperatorSistemScaffoldMessenger).navigatorKey;
+        final durasi = snackBar.duration < const Duration(seconds: 4)
+            ? const Duration(seconds: 5)
+            : snackBar.duration;
+        final diperkaya = SnackBar(
+          key: snackBar.key,
+          content: snackBar.content,
+          backgroundColor: snackBar.backgroundColor,
+          elevation: snackBar.elevation,
+          margin: snackBar.margin,
+          padding: snackBar.padding,
+          width: snackBar.width,
+          shape: snackBar.shape,
+          hitTestBehavior: snackBar.hitTestBehavior,
+          behavior: snackBar.behavior,
+          actionOverflowThreshold: snackBar.actionOverflowThreshold,
+          showCloseIcon: snackBar.showCloseIcon,
+          closeIconColor: snackBar.closeIconColor,
+          duration: durasi,
+          animation: snackBar.animation,
+          onVisible: snackBar.onVisible,
+          dismissDirection: snackBar.dismissDirection,
+          clipBehavior: snackBar.clipBehavior,
+          action: SnackBarAction(
+            label: 'Tanya / Bantuan',
+            onPressed: () {
+              SiapBantuFab.tanyaNotifikasi(
+                null,
+                pesan: teks,
+                judul: 'Notifikasi eCanteen',
+                fallbackNavigatorKey: navKey,
+              );
+            },
+          ),
+        );
+        return super.showSnackBar(
+          diperkaya,
+          snackBarAnimationStyle: snackBarAnimationStyle,
+        );
+      }
+    }
+    return super.showSnackBar(
+      snackBar,
+      snackBarAnimationStyle: snackBarAnimationStyle,
+    );
+  }
 }
 
 /// Indikator ketik beranimasi "Operator Sistem sedang menyusun jawaban...":

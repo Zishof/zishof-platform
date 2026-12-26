@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/app_colors.dart';
 import 'safe_state.dart';
+import 'siap_bantu_fab.dart';
 
 /// Komponen bersama gaya desain baru (lihat [AppColors]) -- kartu KPI ikon
 /// berwarna, badge status pil, dan pembungkus kartu section. Dipakai layar
@@ -604,6 +605,40 @@ class AppInfoBanner extends StatelessWidget {
                   style: TextStyle(fontSize: 12, height: 1.35, color: color),
                 ),
                 if (adaDetail) AppDetailGalat(detail: detail!.trim()),
+                const SizedBox(height: 6),
+                InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: () => SiapBantuFab.tanyaNotifikasi(
+                    context,
+                    judul: 'Informasi Halaman POS',
+                    pesan: text,
+                  ),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEFF6FF),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: const Color(0xFF93C5FD)),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.support_agent_rounded,
+                            size: 14, color: Color(0xFF1E40AF)),
+                        SizedBox(width: 4),
+                        Text(
+                          'Tanya / Bantuan',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF1E40AF),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -2002,12 +2037,52 @@ class _AppCrudDialogActionsState extends State<AppCrudDialogActions> {
                 border:
                     Border.all(color: AppColors.danger.withValues(alpha: 0.35)),
               ),
-              child: Text(
-                _galat!,
-                style: const TextStyle(
-                    color: AppColors.danger,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _galat!,
+                    style: const TextStyle(
+                        color: AppColors.danger,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 6),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => SiapBantuFab.tanyaNotifikasi(
+                      context,
+                      judul: 'Kendala Simpan Data',
+                      pesan: _galat!,
+                    ),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: const Color(0xFF93C5FD)),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.support_agent_rounded,
+                              size: 14, color: Color(0xFF1E40AF)),
+                          SizedBox(width: 4),
+                          Text(
+                            'Tanya / Bantuan',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF1E40AF),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 8),

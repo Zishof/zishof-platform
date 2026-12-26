@@ -46,4 +46,53 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Tombol Tanya / Bantuan pada SnackBar dan Dialog membuka popup Operator Sistem beserta isi notifikasinya',
+    (tester) async {
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navKey,
+          builder: (ctx, child) => OperatorSistemScaffoldMessenger(
+            navigatorKey: navKey,
+            child: child ?? const SizedBox.shrink(),
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Stok barang kurang dari minimum.'),
+                    ),
+                  );
+                },
+                child: const Text('Picu Notifikasi'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Picu Notifikasi'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Tanya / Bantuan'), findsOneWidget);
+
+      await tester.tap(find.text('Tanya / Bantuan'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Operator Sistem'), findsOneWidget);
+      expect(
+        find.textContaining('Stok barang kurang dari minimum.'),
+        findsAtLeastNWidgets(1),
+      );
+
+      await tester.tap(find.byTooltip('Tutup'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

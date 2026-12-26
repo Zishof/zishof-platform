@@ -26,10 +26,12 @@ import 'services/prefs_guard.dart';
 import 'services/pengaturan_sesi_lokal.dart';
 import 'services/transaksi_outbox_service.dart';
 import 'services/server_config.dart';
+import 'package:core_ui/core_ui.dart';
 import 'theme/app_theme.dart';
 import 'app_setting.dart';
 import 'widgets/app_shell.dart';
 import 'widgets/safe_state.dart';
+import 'widgets/siap_bantu_fab.dart';
 
 /// <h3>Bootstrap bersama semua entrypoint varian (PERINTAH_MASTER §4.1).</h3>
 ///
@@ -250,12 +252,24 @@ class _EBisnisAppState extends State<EBisnisApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    DialogKesalahan.onTanyaBantuan = (ctx, judul, pesan) {
+      SiapBantuFab.tanyaNotifikasi(
+        ctx,
+        judul: judul,
+        pesan: pesan,
+        fallbackNavigatorKey: kunciNavigatorUtama,
+      );
+    };
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: AppThemeController.instance.mode,
       builder: (context, mode, _) => ValueListenableBuilder<AppThemeWarna>(
         valueListenable: AppThemeController.instance.warna,
         builder: (context, _, __) => MaterialApp(
           navigatorKey: kunciNavigatorUtama,
+          builder: (ctx, child) => OperatorSistemScaffoldMessenger(
+            navigatorKey: kunciNavigatorUtama,
+            child: child ?? const SizedBox.shrink(),
+          ),
           title: AppProductProfile.aktif.namaAplikasi,
           debugShowCheckedModeBanner: false,
           scrollBehavior: const MaterialScrollBehavior().copyWith(

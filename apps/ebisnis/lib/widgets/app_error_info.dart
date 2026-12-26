@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'siap_bantu_fab.dart';
+
 /// Panduan operasional wajib untuk penolakan API.
 ///
 /// Server adalah sumber alasan bisnis, tetapi beberapa versi server lama hanya
@@ -341,6 +343,24 @@ class AppErrorPanel extends StatelessWidget {
           ...info.solusi.map((s) => Padding(
               padding: const EdgeInsets.only(top: 3), child: Text('• $s'))),
         ],
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            onPressed: () => SiapBantuFab.tanyaNotifikasi(
+              context,
+              judul: info.judul,
+              pesan: '${info.pesan} (Kode referensi: ${info.kodeReferensi})',
+            ),
+            icon: const Icon(Icons.support_agent_rounded, size: 16),
+            label: const Text('Tanya / Bantuan'),
+            style: OutlinedButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              textStyle:
+                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ),
         Theme(
           data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
           child: ExpansionTile(
@@ -386,15 +406,26 @@ Future<void> tampilkanKesalahan(BuildContext context, Object error,
       : AppErrorInfo.dari(error, aktivitas: aktivitas);
   return showDialog<void>(
     context: context,
-    builder: (_) => AlertDialog(
+    builder: (dialogCtx) => AlertDialog(
       title: const Text('Ada kendala'),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
         child: SingleChildScrollView(child: AppErrorPanel(info: info)),
       ),
+      actionsAlignment: MainAxisAlignment.spaceBetween,
       actions: [
+        OutlinedButton.icon(
+          onPressed: () => SiapBantuFab.tanyaNotifikasi(
+            dialogCtx,
+            judul: info.judul,
+            pesan: '${info.pesan} (Kode referensi: ${info.kodeReferensi})',
+          ),
+          icon: const Icon(Icons.support_agent_rounded, size: 17),
+          label: const Text('Tanya / Bantuan'),
+        ),
         TextButton(
-            onPressed: () => Navigator.pop(context), child: const Text('Tutup'))
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Tutup'))
       ],
     ),
   );

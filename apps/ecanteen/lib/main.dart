@@ -6,6 +6,10 @@ import 'screens/beranda_screen.dart';
 import 'screens/login_screen.dart';
 import 'services/server_config.dart';
 import 'services/sesi.dart';
+import 'widgets/siap_bantu_fab.dart';
+
+final GlobalKey<NavigatorState> kunciNavigatorEcanteen =
+    GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +31,11 @@ class ECanteenApp extends StatelessWidget {
       primary: AppColors.primary,
     );
     return MaterialApp(
+      navigatorKey: kunciNavigatorEcanteen,
+      builder: (ctx, child) => OperatorSistemScaffoldMessenger(
+        navigatorKey: kunciNavigatorEcanteen,
+        child: child ?? const SizedBox.shrink(),
+      ),
       title: AppConfig.namaAplikasi,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(

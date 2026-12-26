@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../services/api_client.dart';
+import '../widgets/siap_bantu_fab.dart';
 import '../services/sesi.dart';
 import '../widgets/app_shell.dart';
 import '../widgets/format.dart';
@@ -124,14 +125,31 @@ class _TopupScreenState extends State<TopupScreen> {
             ),
           ],
         ),
+        actionsAlignment: MainAxisAlignment.spaceBetween,
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
+          OutlinedButton.icon(
+            onPressed: () => SiapBantuFab.tanyaNotifikasi(
+              context,
+              judul: 'Konfirmasi Topup',
+              pesan:
+                  'Konfirmasi Topup nominal ${rupiah(nominal)}, biaya admin ${rupiah(_biayaAdmin)}, total bayar ${rupiah(total)}. Saldo baru masuk setelah pembayaran berhasil dikonfirmasi oleh bank/gateway.',
+            ),
+            icon: const Icon(Icons.support_agent_rounded, size: 16),
+            label: const Text('Tanya / Bantuan'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Buat Tagihan'),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Batal'),
+              ),
+              const SizedBox(width: 6),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Buat Tagihan'),
+              ),
+            ],
           ),
         ],
       ),

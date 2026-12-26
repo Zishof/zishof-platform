@@ -43,6 +43,11 @@ import 'package:flutter/services.dart';
 class DialogKesalahan {
   const DialogKesalahan._();
 
+  /// Kait global menuju popup "Operator Sistem" untuk tombol "Tanya / Bantuan"
+  /// pada seluruh dialog kesalahan aplikasi (ebisnis, ecanteen, dsb.).
+  static void Function(BuildContext context, String judul, String pesan)?
+      onTanyaBantuan;
+
   /// Kode rujukan singkat untuk satu kejadian, dicetak di muka DAN di dalam detail
   /// sehingga laporan pengguna dapat dicocokkan dengan catatan di sisi server.
   static String buatKodeRujukan() {
@@ -342,7 +347,20 @@ class _IsiDialogKesalahanState extends State<_IsiDialogKesalahan> {
           ),
         ),
       ),
+      actionsAlignment: DialogKesalahan.onTanyaBantuan != null
+          ? MainAxisAlignment.spaceBetween
+          : MainAxisAlignment.end,
       actions: <Widget>[
+        if (DialogKesalahan.onTanyaBantuan != null)
+          OutlinedButton.icon(
+            onPressed: () => DialogKesalahan.onTanyaBantuan!(
+              context,
+              widget.judul,
+              '${widget.ringkasan} (Kode rujukan: ${widget.kodeRujukan})',
+            ),
+            icon: const Icon(Icons.support_agent_rounded, size: 17),
+            label: const Text('Tanya / Bantuan'),
+          ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Tutup'),

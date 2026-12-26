@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../services/api_client.dart';
+import '../widgets/siap_bantu_fab.dart';
 import '../widgets/format.dart';
 import '../widgets/panel_galat.dart';
 import '../widgets/app_shell.dart';
@@ -59,13 +60,30 @@ class _PesananScreenState extends State<PesananScreen> {
         content: Text(
             'Pesanan di ${pesanan['pedagang'] ?? 'toko ini'} akan dihapus dan '
             'tidak dapat dikembalikan.'),
+        actionsAlignment: MainAxisAlignment.spaceBetween,
         actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Tidak')),
-          FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Ya, batalkan')),
+          OutlinedButton.icon(
+            onPressed: () => SiapBantuFab.tanyaNotifikasi(
+              ctx,
+              judul: 'Batalkan pesanan?',
+              pesan:
+                  'Pesanan di ${pesanan['pedagang'] ?? 'toko ini'} akan dihapus dan tidak dapat dikembalikan.',
+            ),
+            icon: const Icon(Icons.support_agent_rounded, size: 16),
+            label: const Text('Tanya / Bantuan'),
+          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  child: const Text('Tidak')),
+              const SizedBox(width: 6),
+              FilledButton(
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: const Text('Ya, batalkan')),
+            ],
+          ),
         ],
       ),
     );
