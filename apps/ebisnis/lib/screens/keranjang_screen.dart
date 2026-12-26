@@ -2694,7 +2694,9 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
       final payload = payloadBayarAman(
         _buatPayload(kodeUnik, waktu, sertakanStatusPelayanan: true),
         melanjutkanDraft: widget.draftIdSumber != null,
+        buktiVerifikasi: buktiBiometrik,
       );
+      payload.addAll(buktiBiometrik);
       String kodeSesiKas = '';
       try {
         final sesiKasLokal = await CoreDb.instance.sesiKasAktif();
