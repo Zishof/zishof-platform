@@ -4,8 +4,10 @@ import 'package:pdf/widgets.dart' as pw;
 
 /// PDF dan format spooler harus memakai ukuran kertas thermal yang sama.
 Future<(pw.Document, PdfPageFormat)> buatPdfLaporanTutupKas(
-    Map<String, dynamic> laporan,
-    {required double lebarMm}) async {
+  Map<String, dynamic> laporan, {
+  required double lebarMm,
+  bool shiftBerjalan = false,
+}) async {
   final rupiah =
       NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
   num angka(String key) => laporan[key] is num ? laporan[key] as num : 0;
@@ -14,6 +16,13 @@ Future<(pw.Document, PdfPageFormat)> buatPdfLaporanTutupKas(
       .whereType<Map>()
       .map((e) => Map<String, dynamic>.from(e))
       .toList();
+  final mutasiKas = ((laporan['daftarMutasiKas'] as List?) ?? const [])
+      .whereType<Map>()
+      .map((e) => Map<String, dynamic>.from(e))
+      .toList();
+  final kasMasuk = angka('kasMasuk');
+  final kasKeluar =
+      laporan.containsKey('kasKeluar') ? angka('kasKeluar') : angka('biaya');
   final lebar = lebarMm * PdfPageFormat.mm;
   final dokumen = pw.Document();
 
@@ -74,7 +83,8 @@ Future<(pw.Document, PdfPageFormat)> buatPdfLaporanTutupKas(
     build: (_) =>
         pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
       pw.Center(
-          child: pw.Text('LAPORAN TUTUP KAS',
+          child: pw.Text(
+              shiftBerjalan ? 'LAPORAN SHIFT' : 'LAPORAN TUTUP KAS',
               style:
                   pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold))),
       pw.Center(
@@ -85,18 +95,39 @@ Future<(pw.Document, PdfPageFormat)> buatPdfLaporanTutupKas(
           style: pw.TextStyle(fontSize: ukuranFont)),
       pw.Text('Buka  : ${teks('waktuBuka')}',
           style: pw.TextStyle(fontSize: ukuranFont)),
-      pw.Text('Tutup : ${teks('waktuTutup')}',
+      pw.Text('${shiftBerjalan ? 'Cetak' : 'Tutup'} : ${teks('waktuTutup')}',
           style: pw.TextStyle(fontSize: ukuranFont)),
+      pw.Divider(thickness: 0.5),
+      baris('Produk Terjual', angka('produkTerjualQty').round().toString()),
+      baris('Produk Refund', angka('produkRefundQty').round().toString()),
       pw.Divider(thickness: 0.5),
       baris('Modal Awal', rupiah.format(angka('modalAwal'))),
       baris('Penjualan Tunai', rupiah.format(angka('penjualanTunai'))),
-      baris('Kas Seharusnya', rupiah.format(angka('kasSeharusnya'))),
-      baris('Jumlah Kas Tunai', rupiah.format(angka('jumlahKasTunai'))),
-      baris('Selisih', rupiah.format(angka('selisih')), tebal: true),
+      if (angka('returTunai') > 0)
+        baris('Retur Tunai', rupiah.format(angka('returTunai'))),
+      baris('Kas Masuk (${angka('jumlahKasMasuk')}x)', rupiah.format(kasMasuk)),
+      baris(
+          'Kas Keluar (${laporan.containsKey('jumlahKasKeluar') ? angka('jumlahKasKeluar') : angka('jumlahBiaya')}x)',
+          rupiah.format(kasKeluar)),
+      baris('Kas Seharusnya', rupiah.format(angka('kasSeharusnya')),
+          tebal: true),
+      if (!shiftBerjalan) ...[
+        baris('Jumlah Kas Tunai', rupiah.format(angka('jumlahKasTunai'))),
+        baris('Selisih', rupiah.format(angka('selisih')), tebal: true),
+      ],
+      if (mutasiKas.isNotEmpty) ...[
+        pw.Divider(thickness: 0.5),
+        pw.Text('KAS KELUAR / KAS MASUK',
+            style: pw.TextStyle(
+                fontSize: ukuranFont, fontWeight: pw.FontWeight.bold)),
+        ...mutasiKas.map((mk) => baris(
+              '${(mk['jenis']?.toString().toUpperCase() == 'MASUK') ? '+' : '-'} ${mk['kategori'] ?? '-'}${(mk['keterangan']?.toString().trim().isNotEmpty ?? false) ? ' (${mk['keterangan']})' : ''}',
+              rupiah.format(mk['nominal'] ?? 0),
+            )),
+      ],
       pw.Divider(thickness: 0.5),
+      baris('Non-Tunai', rupiah.format(angka('penjualanNonTunai'))),
       baris('Retur Penjualan', rupiah.format(angka('returPenjualan'))),
-      baris('Biaya (${angka('jumlahBiaya')}x)', rupiah.format(angka('biaya'))),
-      pw.Divider(thickness: 0.5),
       baris('Piutang (${angka('jumlahTransaksiPiutang')}x)',
           rupiah.format(angka('piutang'))),
       pw.Divider(thickness: 0.5),
@@ -113,7 +144,7 @@ Future<(pw.Document, PdfPageFormat)> buatPdfLaporanTutupKas(
       pw.Divider(thickness: 0.5),
       baris('Jumlah Transaksi', angka('jumlahTransaksi').toString(),
           tebal: true),
-      baris('Total Transaksi', rupiah.format(angka('totalTransaksi')),
+      baris('Total Penjualan', rupiah.format(angka('totalTransaksi')),
           tebal: true),
     ]),
   ));

@@ -327,10 +327,11 @@ class BluetoothPrinterService {
     return out.takeBytes();
   }
 
-  /// Menghasilkan byte ESC/POS untuk Laporan Tutup Kas pada Tablet Bluetooth.
+  /// Menghasilkan byte ESC/POS untuk Laporan Shift Berjalan / Laporan Tutup Kas pada Tablet Bluetooth.
   static Uint8List buatBytesLaporanTutupKas(
     Map<String, dynamic> laporan, {
     required double lebarKertasMm,
+    bool shiftBerjalan = false,
   }) {
     final cols = lebarKertasMm <= 58 ? 32 : 42;
     const codec = Latin1Codec(allowInvalid: true);
@@ -356,21 +357,51 @@ class BluetoothPrinterService {
       cmd([0x1B, 0x45, 0x00]);
     }
 
+    final judul = shiftBerjalan ? 'LAPORAN SHIFT' : 'LAPORAN TUTUP KAS';
+    final kasMasuk = angka('kasMasuk');
+    final kasKeluar =
+        laporan.containsKey('kasKeluar') ? angka('kasKeluar') : angka('biaya');
+
     cmd([0x1B, 0x40, 0x1B, 0x74, 0x00]);
     cmd([0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01]);
-    line(teks('namaToko').isEmpty ? 'LAPORAN TUTUP KAS' : teks('namaToko'));
-    line('LAPORAN TUTUP KAS');
+    line(teks('namaToko').isEmpty ? judul : teks('namaToko'));
+    line(judul);
     cmd([0x1B, 0x45, 0x00, 0x1B, 0x61, 0x00]);
     line('-' * cols);
     line('Kasir : ${teks('namaKasir')}');
     line('Buka  : ${teks('waktuBuka')}');
-    line('Tutup : ${teks('waktuTutup')}');
+    line('${shiftBerjalan ? 'Cetak' : 'Tutup'} : ${teks('waktuTutup')}');
+    line('-' * cols);
+    pair('Produk Terjual', '${angka('produkTerjualQty').round()}');
+    pair('Produk Refund', '${angka('produkRefundQty').round()}');
     line('-' * cols);
     pair('Modal Awal', _fmtRp.format(angka('modalAwal')));
     pair('Penjualan Tunai', _fmtRp.format(angka('penjualanTunai')));
-    pair('Kas Seharusnya', _fmtRp.format(angka('kasSeharusnya')));
-    pair('Kas Fisik Tunai', _fmtRp.format(angka('jumlahKasTunai')));
-    pair('Selisih', _fmtRp.format(angka('selisih')), bold: true);
+    if (angka('returTunai') > 0) {
+      pair('Retur Tunai', _fmtRp.format(angka('returTunai')));
+    }
+    pair('Kas Masuk', _fmtRp.format(kasMasuk));
+    pair('Kas Keluar', _fmtRp.format(kasKeluar));
+    pair('Kas Seharusnya', _fmtRp.format(angka('kasSeharusnya')), bold: true);
+    if (!shiftBerjalan) {
+      pair('Kas Fisik Tunai', _fmtRp.format(angka('jumlahKasTunai')));
+      pair('Selisih', _fmtRp.format(angka('selisih')), bold: true);
+    }
+    final mutasi = ((laporan['daftarMutasiKas'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    if (mutasi.isNotEmpty) {
+      line('-' * cols);
+      line('KAS KELUAR / KAS MASUK');
+      for (final mk in mutasi) {
+        final masuk = mk['jenis']?.toString().toUpperCase() == 'MASUK';
+        final kat = _bersihAscii('${mk['kategori'] ?? '-'}');
+        final ket = _bersihAscii('${mk['keterangan'] ?? ''}');
+        pair('${masuk ? '+' : '-'} $kat${ket.isEmpty ? '' : ' ($ket)'}',
+            _fmtRp.format(mk['nominal'] ?? 0));
+      }
+    }
     line('-' * cols);
     final metode = ((laporan['metodePembayaran'] as List?) ?? const [])
         .whereType<Map>()
@@ -382,7 +413,7 @@ class BluetoothPrinterService {
     }
     if (metode.isNotEmpty) line('-' * cols);
     pair('Jml Transaksi', '${angka('jumlahTransaksi')}', bold: true);
-    pair('Total Transaksi', _fmtRp.format(angka('totalTransaksi')), bold: true);
+    pair('Total Penjualan', _fmtRp.format(angka('totalTransaksi')), bold: true);
     cmd([0x1B, 0x64, 0x04]);
     cmd([0x1D, 0x56, 0x42, 0x00]);
     return out.takeBytes();

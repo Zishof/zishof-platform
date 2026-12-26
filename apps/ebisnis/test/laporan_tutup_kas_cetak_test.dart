@@ -16,6 +16,26 @@ void main() {
       final (document, format) = await buatPdfLaporanTutupKas({
         'namaToko': 'Toko Uji',
         'namaKasir': 'Kasir Uji',
+        'produkTerjualQty': 45,
+        'produkRefundQty': 0,
+        'kasMasuk': 15000,
+        'kasKeluar': 9000,
+        'jumlahKasMasuk': 1,
+        'jumlahKasKeluar': 1,
+        'daftarMutasiKas': [
+          {
+            'jenis': 'KELUAR',
+            'kategori': 'Transportasi / Kurir (Lalamove/Ojol)',
+            'keterangan': 'Lalamove',
+            'nominal': 9000,
+          },
+          {
+            'jenis': 'MASUK',
+            'kategori': 'Tambahan Modal Kas Kecil',
+            'keterangan': 'Kas kecil',
+            'nominal': 15000,
+          },
+        ],
         'penjualanTunai': 123456789,
         'selisih': -99999999,
         'metodePembayaran': List.generate(

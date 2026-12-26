@@ -1262,10 +1262,11 @@ class _KasirScreenState extends State<KasirScreen> {
     }
   }
 
-  /// Menutup paksa sesi kas yang masih terbuka pada perangkat lain/lain orang
-  /// (khusus SUPERVISOR/ADMIN toko). Dipakai ketika kasir yang membuka sesi
-  /// sudah pulang / perangkat asal hilang, sehingga kasir pengganti tidak
-  /// terblokir "Kas Aktif di Perangkat Lain".
+  /// Menutup paksa sesi kas yang masih terbuka pada perangkat lain/kasir lain.
+  /// Mendukung eksekusi langsung oleh Supervisor/Admin toko, maupun otorisasi
+  /// kredensial Supervisor saat tablet sedang login menggunakan akun kasir shift
+  /// berikutnya (mis. pergantian shift Niken / Hendar ketika kasir sebelumnya
+  /// lupa menutup kas).
   Future<void> _tutupPaksaSesiKasLain() async {
     try {
       final status = await ApiClient.instance.aksi('sesi_kas_status', {
@@ -1275,51 +1276,154 @@ class _KasirScreenState extends State<KasirScreen> {
       });
       final kodeSesi =
           '${status['kodeSesiKas'] ?? status['kode'] ?? ''}'.trim();
-      if (kodeSesi.isEmpty) {
+      final idSesi = status['idSesiLain'] ?? status['idSesiKas'];
+      final adaSesiAktif = kodeSesi.isNotEmpty ||
+          idSesi != null ||
+          status['sesiDiPerangkatLain'] == true ||
+          status['terbuka'] == true;
+      if (!adaSesiAktif) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text('Kode sesi kas aktif tidak ditemukan.')));
+              content: Text('Tidak ditemukan sesi kas aktif untuk ditutup.')));
         }
         return;
       }
       if (!mounted) return;
-      final ya = await showDialog<bool>(
-        context: context,
-        builder: (d) => AlertDialog(
-          title: const Text('Tutup paksa sesi kas?'),
-          content: Text(
-              'Sesi kas ${status['kasirNama'] ?? 'kasir lain'} akan ditutup '
-              'dari perangkat ini sebagai SUPERVISOR. Tindakan ini tercatat '
-              'di keterangan sesi.\n\nKode sesi: $kodeSesi'),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.of(d).pop(false),
-                child: const Text('Batal')),
-            TextButton(
-                onPressed: () => Navigator.of(d).pop(true),
-                child: const Text('Tutup Paksa')),
-          ],
-        ),
-      );
-      if (ya != true) return;
-      await ApiClient.instance.aksi('sesi_kas_tutup', {
+      final namaKasirSesi =
+          '${status['kasirNamaLain'] ?? status['kasirNama'] ?? 'kasir sebelumnya'}';
+      final kasEstimasi = ((status['kasSaatIniLain'] ?? status['kasSaatIni']) as num?)?.toDouble() ?? 0;
+      final labelKode = kodeSesi.isNotEmpty
+          ? 'Kode sesi: $kodeSesi'
+          : (idSesi != null ? 'ID sesi: #$idSesi' : 'Sesi aktif perangkat/toko');
+      final adalahSupervisorLangsung = status['bolehTutupPaksaLangsung'] == true ||
+          Sesi.instance.supervisorPedagang ||
+          Sesi.instance.isAdmin ||
+          Sesi.instance.bolehKelola;
+
+      final spvUserCtrl = TextEditingController();
+      final spvPassCtrl = TextEditingController();
+      final uangFisikCtrl =
+          TextEditingController(text: kasEstimasi.round().toString());
+
+      Map<String, String>? hasilDialog;
+      try {
+        hasilDialog = await showDialog<Map<String, String>>(
+          context: context,
+          builder: (d) => AlertDialog(
+            title: const Text('Tutup Paksa Sesi Kas'),
+            content: SizedBox(
+              width: 360,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Sesi kas milik $namaKasirSesi akan ditutup agar shift baru dapat dimulai. '
+                      'Tindakan ini dicatat di jejak audit sesi.\n\n$labelKode',
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: uangFisikCtrl,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: InputDecoration(
+                        labelText: 'Uang Fisik Tunai di Laci (Rp)',
+                        helperText:
+                            'Kas seharusnya tercatat: ${_formatRupiah.format(kasEstimasi)}',
+                        isDense: true,
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                    if (!adalahSupervisorLangsung) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Verifikasi Akun Supervisor Outlet:',
+                        style: TextStyle(
+                            fontSize: 12.5, fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: spvUserCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Username Supervisor',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: spvPassCtrl,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Password Supervisor',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.of(d).pop(),
+                  child: const Text('Batal')),
+              FilledButton(
+                  onPressed: () => Navigator.of(d).pop({
+                        'uangFisik': uangFisikCtrl.text.trim(),
+                        'spvUser': spvUserCtrl.text.trim(),
+                        'spvPass': spvPassCtrl.text,
+                      }),
+                  child: const Text('Tutup Paksa Sesi')),
+            ],
+          ),
+        );
+      } finally {
+        spvUserCtrl.dispose();
+        spvPassCtrl.dispose();
+        uangFisikCtrl.dispose();
+      }
+      if (hasilDialog == null) return;
+      if (!adalahSupervisorLangsung &&
+          (hasilDialog['spvUser']!.isEmpty ||
+              hasilDialog['spvPass']!.isEmpty)) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text(
+                  'Masukkan username dan password Supervisor untuk menutup paksa sesi.')));
+        }
+        return;
+      }
+      final uangFisikPaksa =
+          double.tryParse(hasilDialog['uangFisik'] ?? '') ?? kasEstimasi;
+      final payloadPaksa = <String, dynamic>{
         'id_toko': Sesi.instance.tokoId,
-        'kode': kodeSesi,
+        if (kodeSesi.isNotEmpty) 'kode': kodeSesi,
+        if (idSesi != null) 'id_sesi': idSesi,
         'id_perangkat': IdentitasMesin.instance.idMesin,
         'nama_perangkat': IdentitasMesin.instance.namaMesin,
-        'uang_fisik': (status['kasSaatIni'] as num?)?.toDouble() ?? 0,
-        'keterangan': 'Ditutup paksa oleh supervisor dari perangkat lain.',
+        'uang_fisik': uangFisikPaksa,
+        'keterangan': 'Ditutup paksa atas persetujuan Supervisor untuk pergantian shift.',
         'tutup_paksa': true,
-      });
+        if (!adalahSupervisorLangsung) ...{
+          'supervisor_user_id': hasilDialog['spvUser'],
+          'supervisor_password': hasilDialog['spvPass'],
+        },
+      };
+      await ApiClient.instance.aksi('sesi_kas_tutup', payloadPaksa);
       await _periksaSesiKas();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Sesi kas berhasil ditutup paksa.')));
+            content: Text(
+                'Sesi kas sebelumnya berhasil ditutup. Silakan buka kas untuk shift baru.')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('$e')));
+        await tampilkanKesalahan(context, e is ApiException ? e.info : e,
+            aktivitas: 'menutup paksa sesi kas');
       }
     }
   }
@@ -1505,6 +1609,9 @@ class _KasirScreenState extends State<KasirScreen> {
       builder: (_) => _DialogTutupKas(
         status: status!,
         bolehKoreksiNominal: Sesi.instance.bolehKelola,
+        onMutasiBerubah: () {
+          unawaited(_muatKasSaatIni());
+        },
       ),
     );
     if (hasilTutup == null) return;
@@ -4120,45 +4227,44 @@ class _OverlayBukaKasState extends State<_OverlayBukaKas> {
                         maxLines: 2,
                       ),
                     const SizedBox(height: 14),
-                    if (widget.sesiDiPerangkatLain &&
-                        widget.bolehAmbilAlih &&
-                        widget.onAmbilAlih != null) ...[
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton.icon(
-                          onPressed: _sedangMemproses
-                              ? null
-                              : () async {
-                                  setState(() => _sedangMemproses = true);
-                                  try {
-                                    await widget.onAmbilAlih!();
-                                  } finally {
-                                    if (mounted) {
-                                      setState(() => _sedangMemproses = false);
+                    if (widget.sesiDiPerangkatLain) ...[
+                      if (widget.bolehAmbilAlih &&
+                          widget.onAmbilAlih != null) ...[
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: _sedangMemproses
+                                ? null
+                                : () async {
+                                    setState(() => _sedangMemproses = true);
+                                    try {
+                                      await widget.onAmbilAlih!();
+                                    } finally {
+                                      if (mounted) {
+                                        setState(() => _sedangMemproses = false);
+                                      }
                                     }
-                                  }
-                                },
-                          icon: const Icon(Icons.restore_rounded, size: 18),
-                          label:
-                              const Text('Lanjutkan Sesi Kas di Perangkat Ini'),
+                                  },
+                            icon: const Icon(Icons.restore_rounded, size: 18),
+                            label: const Text(
+                                'Lanjutkan Sesi Kas di Perangkat Ini'),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
+                        const SizedBox(height: 8),
+                      ],
                       SizedBox(
                         width: double.infinity,
-                        child: OutlinedButton(
+                        child: ElevatedButton(
                           onPressed:
                               _sedangMemproses ? null : widget.onPeriksaUlang,
                           child: const Text('Periksa Ulang Status Kas'),
                         ),
                       ),
-                      if (widget.onTutupPaksa != null &&
-                          (Sesi.instance.supervisorPedagang ||
-                              Sesi.instance.isAdmin)) ...[
+                      if (widget.onTutupPaksa != null) ...[
                         const SizedBox(height: 8),
                         SizedBox(
                           width: double.infinity,
-                          child: TextButton.icon(
+                          child: OutlinedButton.icon(
                             onPressed: _sedangMemproses
                                 ? null
                                 : () async {
@@ -4185,19 +4291,15 @@ class _OverlayBukaKasState extends State<_OverlayBukaKas> {
                         child: ElevatedButton(
                           onPressed: _sedangMemproses
                               ? null
-                              : (widget.sesiDiPerangkatLain
-                                  ? widget.onPeriksaUlang
-                                  : () {
-                                      final modal = double.tryParse(
-                                              _controller.text.replaceAll(
-                                                  RegExp('[^0-9.]'), '')) ??
-                                          0;
-                                      widget.onBuka(modal,
-                                          _catatanController.text.trim());
-                                    }),
-                          child: Text(widget.sesiDiPerangkatLain
-                              ? 'Periksa Ulang Status Kas'
-                              : 'Buka Kas'),
+                              : () {
+                                  final modal = double.tryParse(
+                                          _controller.text.replaceAll(
+                                              RegExp('[^0-9.]'), '')) ??
+                                      0;
+                                  widget.onBuka(
+                                      modal, _catatanController.text.trim());
+                                },
+                          child: const Text('Buka Kas'),
                         ),
                       ),
                   ],
@@ -4855,17 +4957,20 @@ class _SumberFotoKartu {
   }) : assert(bytes != null || url != null || asset != null);
 }
 
-/// Form Tutup Kas -- KPI sesi (dari `sesi_kas_status`) + input Uang Fisik
-/// (pre-fill dgn Kas Seharusnya) + catatan wajib. Mengembalikan
-/// {uangFisik, keterangan} lewat Navigator.pop kalau dikonfirmasi, null kalau
-/// dibatalkan -- perhitungan selisih SENGAJA tidak dilakukan di sini (server
-/// yang menghitung dari riwayat transaksi lengkap, lihat _bukaDialogTutupKas).
+/// Panel Shift Saat Ini & Tutup Kas -- menampilkan KPI shift aktif (Modal Awal,
+/// Penjualan Tunai, Non-Tunai, Produk Terjual, Kas Masuk / Kas Keluar, dan
+/// Kas Seharusnya), pencatatan Kas Masuk / Kas Keluar berbasis Local-First
+/// (`prosesSimpanMaster` -> `sesi_kas_mutasi_simpan`), tombol Cetak Laporan
+/// Shift Berjalan (X-Report) tanpa mengakhiri shift, serta form Akhiri Shift /
+/// Tutup Kas.
 class _DialogTutupKas extends StatefulWidget {
   final Map<String, dynamic> status;
   final bool bolehKoreksiNominal;
+  final VoidCallback? onMutasiBerubah;
   const _DialogTutupKas({
     required this.status,
     required this.bolehKoreksiNominal,
+    this.onMutasiBerubah,
   });
 
   @override
@@ -4873,21 +4978,70 @@ class _DialogTutupKas extends StatefulWidget {
 }
 
 class _DialogTutupKasState extends State<_DialogTutupKas> {
+  static const List<String> _kategoriDefault = [
+    'Transportasi / Kurir (Lalamove/Ojol)',
+    'Belanja (Es Batu)',
+    'Belanja (Galon)',
+    'Belanja (Gas)',
+    'Belanja Bahan Darurat',
+    'Token Listrik',
+    'PDAM / Air',
+    'ATK & Perlengkapan Toko',
+    'Tester / Promosi',
+    'Lemburan / Overtime',
+    'Sumbangan / Infak',
+    'Admin Bank',
+    'Iuran Keamanan',
+    'Iuran Kebersihan',
+    'General Cleaning (GC)',
+    'Perawatan Barang / Perbaikan',
+    'Inventaris Outlet',
+    'Tambahan Modal Kas Kecil',
+    'Setoran Kas Sementara',
+    'Biaya Lain-Lain',
+  ];
+
+  late Map<String, dynamic> _statusAktif;
+  late List<Map<String, dynamic>> _daftarMutasi;
+  late List<String> _kategoriPilihan;
   late final TextEditingController _uangFisikController;
   late final TextEditingController _modalAwalController;
   late final TextEditingController _penjualanTunaiController;
   final _keteranganController = TextEditingController();
   final _alasanKoreksiController = TextEditingController();
+  final _nominalMutasiController = TextEditingController();
+  final _catatanMutasiController = TextEditingController();
+  String _jenisMutasi = 'KELUAR';
+  String _kategoriTerpilih = _kategoriDefault.first;
+  bool _tampilFormMutasi = false;
   bool _modeKoreksi = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    final kasSaatIni = (widget.status['kasSaatIni'] as num?)?.toDouble() ?? 0;
-    final modalAwal = (widget.status['modalAwal'] as num?)?.toDouble() ?? 0;
+    _statusAktif = Map<String, dynamic>.from(widget.status);
+    final ringkasan = _statusAktif['ringkasanBerjalan'] is Map
+        ? Map<String, dynamic>.from(_statusAktif['ringkasanBerjalan'] as Map)
+        : <String, dynamic>{};
+    _daftarMutasi = ((_statusAktif['daftarMutasiKas'] ??
+                ringkasan['daftarMutasiKas']) as List? ??
+            const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final katServer = (_statusAktif['kategoriMutasiKas'] as List?)
+            ?.map((e) => '$e'.trim())
+            .where((e) => e.isNotEmpty)
+            .toList() ??
+        const <String>[];
+    _kategoriPilihan = katServer.isNotEmpty ? katServer : _kategoriDefault;
+    _kategoriTerpilih = _kategoriPilihan.first;
+
+    final kasSaatIni = (_statusAktif['kasSaatIni'] as num?)?.toDouble() ?? 0;
+    final modalAwal = (_statusAktif['modalAwal'] as num?)?.toDouble() ?? 0;
     final penjualanTunai =
-        (widget.status['totalTunai'] as num?)?.toDouble() ?? 0;
+        (_statusAktif['totalTunai'] as num?)?.toDouble() ?? 0;
     _uangFisikController =
         TextEditingController(text: kasSaatIni.toStringAsFixed(0));
     _modalAwalController =
@@ -4913,7 +5067,187 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
       ..dispose();
     _keteranganController.dispose();
     _alasanKoreksiController.dispose();
+    _nominalMutasiController.dispose();
+    _catatanMutasiController.dispose();
     super.dispose();
+  }
+
+  double get _kasMasukTotal => _daftarMutasi
+      .where((m) => '${m['jenis'] ?? ''}'.toUpperCase() == 'MASUK')
+      .fold<double>(0, (s, m) => s + ((m['nominal'] as num?)?.toDouble() ?? 0));
+
+  double get _kasKeluarTotal => _daftarMutasi
+      .where((m) => '${m['jenis'] ?? ''}'.toUpperCase() != 'MASUK')
+      .fold<double>(0, (s, m) => s + ((m['nominal'] as num?)?.toDouble() ?? 0));
+
+  Map<String, dynamic> _bangunLaporanBerjalan() {
+    final dasar = _statusAktif['ringkasanBerjalan'] is Map
+        ? Map<String, dynamic>.from(_statusAktif['ringkasanBerjalan'] as Map)
+        : <String, dynamic>{};
+    final modalAwal = (_statusAktif['modalAwal'] as num?)?.toDouble() ?? 0;
+    final tunai = (_statusAktif['totalTunai'] as num?)?.toDouble() ??
+        (dasar['penjualanTunai'] as num?)?.toDouble() ??
+        0;
+    final nonTunai = (_statusAktif['totalNonTunai'] as num?)?.toDouble() ??
+        (dasar['penjualanNonTunai'] as num?)?.toDouble() ??
+        0;
+    final returTunai = (dasar['returTunai'] as num?)?.toDouble() ?? 0;
+    final kasMasuk = _kasMasukTotal;
+    final kasKeluar = _kasKeluarTotal;
+    final jmlMasuk = _daftarMutasi
+        .where((m) => '${m['jenis'] ?? ''}'.toUpperCase() == 'MASUK')
+        .length;
+    final jmlKeluar = _daftarMutasi.length - jmlMasuk;
+    final kasSeharusnya = modalAwal + tunai - returTunai + kasMasuk - kasKeluar;
+    return <String, dynamic>{
+      ...dasar,
+      'namaToko': dasar['namaToko'] ?? Sesi.instance.tokoNama,
+      'namaKasir': dasar['namaKasir'] ??
+          _statusAktif['kasirNama'] ??
+          Sesi.instance.userId,
+      'waktuBuka': dasar['waktuBuka'] ?? _statusAktif['waktuBuka'] ?? '-',
+      'waktuTutup': DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now()),
+      'modalAwal': modalAwal,
+      'penjualanTunai': tunai,
+      'penjualanNonTunai': nonTunai,
+      'kasMasuk': kasMasuk,
+      'kasKeluar': kasKeluar,
+      'biaya': kasKeluar,
+      'jumlahKasMasuk': jmlMasuk,
+      'jumlahKasKeluar': jmlKeluar,
+      'jumlahBiaya': jmlKeluar,
+      'daftarMutasiKas': List<Map<String, dynamic>>.from(_daftarMutasi),
+      'kasSeharusnya': kasSeharusnya,
+      'produkTerjualQty': _statusAktif['produkTerjualQty'] ??
+          dasar['produkTerjualQty'] ??
+          0,
+      'produkRefundQty':
+          _statusAktif['produkRefundQty'] ?? dasar['produkRefundQty'] ?? 0,
+    };
+  }
+
+  Future<void> _simpanMutasiKas() async {
+    final nominal = double.tryParse(
+        _nominalMutasiController.text.replaceAll(RegExp('[^0-9.]'), ''));
+    if (nominal == null || nominal <= 0) {
+      setStateIfMounted(
+          () => _error = 'Nominal Kas Masuk / Kas Keluar wajib lebih dari Rp 0.');
+      return;
+    }
+    setStateIfMounted(() => _error = null);
+    final kodeUnik =
+        'mk-${Sesi.instance.tokoId ?? 0}-${DateTime.now().microsecondsSinceEpoch}';
+    final waktuStr = DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now());
+    final catatan = _catatanMutasiController.text.trim();
+    final rowLokal = <String, dynamic>{
+      'id': -DateTime.now().millisecondsSinceEpoch,
+      'waktu': waktuStr,
+      'jenis': _jenisMutasi,
+      'kategori': _kategoriTerpilih,
+      'nominal': nominal,
+      'keterangan': catatan,
+      'kodeUnik': kodeUnik,
+    };
+    try {
+      final res = await prosesSimpanMaster(
+        context,
+        aksi: 'sesi_kas_mutasi_simpan',
+        kunci: 'sesi_kas_mutasi:$kodeUnik',
+        body: {
+          'id_toko': Sesi.instance.tokoId,
+          'id_sesi': _statusAktif['idSesiKas'],
+          'kode_sesi': _statusAktif['kodeSesiKas'],
+          'id_perangkat': IdentitasMesin.instance.idMesin,
+          'nama_perangkat': IdentitasMesin.instance.namaMesin,
+          'jenis': _jenisMutasi,
+          'kategori': _kategoriTerpilih,
+          'nominal': nominal,
+          'keterangan': catatan,
+          'kode_unik': kodeUnik,
+          'waktu': waktuStr,
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        if (res['data'] is List) {
+          _daftarMutasi = (res['data'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        } else {
+          _daftarMutasi = [..._daftarMutasi, rowLokal];
+        }
+        if (res['ringkasanBerjalan'] is Map) {
+          _statusAktif['ringkasanBerjalan'] =
+              Map<String, dynamic>.from(res['ringkasanBerjalan'] as Map);
+        }
+        final lapBaru = _bangunLaporanBerjalan();
+        final kasBaru = (lapBaru['kasSeharusnya'] as num?)?.toDouble() ?? 0;
+        _statusAktif['kasSaatIni'] = kasBaru;
+        _uangFisikController.text = kasBaru.toStringAsFixed(0);
+        _nominalMutasiController.clear();
+        _catatanMutasiController.clear();
+      });
+      widget.onMutasiBerubah?.call();
+    } catch (e) {
+      if (mounted) {
+        setStateIfMounted(() => _error = 'Gagal menyimpan mutasi kas: $e');
+      }
+    }
+  }
+
+  Future<void> _hapusMutasiKas(Map<String, dynamic> item) async {
+    final idItem = item['id'];
+    final kodeUnik = '${item['kodeUnik'] ?? ''}'.trim();
+    try {
+      final res = await prosesSimpanMaster(
+        context,
+        aksi: 'sesi_kas_mutasi_hapus',
+        kunci:
+            'sesi_kas_mutasi:hapus:${kodeUnik.isNotEmpty ? kodeUnik : idItem}',
+        hapusLokal: true,
+        body: {
+          'id_toko': Sesi.instance.tokoId,
+          'id_sesi': _statusAktif['idSesiKas'],
+          if (idItem is int && idItem > 0) 'id': idItem,
+          if (kodeUnik.isNotEmpty) 'kode_unik': kodeUnik,
+          'id_perangkat': IdentitasMesin.instance.idMesin,
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        if (res['data'] is List) {
+          _daftarMutasi = (res['data'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        } else {
+          _daftarMutasi.removeWhere((m) =>
+              (kodeUnik.isNotEmpty && m['kodeUnik'] == kodeUnik) ||
+              m['id'] == idItem);
+        }
+        final lapBaru = _bangunLaporanBerjalan();
+        final kasBaru = (lapBaru['kasSeharusnya'] as num?)?.toDouble() ?? 0;
+        _statusAktif['kasSaatIni'] = kasBaru;
+        _uangFisikController.text = kasBaru.toStringAsFixed(0);
+      });
+      widget.onMutasiBerubah?.call();
+    } catch (e) {
+      if (mounted) {
+        setStateIfMounted(() => _error = 'Gagal menghapus mutasi kas: $e');
+      }
+    }
+  }
+
+  Future<void> _bukaLaporanShiftBerjalan() async {
+    final lap = _bangunLaporanBerjalan();
+    await showDialog<void>(
+      context: context,
+      builder: (_) => LaporanTutupKasDialog(
+        laporan: lap,
+        shiftBerjalan: true,
+      ),
+    );
   }
 
   void _konfirmasi() {
@@ -4963,20 +5297,20 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
   }
 
   String? get _waktuBukaFormatted {
-    final raw = widget.status['waktuBuka'] as String?;
+    final raw = _statusAktif['waktuBuka'] as String?;
     if (raw == null) return null;
     try {
       final w = DateTime.parse(raw);
       return DateFormat('dd/MM, HH:mm').format(w);
     } catch (_) {
-      return null;
+      return raw;
     }
   }
 
-  Widget _kartuStat(String label, String nilai) {
+  Widget _kartuStat(String label, String nilai, {Color? warnaNilai}) {
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
             color: AppColors.pageBgOf(context),
             borderRadius: BorderRadius.circular(10)),
@@ -4984,6 +5318,8 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(label.toUpperCase(),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
@@ -4991,10 +5327,12 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
                     letterSpacing: 0.3)),
             const SizedBox(height: 4),
             Text(nilai,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimaryOf(context))),
+                    color: warnaNilai ?? AppColors.textPrimaryOf(context))),
           ],
         ),
       ),
@@ -5003,32 +5341,48 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
 
   @override
   Widget build(BuildContext context) {
-    final modalAwalAsli = (widget.status['modalAwal'] as num?)?.toDouble() ?? 0;
+    final lapBerjalan = _bangunLaporanBerjalan();
+    final modalAwalAsli = (_statusAktif['modalAwal'] as num?)?.toDouble() ?? 0;
     final modalAwalInput = double.tryParse(
         _modalAwalController.text.replaceAll(RegExp('[^0-9.]'), ''));
     final modalAwal =
         _modeKoreksi && modalAwalInput != null ? modalAwalInput : modalAwalAsli;
     final totalTunaiAsli =
-        (widget.status['totalTunai'] as num?)?.toDouble() ?? 0;
+        (_statusAktif['totalTunai'] as num?)?.toDouble() ?? 0;
     final totalTunaiInput = double.tryParse(
         _penjualanTunaiController.text.replaceAll(RegExp('[^0-9.]'), ''));
     final totalTunai = _modeKoreksi && totalTunaiInput != null
         ? totalTunaiInput
         : totalTunaiAsli;
     final totalNonTunai =
-        (widget.status['totalNonTunai'] as num?)?.toDouble() ?? 0;
-    final kasSaatIniAsli =
-        (widget.status['kasSaatIni'] as num?)?.toDouble() ?? 0;
-    final kasSaatIni = kasSaatIniAsli +
-        modalAwal -
-        modalAwalAsli +
-        totalTunai -
-        totalTunaiAsli;
+        (_statusAktif['totalNonTunai'] as num?)?.toDouble() ?? 0;
+    final kasMasuk = _kasMasukTotal;
+    final kasKeluar = _kasKeluarTotal;
+    final returTunai = (lapBerjalan['returTunai'] as num?)?.toDouble() ?? 0;
+    final kasSaatIni =
+        modalAwal + totalTunai - returTunai + kasMasuk - kasKeluar;
+    final produkTerjualQty =
+        ((lapBerjalan['produkTerjualQty'] as num?)?.toDouble() ?? 0).round();
+    final produkRefundQty =
+        ((lapBerjalan['produkRefundQty'] as num?)?.toDouble() ?? 0).round();
     final waktuBuka = _waktuBukaFormatted;
     return AlertDialog(
-      title: const Text('Sesi Kasir'),
+      title: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          const Text('Shift Saat Ini'),
+          OutlinedButton.icon(
+            onPressed: _bukaLaporanShiftBerjalan,
+            icon: const Icon(Icons.print_outlined, size: 17),
+            label: const Text('Cetak Laporan Shift'),
+          ),
+        ],
+      ),
       content: SizedBox(
-        width: 380,
+        width: 440,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -5041,20 +5395,25 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
                   Chip(
                     avatar: const Icon(Icons.person_outline, size: 17),
                     label: Text(
-                        '${widget.status['kasirNama'] ?? Sesi.instance.userId}'),
+                        '${_statusAktif['kasirNama'] ?? Sesi.instance.userId}'),
                   ),
+                  if (Sesi.instance.tokoNama.trim().isNotEmpty)
+                    Chip(
+                      avatar: const Icon(Icons.storefront_outlined, size: 17),
+                      label: Text(Sesi.instance.tokoNama),
+                    ),
                   Chip(
-                    avatar: const Icon(Icons.computer_outlined, size: 17),
+                    avatar: const Icon(Icons.shopping_bag_outlined, size: 17),
                     label: Text(
-                        '${widget.status['namaPerangkat'] ?? IdentitasMesin.instance.namaMesin}'),
+                        'Terjual: $produkTerjualQty${produkRefundQty > 0 ? ' · Refund: $produkRefundQty' : ''}'),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
               if (waktuBuka != null)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text('Kas terbuka sejak $waktuBuka',
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Text('Mulai Shift: $waktuBuka',
                       style: const TextStyle(
                           color: AppColors.success,
                           fontWeight: FontWeight.w600,
@@ -5062,17 +5421,192 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
                 ),
               Row(children: [
                 _kartuStat('Modal Awal', _formatRupiah.format(modalAwal)),
-                const SizedBox(width: 10),
-                _kartuStat('Penjualan Tunai', _formatRupiah.format(totalTunai))
+                const SizedBox(width: 8),
+                _kartuStat('Penjualan Tunai', _formatRupiah.format(totalTunai),
+                    warnaNilai: AppColors.success),
               ]),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
+              Row(children: [
+                _kartuStat('Kas Masuk', _formatRupiah.format(kasMasuk),
+                    warnaNilai: AppColors.success),
+                const SizedBox(width: 8),
+                _kartuStat('Kas Keluar', _formatRupiah.format(kasKeluar),
+                    warnaNilai: AppColors.danger),
+              ]),
+              const SizedBox(height: 8),
               Row(children: [
                 _kartuStat('Non Tunai', _formatRupiah.format(totalNonTunai)),
-                const SizedBox(width: 10),
-                _kartuStat('Kas Seharusnya', _formatRupiah.format(kasSaatIni))
+                const SizedBox(width: 8),
+                _kartuStat(
+                    'Kas Seharusnya', _formatRupiah.format(kasSaatIni)),
               ]),
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.pageBgOf(context),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.borderOf(context)),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    InkWell(
+                      onTap: () => setState(
+                          () => _tampilFormMutasi = !_tampilFormMutasi),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.swap_vert_circle_outlined, size: 18),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Kas Keluar / Kas Masuk (${_daftarMutasi.length})',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700, fontSize: 13),
+                            ),
+                          ),
+                          Text(
+                            _tampilFormMutasi ? 'Tutup' : '+ Catat',
+                            style: TextStyle(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12.5),
+                          ),
+                          Icon(
+                            _tampilFormMutasi
+                                ? Icons.expand_less
+                                : Icons.chevron_right,
+                            size: 18,
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (_tampilFormMutasi) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('KAS KELUAR'),
+                            selected: _jenisMutasi == 'KELUAR',
+                            onSelected: (_) =>
+                                setState(() => _jenisMutasi = 'KELUAR'),
+                          ),
+                          ChoiceChip(
+                            label: const Text('KAS MASUK'),
+                            selected: _jenisMutasi == 'MASUK',
+                            onSelected: (_) =>
+                                setState(() => _jenisMutasi = 'MASUK'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      DropdownButtonFormField<String>(
+                        value: _kategoriPilihan.contains(_kategoriTerpilih)
+                            ? _kategoriTerpilih
+                            : _kategoriPilihan.first,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Kategori',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                        items: _kategoriPilihan
+                            .map((k) => DropdownMenuItem<String>(
+                                  value: k,
+                                  child: Text(k,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 12.5)),
+                                ))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) {
+                            setState(() => _kategoriTerpilih = v);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _nominalMutasiController,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly
+                        ],
+                        decoration: const InputDecoration(
+                          labelText: 'Nominal (Rp) *',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _catatanMutasiController,
+                        decoration: const InputDecoration(
+                          labelText: 'Deskripsi / Catatan (mis. Lalamove / Es Batu)',
+                          isDense: true,
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: _simpanMutasiKas,
+                          icon: const Icon(Icons.add_task, size: 17),
+                          label: Text(
+                              'Simpan ${_jenisMutasi == 'MASUK' ? 'Kas Masuk' : 'Kas Keluar'}'),
+                        ),
+                      ),
+                    ],
+                    if (_daftarMutasi.isNotEmpty) ...[
+                      const Divider(height: 16),
+                      for (final mk in _daftarMutasi)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${mk['jenis']?.toString().toUpperCase() == 'MASUK' ? '[MASUK]' : '[KELUAR]'} '
+                                  '${mk['kategori'] ?? '-'}${('${mk['keterangan'] ?? ''}').trim().isNotEmpty ? ' · ${mk['keterangan']}' : ''}',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                _formatRupiah.format(
+                                    (mk['nominal'] as num?)?.toDouble() ?? 0),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: mk['jenis']
+                                              ?.toString()
+                                              .toUpperCase() ==
+                                          'MASUK'
+                                      ? AppColors.success
+                                      : AppColors.danger,
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.delete_outline,
+                                    size: 17, color: AppColors.danger),
+                                visualDensity: VisualDensity.compact,
+                                tooltip: 'Hapus mutasi',
+                                onPressed: () => _hapusMutasiKas(mk),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
               if (widget.bolehKoreksiNominal) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Align(
                   alignment: Alignment.centerRight,
                   child: OutlinedButton.icon(
@@ -5125,7 +5659,7 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
                   maxLines: 2,
                 ),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               if (_error != null)
                 Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -5135,14 +5669,15 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
                 controller: _uangFisikController,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                    labelText: 'Uang Fisik (Rp) *',
+                    labelText: 'Uang Fisik Saat Akhiri Shift (Rp) *',
                     border: OutlineInputBorder()),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
               TextField(
                 controller: _keteranganController,
                 decoration: const InputDecoration(
-                    labelText: 'Keterangan *', border: OutlineInputBorder()),
+                    labelText: 'Catatan Penutupan Shift *',
+                    border: OutlineInputBorder()),
                 maxLines: 2,
               ),
             ],
@@ -5152,8 +5687,9 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
       actions: [
         TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Batal')),
-        ElevatedButton(onPressed: _konfirmasi, child: const Text('Tutup Kas')),
+            child: const Text('Kembali')),
+        ElevatedButton(
+            onPressed: _konfirmasi, child: const Text('Akhiri Shift / Tutup Kas')),
       ],
     );
   }

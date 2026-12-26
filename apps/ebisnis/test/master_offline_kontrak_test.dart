@@ -301,6 +301,7 @@ void main() {
     'lib/screens/pengadaan_tagihan_screen.dart': "'pengadaan_lampiran_hapus'",
     'lib/screens/inventory_sales/hutang_supplier_screen.dart':
         "'si_purchase_terms_save'",
+    'lib/screens/kasir_screen.dart': "'sesi_kas_mutasi_simpan'",
   };
 
   test('mutasi wajib local-first tidak kembali ke pola server-dulu', () {
