@@ -37,7 +37,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.text('Operator Sistem'), findsOneWidget);
+      expect(find.byIcon(Icons.add_photo_alternate_outlined), findsOneWidget);
       expect(find.byTooltip('Tutup'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byTooltip('Tutup'));
+      await tester.pump();
       expect(tester.takeException(), isNull);
     },
   );

@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../services/keranjang.dart';
@@ -28,7 +30,10 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
   bool _buka = false;
   bool _memuatSaran = false;
   bool _mengirim = false;
+  int _lastMsgId = 0;
   List<String> _saran = const <String>[];
+  List<String> _followUps = const <String>[];
+  Timer? _pollTimer;
   final List<_SbPesan> _pesan = <_SbPesan>[];
   final TextEditingController _kontrol = TextEditingController();
   final ScrollController _gulir = ScrollController();
@@ -39,15 +44,73 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
     _pesan.add(const _SbPesan(
       dariBot: true,
       teks: 'Halo! Saya *Operator Sistem* — siap membantu seputar aplikasi '
-          'kantin: belanja, keranjang, saldo, pesanan, dan pembayaran QR.',
+          'kantin dengan **Data Riil Database**: belanja, keranjang, saldo, '
+          'pesanan, dan pembayaran QR.',
     ));
   }
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     _kontrol.dispose();
     _gulir.dispose();
     super.dispose();
+  }
+
+  void _aturPolling(bool aktif) {
+    _pollTimer?.cancel();
+    if (!aktif) return;
+    _pollTimer = Timer.periodic(const Duration(seconds: 7), (_) {
+      _pollBalasanOperator();
+    });
+  }
+
+  Future<void> _pollBalasanOperator() async {
+    if (!_buka || _mengirim || _lastMsgId <= 0) return;
+    final uri = _uriAsisten();
+    if (uri == null) return;
+    try {
+      final tok = (Sesi.instance.token ?? '').trim();
+      final r = await http
+          .post(
+            uri,
+            headers: _bangunHeaderPermintaan(),
+            body: jsonEncode({
+              'action': 'poll',
+              'channel': 'ecanteen',
+              if (tok.isNotEmpty) 'token': tok,
+              'since_id': _lastMsgId,
+              'portal_hint': _portalCode,
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      final data = jsonDecode(utf8.decode(r.bodyBytes));
+      if (!mounted || data is! Map || data['messages'] is! List) return;
+      bool adaBaru = false;
+      for (final m in (data['messages'] as List)) {
+        if (m is! Map) continue;
+        final mid = int.tryParse('${m['id'] ?? 0}') ?? 0;
+        if (mid <= _lastMsgId) continue;
+        _lastMsgId = mid;
+        final st = '${m['sender_type'] ?? ''}';
+        if (st == 'admin' || st == 'operator' || st == 'ai') {
+          final txt = '${m['message_text'] ?? ''}'.trim();
+          if (txt.isNotEmpty) {
+            _pesan.add(_SbPesan(
+              dariBot: true,
+              dariAdmin: st == 'admin' || st == 'operator',
+              teks: txt,
+              liveDb: true,
+            ));
+            adaBaru = true;
+          }
+        }
+      }
+      if (adaBaru && mounted) {
+        setState(() {});
+        _gulirKeBawah();
+      }
+    } catch (_) {}
   }
 
   Uri? _uriAsisten() {
@@ -87,7 +150,13 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
 
   Future<void> _bukaPanel() async {
     setState(() => _buka = true);
+    _aturPolling(true);
     if (_saran.isEmpty) await _muatSaran();
+  }
+
+  void _tutupPanel() {
+    _aturPolling(false);
+    setState(() => _buka = false);
   }
 
   Future<void> _muatSaran() async {
@@ -166,7 +235,24 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
           .timeout(const Duration(seconds: 90));
       final data = jsonDecode(utf8.decode(r.bodyBytes));
       String? balasan;
+      bool liveDb = false;
+      final nextFollowUps = <String>[];
       if (data is Map) {
+        liveDb = data['live_db_grounded'] == true;
+        if (data['follow_ups'] is List) {
+          for (final f in (data['follow_ups'] as List)) {
+            final ft = '$f'.trim();
+            if (ft.isNotEmpty) nextFollowUps.add(ft);
+          }
+        }
+        if (data['messages'] is List) {
+          for (final m in (data['messages'] as List)) {
+            if (m is Map) {
+              final mid = int.tryParse('${m['id'] ?? 0}') ?? 0;
+              if (mid > _lastMsgId) _lastMsgId = mid;
+            }
+          }
+        }
         final directReply = '${data['reply'] ?? ''}'.trim();
         if (directReply.isNotEmpty) {
           balasan = directReply;
@@ -189,7 +275,10 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
       if (!mounted) return;
       setState(() {
         _mengirim = false;
-        _pesan.add(_SbPesan(dariBot: true, teks: balasan!));
+        if (nextFollowUps.isNotEmpty) {
+          _followUps = nextFollowUps;
+        }
+        _pesan.add(_SbPesan(dariBot: true, teks: balasan!, liveDb: liveDb));
       });
       _gulirKeBawah();
     } catch (_) {
@@ -430,7 +519,7 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
         borderRadius: BorderRadius.circular(40),
         onTap: () {
           if (_buka) {
-            setState(() => _buka = false);
+            _tutupPanel();
           } else {
             _bukaPanel();
           }
@@ -545,7 +634,7 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
               ),
               IconButton(
                 tooltip: 'Tutup',
-                onPressed: () => setState(() => _buka = false),
+                onPressed: _tutupPanel,
                 icon: const Icon(Icons.close, color: Colors.white, size: 20),
               ),
             ],
@@ -575,20 +664,114 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
                     decoration: BoxDecoration(
-                      color: p.dariBot ? Colors.white : const Color(0xFF3F6212),
+                      color: p.dariAdmin
+                          ? const Color(0xFFECFDF5)
+                          : (p.dariBot ? Colors.white : const Color(0xFF3F6212)),
                       borderRadius: BorderRadius.circular(12),
                       border: p.dariBot
-                          ? Border.all(color: const Color(0xFFE2E8F0))
+                          ? Border.all(
+                              color: p.dariAdmin
+                                  ? const Color(0xFF6EE7B7)
+                                  : const Color(0xFFE2E8F0),
+                            )
                           : null,
                     ),
-                    child: _richText(p.teks, dariBot: p.dariBot),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (p.dariAdmin)
+                          const Padding(
+                            padding: EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              '✔ Balasan Langsung Operator Sistem',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF065F46),
+                              ),
+                            ),
+                          ),
+                        _richText(p.teks, dariBot: p.dariBot),
+                        if (p.dariBot && i > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (p.liveDb)
+                                  Container(
+                                    margin: const EdgeInsets.only(right: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFDCFCE7),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                          color: const Color(0xFF86EFAC)),
+                                    ),
+                                    child: const Text(
+                                      '● Data Riil DB',
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFF166534),
+                                      ),
+                                    ),
+                                  ),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () {
+                                    Clipboard.setData(
+                                        ClipboardData(text: p.teks));
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content:
+                                            Text('Jawaban berhasil disalin'),
+                                        duration: Duration(seconds: 2),
+                                      ),
+                                    );
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 7, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFFF1F5F9),
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                          color: const Color(0xFFCBD5E1)),
+                                    ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.copy_rounded,
+                                            size: 11,
+                                            color: Color(0xFF334155)),
+                                        SizedBox(width: 3),
+                                        Text(
+                                          'Salin',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF334155),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 );
               },
             ),
           ),
         ),
-        if (_saran.isNotEmpty)
+        if ((_followUps.isNotEmpty || _saran.isNotEmpty) && !_mengirim)
           Container(
             width: double.infinity,
             decoration: const BoxDecoration(
@@ -599,9 +782,11 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Pertanyaan Terpopuler:',
-                  style: TextStyle(
+                Text(
+                  _followUps.isNotEmpty
+                      ? 'Pertanyaan Lanjutan Terkait:'
+                      : 'Pertanyaan Terpopuler:',
+                  style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: Color(0xFF475569),
@@ -609,21 +794,23 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
                 ),
                 const SizedBox(height: 4),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 132),
+                  constraints: const BoxConstraints(maxHeight: 116),
                   child: SingleChildScrollView(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        for (final s in _saran)
+                        for (final s
+                            in (_followUps.isNotEmpty ? _followUps : _saran))
                           InkWell(
                             onTap: () => _kirim(s),
                             child: Padding(
                               padding: const EdgeInsets.only(bottom: 6),
                               child: Text(
-                                '• $s',
+                                '→ $s',
                                 style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Color(0xFF1E293B),
+                                  fontSize: 11.8,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF1E3A8A),
                                 ),
                               ),
                             ),
@@ -679,8 +866,15 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
 
 class _SbPesan {
   final bool dariBot;
+  final bool dariAdmin;
+  final bool liveDb;
   final String teks;
-  const _SbPesan({required this.dariBot, required this.teks});
+  const _SbPesan({
+    required this.dariBot,
+    required this.teks,
+    this.dariAdmin = false,
+    this.liveDb = false,
+  });
 }
 
 /// Indikator ketik beranimasi "Operator Sistem sedang menyusun jawaban...":
