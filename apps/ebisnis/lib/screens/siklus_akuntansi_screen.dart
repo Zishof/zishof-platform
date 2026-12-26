@@ -53,18 +53,22 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
   List<Map<String, dynamic>> _saldoAwal = [];
   Map<String, dynamic>? _drafSaldoAwal;
   DateTime? _tglSaldoAwal;
+  int _filterDevisiSaldo = 0;
 
   // --- penyesuaian
   List<Map<String, dynamic>> _template = [];
   Map<String, dynamic>? _drafPenyesuaian;
   DateTime _periode = DateTime.now();
+  int _filterDevisiPenyesuaian = 0;
 
   // --- tutup buku
   DateTime _tbMulai = DateTime(DateTime.now().year, 1, 1);
   DateTime _tbSampai = DateTime(DateTime.now().year, 12, 31);
   Map<String, dynamic>? _drafTutupBuku;
+  int _filterDevisiTutup = 0;
 
   List<Map<String, dynamic>> _akun = [];
+  List<Map<String, dynamic>> _devisi = [];
 
   @override
   void initState() {
@@ -119,6 +123,17 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
       });
       final ak = await MasterOffline.daftarDenganCache(
           'akun_list', {'limit': 5000}, 'master:akun');
+      await MasterOffline.daftarCacheDulu(
+          'kode_akun_devisi', const {}, 'master:kode_akun_devisi',
+          fieldData: 'data', onData: (dv) {
+        if (!mounted) return;
+        setStateIfMounted(() {
+          _devisi = ((dv['data'] as List?) ?? [])
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        });
+      });
       if (!mounted) return;
       setStateIfMounted(() {
         _akun = ((ak['data'] as List?) ?? []).cast<Map<String, dynamic>>();
@@ -215,6 +230,8 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
 
   Future<void> _formSaldoAwal([Map<String, dynamic>? baris]) async {
     int? akunId;
+    int devisiId = (baris?['devisiId'] as num?)?.toInt() ??
+        (_filterDevisiSaldo > 0 ? _filterDevisiSaldo : 0);
     final kodeAwal = '${baris?['kodeAkun'] ?? ''}';
     for (final a in _akun) {
       if ('${a['kode'] ?? ''}' == kodeAwal) akunId = (a['id'] as num?)?.toInt();
@@ -241,6 +258,30 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
                   nilai: akunId,
                   onChanged: (v) => setDialog(() => akunId = v),
                 ),
+                if (_devisi.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    value: _devisi.any(
+                            (d) => (d['id'] as num?)?.toInt() == devisiId)
+                        ? devisiId
+                        : 0,
+                    decoration: const InputDecoration(
+                        labelText: 'Divisi (opsional — 1 COA bersama)'),
+                    items: [
+                      const DropdownMenuItem(
+                          value: 0, child: Text('Umum / Konsolidasi')),
+                      ..._devisi.map((d) {
+                        final id = (d['id'] as num?)?.toInt() ?? 0;
+                        final kd = '${d['kode'] ?? ''}'.trim();
+                        final nm = '${d['nama'] ?? ''}'.trim();
+                        return DropdownMenuItem(
+                            value: id,
+                            child: Text(kd.isEmpty ? nm : '$kd - $nm'));
+                      }),
+                    ],
+                    onChanged: (v) => setDialog(() => devisiId = v ?? 0),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                     controller: debet,
@@ -297,6 +338,7 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
     final payload = <String, dynamic>{
       if (baris != null) 'id': baris['id'],
       'kodeAkun': kode,
+      if (devisiId > 0) 'devisiId': devisiId,
       'debet': double.tryParse(debet.text.trim()) ?? 0,
       'kredit': double.tryParse(kredit.text.trim()) ?? 0,
       'keterangan': ket.text.trim(),
@@ -337,16 +379,31 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
       return;
     }
     final rows = readSimpleXlsx(Uint8List.fromList(raw));
+    final header = rows.isEmpty
+        ? const <String>[]
+        : rows.first.map((e) => e.trim().toLowerCase()).toList();
+    final adaKolomDivisi =
+        header.length > 5 && header.any((h) => h.contains('divisi'));
     final baris = <Map<String, dynamic>>[];
     for (final r in rows.skip(1)) {
       final b = r.map((e) => e.trim()).toList();
       if (b.every((e) => e.isEmpty)) continue;
-      baris.add({
-        'kodeAkun': b.isNotEmpty ? b[0] : '',
-        'debet': b.length > 2 ? b[2] : '0',
-        'kredit': b.length > 3 ? b[3] : '0',
-        'keterangan': b.length > 4 ? b[4] : '',
-      });
+      if (adaKolomDivisi) {
+        baris.add({
+          'kodeAkun': b.isNotEmpty ? b[0] : '',
+          'kodeDevisi': b.length > 2 ? b[2] : '',
+          'debet': b.length > 3 ? b[3] : '0',
+          'kredit': b.length > 4 ? b[4] : '0',
+          'keterangan': b.length > 5 ? b[5] : '',
+        });
+      } else {
+        baris.add({
+          'kodeAkun': b.isNotEmpty ? b[0] : '',
+          'debet': b.length > 2 ? b[2] : '0',
+          'kredit': b.length > 3 ? b[3] : '0',
+          'keterangan': b.length > 4 ? b[4] : '',
+        });
+      }
     }
     if (baris.isEmpty) {
       _pesan('Tidak ada baris berisi di berkas itu.');
@@ -354,12 +411,15 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
     }
     if (!await _konfirmasi(
         'Unggah ${baris.length} baris saldo awal?',
-        'Baris yang belum ada akan dibuat, yang sudah ada diperbarui. Baris yang sudah '
-            'diposting dilewati. Kolom: Kode Akun, Nama, Debet, Kredit, Keterangan.')) {
+        'Baris yang belum ada akan dibuat, yang sudah ada diperbarui. '
+            'Mendukung kolom Divisi (Kode Akun, Nama Akun, Divisi, Debet, Kredit, Keterangan).')) {
       return;
     }
-    final hasil = await _aksi('saldo_awal_impor',
-        {'baris': baris, 'tanggal': _fmt.format(DateTime.now())});
+    final hasil = await _aksi('saldo_awal_impor', {
+      'baris': baris,
+      'tanggal': _fmt.format(DateTime.now()),
+      if (_filterDevisiSaldo > 0) 'devisiId': _filterDevisiSaldo,
+    });
     if (hasil != null) {
       final masalah =
           ((hasil['masalah'] as List?) ?? []).map((e) => '$e').toList();
@@ -387,6 +447,7 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
       barisUnduh.add([
         kode,
         '${a['nama'] ?? sa?['namaAkun'] ?? ''}',
+        '${sa?['kodeDevisi'] ?? ''}',
         ((sa?['debet'] as num?)?.toDouble() ?? 0).toStringAsFixed(0),
         ((sa?['kredit'] as num?)?.toDouble() ?? 0).toStringAsFixed(0),
         '${sa?['keterangan'] ?? ''}',
@@ -398,6 +459,7 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
       barisUnduh.add([
         kode,
         '${s['namaAkun'] ?? ''}',
+        '${s['kodeDevisi'] ?? ''}',
         ((s['debet'] as num?)?.toDouble() ?? 0).toStringAsFixed(0),
         ((s['kredit'] as num?)?.toDouble() ?? 0).toStringAsFixed(0),
         '${s['keterangan'] ?? ''}',
@@ -408,6 +470,7 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
       headers: const [
         'Kode Akun',
         'Nama Akun',
+        'Divisi',
         'Debet',
         'Kredit',
         'Keterangan'
@@ -424,7 +487,9 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
   }
 
   Future<void> _drafSaldo() async {
-    final hasil = await _aksi('saldo_awal_draft', {});
+    final hasil = await _aksi('saldo_awal_draft', {
+      if (_filterDevisiSaldo > 0) 'devisiId': _filterDevisiSaldo,
+    });
     if (hasil != null) setStateIfMounted(() => _drafSaldoAwal = hasil);
   }
 
@@ -462,7 +527,9 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
             'jurnal penyesuaian.')) {
       return;
     }
-    final hasil = await _aksi('saldo_awal_posting', {});
+    final hasil = await _aksi('saldo_awal_posting', {
+      if (_filterDevisiSaldo > 0) 'devisiId': _filterDevisiSaldo,
+    });
     if (hasil != null) _pesan('${hasil['message'] ?? ''}');
     setStateIfMounted(() => _drafSaldoAwal = null);
     await _muatSemua();
@@ -479,13 +546,17 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
     int? kreditId;
     for (final a in _akun) {
       final kode = '${a['kode'] ?? ''}';
-      if (kode == '${t?['akunDebetKode'] ?? ''}')
+      if (kode == '${t?['akunDebetKode'] ?? ''}') {
         debetId = (a['id'] as num?)?.toInt();
-      if (kode == '${t?['akunKreditKode'] ?? ''}')
+      }
+      if (kode == '${t?['akunKreditKode'] ?? ''}') {
         kreditId = (a['id'] as num?)?.toInt();
+      }
     }
     String frekuensi = '${t?['frekuensi'] ?? 'BULANAN'}';
     bool aktif = t == null ? true : t['aktif'] != false;
+    int devisiId = (t?['devisiId'] as num?)?.toInt() ??
+        (_filterDevisiPenyesuaian > 0 ? _filterDevisiPenyesuaian : 0);
 
     final simpan = await showDialog<bool>(
       context: context,
@@ -514,6 +585,30 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
                     daftar: _akun,
                     nilai: kreditId,
                     onChanged: (v) => setDialog(() => kreditId = v)),
+                if (_devisi.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    value: _devisi.any(
+                            (d) => (d['id'] as num?)?.toInt() == devisiId)
+                        ? devisiId
+                        : 0,
+                    decoration: const InputDecoration(
+                        labelText: 'Divisi (opsional — 1 COA bersama)'),
+                    items: [
+                      const DropdownMenuItem(
+                          value: 0, child: Text('Umum / Konsolidasi')),
+                      ..._devisi.map((d) {
+                        final id = (d['id'] as num?)?.toInt() ?? 0;
+                        final kd = '${d['kode'] ?? ''}'.trim();
+                        final nm = '${d['nama'] ?? ''}'.trim();
+                        return DropdownMenuItem(
+                            value: id,
+                            child: Text(kd.isEmpty ? nm : '$kd - $nm'));
+                      }),
+                    ],
+                    onChanged: (v) => setDialog(() => devisiId = v ?? 0),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextField(
                     controller: nilai,
@@ -560,10 +655,20 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
     String kodeDebet = '';
     String kodeKredit = '';
     for (final a in _akun) {
-      if ((a['id'] as num?)?.toInt() == debetId)
+      if ((a['id'] as num?)?.toInt() == debetId) {
         kodeDebet = '${a['kode'] ?? ''}';
-      if ((a['id'] as num?)?.toInt() == kreditId)
+      }
+      if ((a['id'] as num?)?.toInt() == kreditId) {
         kodeKredit = '${a['kode'] ?? ''}';
+      }
+    }
+    String kdDev = '';
+    String nmDev = '';
+    for (final d in _devisi) {
+      if ((d['id'] as num?)?.toInt() == devisiId) {
+        kdDev = '${d['kode'] ?? ''}';
+        nmDev = '${d['nama'] ?? ''}';
+      }
     }
     final payload = <String, dynamic>{
       if (t != null) 'id': t['id'],
@@ -574,6 +679,9 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
       'frekuensi': frekuensi,
       'aktif': aktif,
       'keterangan': ket.text.trim(),
+      if (devisiId > 0) 'devisiId': devisiId,
+      'kodeDevisi': kdDev,
+      'namaDevisi': nmDev,
     };
     await _simpanMaster(
       'penyesuaian_template_simpan',
@@ -601,8 +709,10 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
   }
 
   Future<void> _drafPenyesuaianJalan() async {
-    final hasil = await _aksi(
-        'penyesuaian_draft', {'periode': _fmtBulan.format(_periode)});
+    final hasil = await _aksi('penyesuaian_draft', {
+      'periode': _fmtBulan.format(_periode),
+      if (_filterDevisiPenyesuaian > 0) 'devisiId': _filterDevisiPenyesuaian,
+    });
     if (hasil != null) setStateIfMounted(() => _drafPenyesuaian = hasil);
   }
 
@@ -615,6 +725,7 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
     }
     final hasil = await _aksi('penyesuaian_posting', {
       'periode': _fmtBulan.format(_periode),
+      if (_filterDevisiPenyesuaian > 0) 'devisiId': _filterDevisiPenyesuaian,
       if (ids.isNotEmpty) 'posting_ids': ids,
     });
     if (hasil != null) _pesan('${hasil['message'] ?? ''}');
@@ -627,6 +738,7 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
     final hasil = await _aksi('tutup_buku_draft', {
       'mulai': _fmt.format(_tbMulai),
       'sampai': _fmt.format(_tbSampai),
+      if (_filterDevisiTutup > 0) 'devisiId': _filterDevisiTutup,
     });
     if (hasil != null) {
       final hakBaru = hasil['hak'];
@@ -660,6 +772,7 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
     final hasil = await _aksi('tutup_buku_posting', {
       'mulai': _fmt.format(_tbMulai),
       'sampai': _fmt.format(_tbSampai),
+      if (_filterDevisiTutup > 0) 'devisiId': _filterDevisiTutup,
     });
     if (hasil != null) _pesan('${hasil['message'] ?? ''}');
     await _drafTutup();
@@ -709,11 +822,50 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
         ]),
       );
 
+  Widget _pemilihFilterDivisi({
+    required int nilai,
+    required ValueChanged<int> onChanged,
+  }) {
+    if (_devisi.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      width: 220,
+      child: DropdownButtonFormField<int>(
+        value:
+            _devisi.any((d) => (d['id'] as num?)?.toInt() == nilai) ? nilai : 0,
+        isDense: true,
+        decoration: const InputDecoration(
+          labelText: 'Divisi',
+          contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        ),
+        items: [
+          const DropdownMenuItem(
+              value: 0,
+              child: Text('Semua Divisi (Konsolidasi)',
+                  overflow: TextOverflow.ellipsis)),
+          ..._devisi.map((d) {
+            final id = (d['id'] as num?)?.toInt() ?? 0;
+            final kd = '${d['kode'] ?? ''}'.trim();
+            final nm = '${d['nama'] ?? ''}'.trim();
+            return DropdownMenuItem(
+                value: id,
+                child: Text(kd.isEmpty ? nm : '$kd - $nm',
+                    overflow: TextOverflow.ellipsis));
+          }),
+        ],
+        onChanged: _sibuk ? null : (v) => onChanged(v ?? 0),
+      ),
+    );
+  }
+
   List<Map<String, dynamic>> get _saldoAwalTerfilter {
     final tgl = _tglSaldoAwal;
-    if (tgl == null) return _saldoAwal;
-    final target = _fmt.format(tgl);
     return _saldoAwal.where((s) {
+      if (_filterDevisiSaldo > 0 &&
+          (s['devisiId'] as num?)?.toInt() != _filterDevisiSaldo) {
+        return false;
+      }
+      if (tgl == null) return true;
+      final target = _fmt.format(tgl);
       final raw = '${s['tanggal'] ?? ''}'.trim();
       return raw.isEmpty || raw.startsWith(target);
     }).toList();
@@ -728,6 +880,13 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
             onPressed: _sibuk ? null : () => _formSaldoAwal(),
             icon: const Icon(Icons.add, size: 18),
             label: const Text('Tambah Akun')),
+        _pemilihFilterDivisi(
+          nilai: _filterDevisiSaldo,
+          onChanged: (v) => setStateIfMounted(() {
+            _filterDevisiSaldo = v;
+            _drafSaldoAwal = null;
+          }),
+        ),
         OutlinedButton.icon(
             onPressed: _sibuk
                 ? null
@@ -793,6 +952,7 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
           columns: const [
             AppTableColumn('Kode', flex: 2),
             AppTableColumn('Nama Akun', flex: 4),
+            AppTableColumn('Divisi', flex: 2),
             AppTableColumn('Debet', flex: 2, align: TextAlign.right),
             AppTableColumn('Kredit', flex: 2, align: TextAlign.right),
             AppTableColumn('Status', flex: 2),
@@ -800,9 +960,11 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
           ],
           rows: daftarSaldo.map((s) {
             final sudah = s['sudahDiposting'] == true;
+            final kdDev = '${s['kodeDevisi'] ?? ''}'.trim();
             return AppTableRowData(cells: [
               AppTableCell.text('${s['kodeAkun'] ?? ''}', flex: 2),
               AppTableCell.text('${s['namaAkun'] ?? ''}', flex: 4),
+              AppTableCell.text(kdDev.isEmpty ? 'Umum' : kdDev, flex: 2),
               AppTableCell.text(
                   _uang.format((s['debet'] as num?)?.toDouble() ?? 0),
                   flex: 2,
@@ -854,6 +1016,15 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
             onPressed: _sibuk ? null : () => _formTemplate(),
             icon: const Icon(Icons.add, size: 18),
             label: const Text('Tambah Template')),
+        _pemilihFilterDivisi(
+          nilai: _filterDevisiPenyesuaian,
+          onChanged: (v) {
+            setStateIfMounted(() {
+              _filterDevisiPenyesuaian = v;
+              _drafPenyesuaian = null;
+            });
+          },
+        ),
         OutlinedButton.icon(
           onPressed: _sibuk
               ? null
@@ -898,6 +1069,7 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
                     'Belum ada template. Tambahkan sekali, lalu tiap periode cukup diposting.',
                 columns: const [
                   AppTableColumn('Nama', flex: 4),
+                  AppTableColumn('Divisi', flex: 2),
                   AppTableColumn('Debet', flex: 3),
                   AppTableColumn('Kredit', flex: 3),
                   AppTableColumn('Nilai', flex: 2, align: TextAlign.right),
@@ -905,9 +1077,16 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
                   AppTableColumn('Aksi', flex: 2),
                 ],
                 rows: _template
-                    .map((t) => AppTableRowData(cells: [
-                          AppTableCell.text('${t['nama'] ?? ''}', flex: 4),
-                          AppTableCell.text('${t['akunDebet'] ?? ''}', flex: 3),
+                    .where((t) =>
+                        _filterDevisiPenyesuaian <= 0 ||
+                        (t['devisiId'] as num?)?.toInt() ==
+                            _filterDevisiPenyesuaian)
+                    .map((t) {
+                  final kdDev = '${t['kodeDevisi'] ?? ''}'.trim();
+                  return AppTableRowData(cells: [
+                    AppTableCell.text('${t['nama'] ?? ''}', flex: 4),
+                    AppTableCell.text(kdDev.isEmpty ? 'Umum' : kdDev, flex: 2),
+                    AppTableCell.text('${t['akunDebet'] ?? ''}', flex: 3),
                           AppTableCell.text('${t['akunKredit'] ?? ''}',
                               flex: 3),
                           AppTableCell.text(
@@ -930,7 +1109,8 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
                                 onTap: _sibuk ? null : () => _hapusTemplate(t),
                                 merusak: true)
                           ])),
-                        ]))
+                        ]);
+                })
                     .toList(),
               )
             : AppDataTable(
@@ -938,6 +1118,7 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
                 emptyText: 'Tidak ada template.',
                 columns: const [
                   AppTableColumn('Nama', flex: 4),
+                  AppTableColumn('Divisi', flex: 2),
                   AppTableColumn('Debet', flex: 3),
                   AppTableColumn('Kredit', flex: 3),
                   AppTableColumn('Nilai', flex: 2, align: TextAlign.right),
@@ -946,8 +1127,10 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
                 ],
                 rows: rincian.map((r) {
                   final bisa = r['siap'] == true;
+                  final kdDev = '${r['kodeDevisi'] ?? ''}'.trim();
                   return AppTableRowData(cells: [
                     AppTableCell.text('${r['nama'] ?? ''}', flex: 4),
+                    AppTableCell.text(kdDev.isEmpty ? 'Umum' : kdDev, flex: 2),
                     AppTableCell.text('${r['debet'] ?? ''}', flex: 3),
                     AppTableCell.text('${r['kredit'] ?? ''}', flex: 3),
                     AppTableCell.text(
@@ -981,6 +1164,15 @@ class _SiklusAkuntansiScreenState extends State<SiklusAkuntansiScreen>
         .toList();
     return Column(children: [
       _bar([
+        _pemilihFilterDivisi(
+          nilai: _filterDevisiTutup,
+          onChanged: (v) {
+            setStateIfMounted(() {
+              _filterDevisiTutup = v;
+              _drafTutupBuku = null;
+            });
+          },
+        ),
         OutlinedButton.icon(
           onPressed: _sibuk
               ? null
