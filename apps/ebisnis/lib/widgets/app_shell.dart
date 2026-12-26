@@ -332,6 +332,29 @@ const _menuKhususApotik = <MenuEBisnis>{
   MenuEBisnis.laporanApotik,
 };
 
+/// Seluruh kunci menu farmasi (POS Apotik) + layanan medis (POS eMedik) yang
+/// dapat dicentang admin pada grid "Hak Akses Pedagang". Dipakai untuk
+/// memutuskan apakah peran ini benar-benar peran apotek/medis: beranda apotik
+/// HANYA ditawarkan bila minimal satu kunci di sini menyala (fail-closed).
+const _kunciMenuFarmasiMedis = <String>[
+  'apotik_kasir',
+  'apotik_resep',
+  'apotik_racikan',
+  'apotik_formularium',
+  'apotik_batch',
+  'apotik_pengadaan',
+  'apotik_stok_opname',
+  'apotik_retur',
+  'apotik_narkotika',
+  'apotik_laporan',
+  'emedik_kasir',
+  'emedik_pendaftaran',
+  'emedik_tagihan',
+  'emedik_deposit',
+  'emedik_penjamin',
+  'emedik_laporan',
+];
+
 /// Menu khusus varian MitraInap -- kunci server hotel_* (EbisnisMenuKatalog
 /// MODUL_MITRAINAP, semuanya KUNCI_DEFAULT_NONAKTIF alias fail-closed).
 const _menuKhususMitraInap = <MenuEBisnis>{
@@ -639,10 +662,16 @@ bool bolehTampilMenu(MenuEBisnis kunci) {
   }
   if (_menuKhususApotik.contains(kunci)) {
     if (!AppProductProfile.aktif.isApotik) return false;
-    // Admin tetap dapat membuka beranda untuk provisioning/diagnostik. Layar
-    // operasional selain beranda mengikuti hak menu farmasi secara fail-closed.
-    if (kunci == MenuEBisnis.berandaApotik || Sesi.instance.isAdmin) {
+    // Admin tetap dapat membuka beranda untuk provisioning/diagnostik. Peran
+    // lain HANYA melihat beranda apotik bila memang memegang minimal satu hak
+    // farmasi/medis dari grid Hak Akses Pedagang -- sebelumnya beranda selalu
+    // tampil untuk semua peran varian ini (kasir TokoQu ikut melihat "Apotik &
+    // Farmasi" walau tidak punya satu pun kunci apotik_*/emedik_*).
+    if (Sesi.instance.isAdmin) {
       return true;
+    }
+    if (kunci == MenuEBisnis.berandaApotik) {
+      return _kunciMenuFarmasiMedis.any(Sesi.instance.bolehMenuVarianBaru);
     }
     if (kunci == MenuEBisnis.kasirApotik) {
       return Sesi.instance.bolehMenuVarianBaru('apotik_kasir') ||
@@ -708,10 +737,14 @@ bool bolehTampilMenu(MenuEBisnis kunci) {
   if (kunciKeuangan != null) {
     return Sesi.instance.bolehMenuVarianBaru(kunciKeuangan);
   }
-  // Dua gerbang tambahan di bawah HANYA untuk dkb (kasir murni outlet).
-  // Varian lain (albahjah dst.) tetap berperilaku seperti sebelumnya.
-  final dkb = AppProductProfile.aktif.isAbChicken;
-  if (dkb && _menuKhususPengelolaToko.contains(kunci)) {
+  // Gerbang pengaturan operasional kasir berlaku di SEMUA varian, bukan hanya
+  // dkb. Sebelumnya `dkb &&` membuat dua menu ini jatuh ke `kunciServer == null
+  // -> true`, sehingga muncul untuk SETIAP peran di varian lain (mis. Mabda):
+  // peran `apotik` yang seluruh hak POS-nya dimatikan tetap melihat "Self Order
+  // / QR Menu" dan "Otomasi Shift Kasir" -- struktur menu jadi tidak sesuai
+  // grid Hak Akses Pedagang. Keduanya mengubah perilaku toko, jadi hanya untuk
+  // pengelola (supervisor/admin).
+  if (_menuKhususPengelolaToko.contains(kunci)) {
     return Sesi.instance.bolehKelola;
   }
   if (kunci == MenuEBisnis.layarPelanggan) {
@@ -719,7 +752,13 @@ bool bolehTampilMenu(MenuEBisnis kunci) {
   }
   final kunciServer = _kunciAksesMenu[kunci];
   if (kunciServer == null) return true;
-  if (dkb && _kunciMenuFailClosedKelola.contains(kunciServer)) {
+  // Kunci yang belum terdaftar di `EbisnisMenuKatalog` server tidak pernah
+  // dikirim di `aksesMenu`, jadi `bolehMenu` (kunci hilang = boleh) akan
+  // meloloskannya ke semua peran. Fail-closed di semua varian -- sama persis
+  // dengan drawer Android yang sudah memakai `bolehMenuVarianBaru` untuk kunci
+  // yang sama. Tanpa ini grup "Distribusi & Pengiriman", "Produksi", dan
+  // "Satuan / UOM" bocor ke peran apotik.
+  if (_kunciMenuFailClosedKelola.contains(kunciServer)) {
     return Sesi.instance.bolehKelola ||
         Sesi.instance.bolehMenuVarianBaru(kunciServer);
   }
