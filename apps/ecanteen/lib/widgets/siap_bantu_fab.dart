@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../services/keranjang.dart';
 import '../services/server_config.dart';
+import '../services/sesi.dart';
 
 /// Layanan "Siap Bantu" — tombol mengambang Operator Sistem (chatbot AI) di
 /// sudut kanan-bawah, seragam dengan FAB `.ec-ai-fab` pada portal eSuite.id /
@@ -54,6 +56,35 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
     return Uri.tryParse('${cfg.baseUrl}/asisten-ai');
   }
 
+  Map<String, String> _bangunHeaderPermintaan() {
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
+    final tok = (Sesi.instance.token ?? '').trim();
+    if (tok.isNotEmpty) {
+      headers['X-Api-Token'] = tok;
+    }
+    return headers;
+  }
+
+  String _bangunFaktaLokalKantinReadOnly() {
+    final sesi = Sesi.instance;
+    final krj = Keranjang.instance;
+    final baris = <String>[
+      '- Konteks Aplikasi eCanteen: Member=${sesi.nama.isEmpty ? (sesi.username ?? "Tamu") : sesi.nama}'
+          '${sesi.kode.isNotEmpty ? " (${sesi.kode})" : ""}',
+      if (sesi.tampilkanSaldo)
+        '- ${sesi.labelSaldo} di Layar Aplikasi: Rp ${sesi.saldo}'
+            '${sesi.minimalSaldo > 0 ? " (Minimal mengendap: Rp ${sesi.minimalSaldo})" : ""}',
+      if (sesi.tampilkanCashback)
+        '- ${sesi.labelCashback} di Layar Aplikasi: Rp ${sesi.sisaCashback}',
+      '- Keranjang Belanja Saat Ini: ${krj.jumlahItem} item | Grand Total=Rp ${krj.grandTotal.round()}'
+          '${krj.namaMeja != null && krj.namaMeja!.isNotEmpty ? " | Meja=${krj.namaMeja}" : (krj.bawaPulang ? " | Bawa Pulang" : "")}',
+    ];
+    return baris.join('\n');
+  }
+
   Future<void> _bukaPanel() async {
     setState(() => _buka = true);
     if (_saran.isEmpty) await _muatSaran();
@@ -64,15 +95,15 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
     if (uri == null) return;
     setState(() => _memuatSaran = true);
     try {
+      final tok = (Sesi.instance.token ?? '').trim();
       final r = await http
           .post(
             uri,
-            headers: const {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
+            headers: _bangunHeaderPermintaan(),
             body: jsonEncode({
               'action': 'suggestions',
+              'channel': 'ecanteen',
+              if (tok.isNotEmpty) 'token': tok,
               'portal_hint': _portalCode,
               'page_context': widget.judul,
               'per_page': 5,
@@ -115,31 +146,38 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
     _gulirKeBawah();
 
     try {
+      final tok = (Sesi.instance.token ?? '').trim();
+      final faktaLokal = _bangunFaktaLokalKantinReadOnly();
       final r = await http
           .post(
             uri,
-            headers: const {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
+            headers: _bangunHeaderPermintaan(),
             body: jsonEncode({
               'action': 'ask',
+              'channel': 'ecanteen',
+              if (tok.isNotEmpty) 'token': tok,
               'portal_hint': _portalCode,
               'page_context': widget.judul,
               'page_url_path': '/kantin',
+              'client_local_facts': faktaLokal,
               'message': pesan,
             }),
           )
           .timeout(const Duration(seconds: 90));
       final data = jsonDecode(utf8.decode(r.bodyBytes));
       String? balasan;
-      if (data is Map && data['messages'] is List) {
-        for (final m in (data['messages'] as List).reversed) {
-          if (m is Map) {
-            final st = '${m['sender_type'] ?? ''}';
-            if (st == 'ai' || st == 'operator') {
-              balasan = '${m['message_text'] ?? ''}'.trim();
-              break;
+      if (data is Map) {
+        final directReply = '${data['reply'] ?? ''}'.trim();
+        if (directReply.isNotEmpty) {
+          balasan = directReply;
+        } else if (data['messages'] is List) {
+          for (final m in (data['messages'] as List).reversed) {
+            if (m is Map) {
+              final st = '${m['sender_type'] ?? ''}';
+              if (st == 'ai' || st == 'operator' || st == 'admin') {
+                balasan = '${m['message_text'] ?? ''}'.trim();
+                if (balasan.isNotEmpty) break;
+              }
             }
           }
         }
@@ -181,24 +219,174 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
 
   Widget _richText(String teks, {required bool dariBot}) {
     final warna = dariBot ? const Color(0xFF0F172A) : Colors.white;
+    if (!dariBot) {
+      return _inlineRichText(teks, warna: warna);
+    }
+    final lines = teks.replaceAll('\r\n', '\n').split('\n');
+    final blocks = <Widget>[];
+    final textBuffer = <String>[];
+    int i = 0;
+
+    void flushTextBuffer() {
+      if (textBuffer.isEmpty) return;
+      final chunk = textBuffer.join('\n').trim();
+      textBuffer.clear();
+      if (chunk.isNotEmpty) {
+        blocks.add(Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: _inlineRichText(chunk, warna: warna),
+        ));
+      }
+    }
+
+    while (i < lines.length) {
+      final line = lines[i].trim();
+      final isTableStart = line.startsWith('|') &&
+          i + 1 < lines.length &&
+          RegExp(r'^\s*\|?[\s:\-]+\|[\s:\-|]*$').hasMatch(lines[i + 1]);
+      if (isTableStart) {
+        flushTextBuffer();
+        final tableLines = <String>[];
+        while (i < lines.length && lines[i].trim().contains('|')) {
+          tableLines.add(lines[i].trim());
+          i++;
+        }
+        final tblWidget = _bangunTabelMarkdown(tableLines, warna);
+        if (tblWidget != null) {
+          blocks.add(Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: tblWidget,
+          ));
+        }
+        continue;
+      }
+      if (line.startsWith('### ') ||
+          line.startsWith('## ') ||
+          line.startsWith('# ')) {
+        flushTextBuffer();
+        final judulBersih = line.replaceFirst(RegExp(r'^#{1,3}\s+'), '');
+        blocks.add(Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 3),
+          child: _inlineRichText(judulBersih,
+              warna: warna, baseWeight: FontWeight.w700, fontSize: 13.5),
+        ));
+        i++;
+        continue;
+      }
+      textBuffer.add(lines[i]);
+      i++;
+    }
+    flushTextBuffer();
+    if (blocks.isEmpty) {
+      return _inlineRichText(teks, warna: warna);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: blocks,
+    );
+  }
+
+  Widget? _bangunTabelMarkdown(List<String> tableLines, Color warna) {
+    if (tableLines.length < 2) return null;
+    List<String> splitCells(String raw) {
+      var s = raw.trim();
+      if (s.startsWith('|')) s = s.substring(1);
+      if (s.endsWith('|')) s = s.substring(0, s.length - 1);
+      return s.split('|').map((c) => c.trim()).toList();
+    }
+
+    final headers = splitCells(tableLines.first);
+    if (headers.isEmpty) return null;
+    final rows = <List<String>>[];
+    for (int r = 2; r < tableLines.length; r++) {
+      final cells = splitCells(tableLines[r]);
+      if (cells.isEmpty) continue;
+      rows.add(cells);
+    }
+    final colCount = headers.length;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border.all(color: const Color(0xFFCBD5E1)),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Table(
+          defaultColumnWidth: const IntrinsicColumnWidth(),
+          border: const TableBorder.symmetric(
+            inside: BorderSide(color: Color(0xFFE2E8F0)),
+          ),
+          children: [
+            TableRow(
+              decoration: const BoxDecoration(color: Color(0xFFF1F5F9)),
+              children: List.generate(colCount, (c) {
+                return Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  child: _inlineRichText(
+                    headers[c],
+                    warna: warna,
+                    baseWeight: FontWeight.w700,
+                    fontSize: 11.5,
+                  ),
+                );
+              }),
+            ),
+            for (final row in rows)
+              TableRow(
+                children: List.generate(colCount, (c) {
+                  final txt = c < row.length ? row[c] : '';
+                  return Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                    child: _inlineRichText(txt, warna: warna, fontSize: 11.5),
+                  );
+                }),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _inlineRichText(
+    String teks, {
+    required Color warna,
+    FontWeight baseWeight = FontWeight.w400,
+    double fontSize = 13,
+  }) {
     final spans = <InlineSpan>[];
-    final bagianTebal = RegExp(r'\*\*(.+?)\*\*');
+    final pola = RegExp(r'\*\*(.+?)\*\*|`([^`]+)`');
     int awal = 0;
-    for (final m in bagianTebal.allMatches(teks)) {
+    for (final m in pola.allMatches(teks)) {
       if (m.start > awal) {
         spans.add(TextSpan(text: teks.substring(awal, m.start)));
       }
-      spans.add(TextSpan(
-        text: m.group(1),
-        style: const TextStyle(fontWeight: FontWeight.w700),
-      ));
+      if (m.group(1) != null) {
+        spans.add(TextSpan(
+          text: m.group(1),
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ));
+      } else if (m.group(2) != null) {
+        spans.add(TextSpan(
+          text: m.group(2),
+          style: const TextStyle(
+            fontFamily: 'monospace',
+            fontWeight: FontWeight.w600,
+            backgroundColor: Color(0xFFE2E8F0),
+            color: Color(0xFF0F172A),
+          ),
+        ));
+      }
       awal = m.end;
     }
     if (awal < teks.length) spans.add(TextSpan(text: teks.substring(awal)));
     return RichText(
       text: TextSpan(
         style: TextStyle(
-          fontSize: 13,
+          fontSize: fontSize,
+          fontWeight: baseWeight,
           height: 1.42,
           color: warna,
           fontFamily: 'Roboto',

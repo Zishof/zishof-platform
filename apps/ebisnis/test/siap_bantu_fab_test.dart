@@ -1,0 +1,44 @@
+import 'package:ebisnis/widgets/siap_bantu_fab.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets(
+    'SiapBantuFab merender tombol mengambang dan membuka panel Operator Sistem tanpa overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(412, 860);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  right: 16,
+                  bottom: 16,
+                  child: SiapBantuFab(menuId: 'kasir', judul: 'Kasir POS'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.byKey(const Key('siap-bantu-fab')), findsOneWidget);
+      expect(find.text('Siap Bantu!'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byKey(const Key('siap-bantu-fab')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Operator Sistem'), findsOneWidget);
+      expect(find.byTooltip('Tutup'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
