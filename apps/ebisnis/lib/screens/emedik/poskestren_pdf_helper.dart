@@ -9,15 +9,21 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
 /// Utilitas pencetakan PDF resmi & ekspor kartu/rekap **Poskestren Al-Bahjah Bogor / eMedik**:
-/// 1. **SURAT KETERANGAN SAKIT (`SKS`)** — 100% selaras template `Surat Keterangan Sakit.docx`
-///    (`Nomor : .../PKP/.../20...`, `POSKESTREN AL-BAHJAH BOGOR`, `Assalamu’alaikum wr.wb`,
-///    `Nama, Tanggal Lahir, Jenis Kelamin, Devisi, Alamat, Diagnosa`, durasi istirahat di
-///    `rumah/ poskestren/ gurfah`, tanda tangan `Petugas Poskestren` & `Yang memeriksa`).
-/// 2. **SURAT RUJUKAN (`SR`)** — 100% selaras template `Surat Rujukan (1).docx`
-///    (`SURAT RUJUKAN`, `Nomor : .../PKP-SR/.../20...`, `Teman Sejawat Yth,`,
-///    `Nama, Tanggal Lahir, Jenis Kelamin, Devisi`, `S : / O : / A : / P :`,
-///    `Mohon bantuannya untuk perawatan selanjutnya.`, tanda tangan `Yang memeriksa`).
-/// 3. **SURAT IZIN SAKIT / PERPULANGAN SANTRI (`SUI`)**.
+/// 1. **SURAT KETERANGAN SAKIT (`SKS` — `001/PKS-SKS/<ROMAWI>/<TAHUN>`)** — 100% selaras
+///    blanko cetak resmi `POSKESTREN AL-BAHJAH BOGOR` (`Jl. KH. Abdul Hamid Desa Sukamaju
+///    Kec. Cibungbulang - Bogor`, `Yang bertanda tangan di bawah ini menerangkan bahwa :`,
+///    `Nama, Tanggal Lahir, Jenis Kelamin, Divisi, Alamat, Diagnosa`, `Berhubungan dengan sakit
+///    yang diderita perlu beristirahat di rumah / poskestren / ghurfah selama ... hari dari tanggal
+///    ... sampai ...`, `Kepada yang berkepentingan diharap maklum.`, tanda tangan 2 atau 3 kolom
+///    `Ketua Pondok`, `Petugas Poskestren`, `Yang memeriksa`, serta baris `Note:`).
+/// 2. **SURAT IZIN SAKIT (`SIS` — `001/PKS-SIS/<ROMAWI>/<TAHUN>`)** — mendukung 2 sub-jenis resmi:
+///    `Izin Santri Sakit Tidak Mengikuti Kegiatan` maupun `Surat Izin Perpulangan Santri Sakit`
+///    (otomatis menampilkan 3 tanda tangan termasuk `Ketua Pondok`).
+/// 3. **SURAT RUJUKAN (`SR` — `001/PKS-SR/<ROMAWI>/<TAHUN>`)** — 100% selaras blanko cetak resmi
+///    (`SURAT RUJUKAN`, `Teman Sejawat Yth, [RS Tujuan]` di kanan atas, `Assalamu'alaikum wr.wb`,
+///    `Saya yang bertanda tangan di bawah ini menerangkan bahwa : Nama, Tanggal Lahir, Jenis Kelamin,
+///    Devisi`, `Memerlukan perawatan selanjutnya, dengan keadaan sebagai berikut : S / O / A / P`,
+///    `Mohon bantuannya untuk perawatan selanjutnya.`, tanggal & `Yang memeriksa`).
 /// 4. **KARTU STATUS REKAM MEDIS PASIEN (EMR)** & Ekspor CSV/Excel Kartu Status.
 class PoskestrenPdfHelper {
   PoskestrenPdfHelper._();
@@ -50,7 +56,7 @@ class PoskestrenPdfHelper {
         pw.Text(
           'YAYASAN AL-BAHJAH',
           style: pw.TextStyle(
-            fontSize: 11,
+            fontSize: 10.5,
             fontWeight: pw.FontWeight.bold,
             color: PdfColors.teal900,
           ),
@@ -59,15 +65,15 @@ class PoskestrenPdfHelper {
         pw.Text(
           judulCabang,
           style: pw.TextStyle(
-            fontSize: 15,
+            fontSize: 15.5,
             fontWeight: pw.FontWeight.bold,
             color: PdfColors.green900,
           ),
         ),
         pw.SizedBox(height: 2),
         pw.Text(
-          'Layanan Kesehatan Pondok Pesantren, Santri, Pejuang & Masyarakat',
-          style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700),
+          'Jl. KH. Abdul Hamid Desa Sukamaju Kec. Cibungbulang - Bogor',
+          style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey800),
         ),
         pw.SizedBox(height: 6),
         pw.Container(height: 1.8, color: PdfColors.green900),
@@ -105,24 +111,31 @@ class PoskestrenPdfHelper {
     );
   }
 
-  /// Mencetak / menampilkan pratinjau PDF Surat Medis (`SKS`, `SR`, atau `SUI`).
+  /// Mencetak / menampilkan pratinjau PDF Surat Medis (`SKS`, `SR`, atau `SIS`/`SUI`).
   static Future<void> cetakSuratMedis(
     BuildContext context,
     Map<String, dynamic> surat,
   ) async {
-    final jenis = '${surat['jenisSurat'] ?? surat['jenis_surat'] ?? 'SKS'}'
+    final jenisRaw = '${surat['jenisSurat'] ?? surat['jenis_surat'] ?? 'SKS'}'
         .trim()
         .toUpperCase();
+    final jenis = jenisRaw == 'SUI' ? 'SIS' : jenisRaw;
     final doc = pw.Document();
 
     if (jenis == 'SR') {
       doc.addPage(_bangunHalamanSuratRujukan(surat));
     } else {
-      doc.addPage(_bangunHalamanSuratSakitAtauIzin(surat, isIzinPulang: jenis == 'SUI'));
+      doc.addPage(
+        _bangunHalamanSuratSakitAtauIzin(
+          surat,
+          isSuratIzin: jenis == 'SIS',
+        ),
+      );
     }
 
-    final noSurat = _teks(surat['nomorSurat'] ?? surat['nomor_surat'], 'Surat_Medis')
-        .replaceAll('/', '-');
+    final noSurat =
+        _teks(surat['nomorSurat'] ?? surat['nomor_surat'], 'Surat_Medis')
+            .replaceAll('/', '-');
     await Printing.layoutPdf(
       name: '${jenis}_$noSurat.pdf',
       onLayout: (_) async => doc.save(),
@@ -131,32 +144,47 @@ class PoskestrenPdfHelper {
 
   static pw.Page _bangunHalamanSuratSakitAtauIzin(
     Map<String, dynamic> s, {
-    required bool isIzinPulang,
+    required bool isSuratIzin,
   }) {
-    final judul = isIzinPulang
-        ? 'SURAT IZIN SAKIT / PERPULANGAN SANTRI'
-        : 'SURAT KETERANGAN SAKIT';
-    final nomor = _teks(s['nomorSurat'] ?? s['nomor_surat'], '001/PKP/XII/2026');
+    final subJenis =
+        '${s['subJenisIzin'] ?? s['sub_jenis_izin'] ?? ''}'.trim().toUpperCase();
+    final tempatRaw =
+        '${s['tempatIstirahat'] ?? s['tempat_istirahat'] ?? ''}'.trim();
+    final isPerpulangan = subJenis == 'PERPULANGAN' ||
+        tempatRaw.toLowerCase().contains('rumah') ||
+        tempatRaw.toLowerCase().contains('pulang');
+
+    final judul = !isSuratIzin
+        ? 'SURAT KETERANGAN SAKIT'
+        : (isPerpulangan
+            ? 'SURAT IZIN SAKIT / PERPULANGAN SANTRI'
+            : 'SURAT IZIN SAKIT KEGIATAN SANTRI');
+
+    final defaultNomor =
+        isSuratIzin ? '001/PKS-SIS/XII/2026' : '001/PKS-SKS/XII/2026';
+    final nomor = _teks(s['nomorSurat'] ?? s['nomor_surat'], defaultNomor);
     final nama = _teks(s['namaPasien'] ?? s['nama_pasien'] ?? s['nama']);
     final noRm = _teks(s['noRm'] ?? s['no_rm']);
     final tglLahir = _teks(s['tanggalLahir'] ?? s['tanggal_lahir']);
-    final genderRaw = _teks(s['gender'] ?? s['jenis_kelamin'], 'L').toUpperCase();
+    final genderRaw =
+        _teks(s['gender'] ?? s['jenis_kelamin'], 'L').toUpperCase();
     final jk = genderRaw.startsWith('P') || genderRaw.contains('PEREMPUAN')
-        ? 'Perempuan (Akhwat)'
-        : 'Laki-laki (Ikhwan)';
+        ? 'Perempuan'
+        : 'Laki-laki';
     final divisi = _teks(
-      s['unitDivisi'] ?? s['unit_divisi'] ?? s['ghurfah'],
+      s['unitDivisi'] ?? s['devisi'] ?? s['unit_divisi'] ?? s['ghurfah'],
       'Pondok Pesantren Al-Bahjah Bogor',
     );
     final alamat = _teks(s['alamat'] ?? s['ghurfah'], '-');
     final diagnosa = _teks(s['diagnosa'] ?? s['diagnosaPenyakit']);
-    final lamaHari = '${s['lamaHari'] ?? s['lama_hari'] ?? 3}';
-    final mulai = _formatTanggalIndo('${s['tanggalMulai'] ?? s['tanggal_mulai'] ?? ''}');
-    final selesai =
-        _formatTanggalIndo('${s['tanggalSelesai'] ?? s['tanggal_selesai'] ?? ''}');
+    final lamaHari = '${s['lamaHari'] ?? s['lama_hari'] ?? 1}';
+    final mulai =
+        _formatTanggalIndo('${s['tanggalMulai'] ?? s['tanggal_mulai'] ?? ''}');
+    final selesai = _formatTanggalIndo(
+        '${s['tanggalSelesai'] ?? s['tanggal_selesai'] ?? ''}');
     final tempatIstirahat = _teks(
-      s['tempatIstirahat'] ?? s['tempat_istirahat'],
-      isIzinPulang ? 'rumah (perpulangan santri sakit)' : 'poskestren / ghurfah',
+      tempatRaw,
+      isPerpulangan ? 'rumah' : 'poskestren / ghurfah',
     );
     final tanggalTerbit =
         _formatTanggalIndo('${s['tanggalSurat'] ?? s['tanggal_surat'] ?? ''}');
@@ -168,10 +196,17 @@ class PoskestrenPdfHelper {
       s['petugasPoskestren'] ?? s['dibuatOleh'] ?? s['dibuat_oleh'],
       'Petugas Poskestren',
     );
+    final ketuaPondokRaw =
+        '${s['ketuaPondok'] ?? s['ketua_pondok'] ?? ''}'.trim();
+    final tampilTtdKetuaPondok =
+        isPerpulangan || ketuaPondokRaw.isNotEmpty || s['ttdKetuaPondok'] == true;
+    final labelKetuaPondok =
+        ketuaPondokRaw.isEmpty ? '........................' : ketuaPondokRaw;
+    final catatan = _teks(s['catatan'] ?? s['catatanTambahan'] ?? s['alasan'], '');
 
     return pw.Page(
       pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.fromLTRB(44, 38, 44, 38),
+      margin: const pw.EdgeInsets.fromLTRB(44, 36, 44, 36),
       build: (ctx) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
@@ -198,16 +233,7 @@ class PoskestrenPdfHelper {
               ],
             ),
           ),
-          pw.SizedBox(height: 18),
-          pw.Text(
-            'Assalamu’alaikum wr.wb',
-            style: pw.TextStyle(
-              fontSize: 10.5,
-              fontStyle: pw.FontStyle.italic,
-              fontWeight: pw.FontWeight.bold,
-            ),
-          ),
-          pw.SizedBox(height: 8),
+          pw.SizedBox(height: 16),
           pw.Text(
             'Yang bertanda tangan di bawah ini menerangkan bahwa :',
             style: const pw.TextStyle(fontSize: 10.5),
@@ -221,40 +247,26 @@ class PoskestrenPdfHelper {
                 _barisIdentitas('Nama', nama, boldNilai: true),
                 _barisIdentitas('Tanggal Lahir', tglLahir),
                 _barisIdentitas('Jenis Kelamin', jk),
-                _barisIdentitas('Devisi / Unit', divisi),
-                _barisIdentitas('Alamat / Ghurfah', alamat),
+                _barisIdentitas('Divisi', divisi),
+                _barisIdentitas('Alamat', alamat),
                 _barisIdentitas('Diagnosa', diagnosa, boldNilai: true),
               ],
             ),
           ),
           pw.SizedBox(height: 14),
           pw.Text(
-            'Berhubungan dengan sakit yang diderita perlu beristirahat di $tempatIstirahat '
-            'selama $lamaHari hari, mulai dari tanggal $mulai s/d $selesai.',
+            isSuratIzin && !isPerpulangan
+                ? 'Berhubungan dengan sakit yang diderita perlu diberikan izin tidak mengikuti kegiatan pondok/sekolah '
+                    'dan beristirahat di $tempatIstirahat selama $lamaHari hari dari tanggal $mulai sampai $selesai.'
+                : 'Berhubungan dengan sakit yang diderita perlu beristirahat di $tempatIstirahat '
+                    'selama $lamaHari hari dari tanggal $mulai sampai $selesai.',
             style: const pw.TextStyle(fontSize: 10.5, lineSpacing: 3),
             textAlign: pw.TextAlign.justify,
           ),
-          if (_teks(s['catatan'] ?? s['alasan'], '').isNotEmpty &&
-              _teks(s['catatan'] ?? s['alasan'], '-') != '-') ...[
-            pw.SizedBox(height: 8),
-            pw.Text(
-              'Catatan Medis : ${_teks(s['catatan'] ?? s['alasan'])}',
-              style: const pw.TextStyle(fontSize: 10),
-            ),
-          ],
           pw.SizedBox(height: 10),
           pw.Text(
-            'Demikian surat keterangan ini dibuat dengan sebenarnya agar dapat dipergunakan sebagaimana mestinya.',
+            'Kepada yang berkepentingan diharap maklum.',
             style: const pw.TextStyle(fontSize: 10.5),
-          ),
-          pw.SizedBox(height: 8),
-          pw.Text(
-            'Wassalamu’alaikum wr.wb',
-            style: pw.TextStyle(
-              fontSize: 10.5,
-              fontStyle: pw.FontStyle.italic,
-              fontWeight: pw.FontWeight.bold,
-            ),
           ),
           pw.SizedBox(height: 28),
           pw.Align(
@@ -265,41 +277,107 @@ class PoskestrenPdfHelper {
             ),
           ),
           pw.SizedBox(height: 12),
-          pw.Row(
-            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-            children: [
-              pw.SizedBox(
-                width: 200,
-                child: pw.Column(
-                  children: [
-                    pw.Text('Petugas Poskestren,',
-                        style: const pw.TextStyle(fontSize: 10.5)),
-                    pw.SizedBox(height: 54),
-                    pw.Text(
-                      '( $petugas )',
-                      style: pw.TextStyle(
-                          fontSize: 10.5, fontWeight: pw.FontWeight.bold),
-                    ),
-                  ],
+          if (tampilTtdKetuaPondok)
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.SizedBox(
+                  width: 155,
+                  child: pw.Column(
+                    children: [
+                      pw.Text('Ketua Pondok,',
+                          style: const pw.TextStyle(fontSize: 10.5)),
+                      pw.SizedBox(height: 54),
+                      pw.Text(
+                        '( $labelKetuaPondok )',
+                        textAlign: pw.TextAlign.center,
+                        style: pw.TextStyle(
+                            fontSize: 10, fontWeight: pw.FontWeight.bold),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              pw.SizedBox(
-                width: 200,
-                child: pw.Column(
-                  children: [
-                    pw.Text('Yang memeriksa,',
-                        style: const pw.TextStyle(fontSize: 10.5)),
-                    pw.SizedBox(height: 54),
-                    pw.Text(
-                      '( $dokter )',
-                      style: pw.TextStyle(
-                          fontSize: 10.5, fontWeight: pw.FontWeight.bold),
-                    ),
-                  ],
+                pw.SizedBox(
+                  width: 155,
+                  child: pw.Column(
+                    children: [
+                      pw.Text('Petugas Poskestren,',
+                          style: const pw.TextStyle(fontSize: 10.5)),
+                      pw.SizedBox(height: 54),
+                      pw.Text(
+                        '( $petugas )',
+                        textAlign: pw.TextAlign.center,
+                        style: pw.TextStyle(
+                            fontSize: 10, fontWeight: pw.FontWeight.bold),
+                      ),
+                    ],
+                  ),
                 ),
+                pw.SizedBox(
+                  width: 155,
+                  child: pw.Column(
+                    children: [
+                      pw.Text('Yang memeriksa,',
+                          style: const pw.TextStyle(fontSize: 10.5)),
+                      pw.SizedBox(height: 54),
+                      pw.Text(
+                        '( $dokter )',
+                        textAlign: pw.TextAlign.center,
+                        style: pw.TextStyle(
+                            fontSize: 10, fontWeight: pw.FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            )
+          else
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.SizedBox(
+                  width: 200,
+                  child: pw.Column(
+                    children: [
+                      pw.Text('Petugas Poskestren,',
+                          style: const pw.TextStyle(fontSize: 10.5)),
+                      pw.SizedBox(height: 54),
+                      pw.Text(
+                        '( $petugas )',
+                        style: pw.TextStyle(
+                            fontSize: 10.5, fontWeight: pw.FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+                pw.SizedBox(
+                  width: 200,
+                  child: pw.Column(
+                    children: [
+                      pw.Text('Yang memeriksa,',
+                          style: const pw.TextStyle(fontSize: 10.5)),
+                      pw.SizedBox(height: 54),
+                      pw.Text(
+                        '( $dokter )',
+                        style: pw.TextStyle(
+                            fontSize: 10.5, fontWeight: pw.FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          if (catatan.isNotEmpty && catatan != '-') ...[
+            pw.SizedBox(height: 22),
+            pw.Text(
+              'Note : $catatan',
+              style: pw.TextStyle(
+                fontSize: 10,
+                fontStyle: pw.FontStyle.italic,
+                fontWeight: pw.FontWeight.bold,
               ),
-            ],
-          ),
+            ),
+          ],
         ],
       ),
     );
@@ -307,25 +385,31 @@ class PoskestrenPdfHelper {
 
   static pw.Page _bangunHalamanSuratRujukan(Map<String, dynamic> s) {
     final nomor =
-        _teks(s['nomorSurat'] ?? s['nomor_surat'], '001/PKP-SR/XII/2026');
+        _teks(s['nomorSurat'] ?? s['nomor_surat'], '001/PKS-SR/XII/2026');
     final tujuanRs = _teks(
-        s['tujuanRujukan'] ?? s['tujuan_rujukan'], 'Rumah Sakit Rujukan');
-    final poli = _teks(s['poliTujuan'] ?? s['poli_tujuan'], 'Poli Spesialis / IGD');
+        s['tujuanRujukan'] ?? s['kepadaYth'] ?? s['tujuan_rujukan'],
+        'RS Medika Dramaga');
+    final poli = _teks(s['poliTujuan'] ?? s['poli_tujuan'], '');
     final nama = _teks(s['namaPasien'] ?? s['nama_pasien'] ?? s['nama']);
     final noRm = _teks(s['noRm'] ?? s['no_rm']);
     final tglLahir = _teks(s['tanggalLahir'] ?? s['tanggal_lahir']);
-    final genderRaw = _teks(s['gender'] ?? s['jenis_kelamin'], 'L').toUpperCase();
+    final genderRaw =
+        _teks(s['gender'] ?? s['jenis_kelamin'], 'L').toUpperCase();
     final jk = genderRaw.startsWith('P') || genderRaw.contains('PEREMPUAN')
-        ? 'Perempuan (Akhwat)'
-        : 'Laki-laki (Ikhwan)';
+        ? 'Perempuan'
+        : 'Laki-laki';
     final divisi = _teks(
-      s['unitDivisi'] ?? s['unit_divisi'] ?? s['ghurfah'],
+      s['unitDivisi'] ?? s['devisi'] ?? s['unit_divisi'] ?? s['ghurfah'],
       'Pondok Pesantren Al-Bahjah Bogor',
     );
     final soapS = _teks(s['soapS'] ?? s['anamnesa'] ?? s['alasan']);
     final soapO = _teks(s['soapO'] ?? s['pemeriksaanFisik']);
     final soapA = _teks(s['soapA'] ?? s['diagnosa']);
-    final soapP = _teks(s['soapP'] ?? s['terapiTindakan'] ?? s['catatan']);
+    final terapiRaw = _teks(s['soapP'] ?? s['terapiTindakan'] ?? s['catatan'], '');
+    final soapP = [
+      if (poli.isNotEmpty && poli != '-') 'Rujuk ke $poli',
+      if (terapiRaw.isNotEmpty && terapiRaw != '-') terapiRaw,
+    ].join(' — ');
     final tanggalTerbit =
         _formatTanggalIndo('${s['tanggalSurat'] ?? s['tanggal_surat'] ?? ''}');
     final dokter = _teks(
@@ -335,7 +419,7 @@ class PoskestrenPdfHelper {
 
     return pw.Page(
       pageFormat: PdfPageFormat.a4,
-      margin: const pw.EdgeInsets.fromLTRB(44, 38, 44, 38),
+      margin: const pw.EdgeInsets.fromLTRB(44, 36, 44, 36),
       build: (ctx) => pw.Column(
         crossAxisAlignment: pw.CrossAxisAlignment.start,
         children: [
@@ -362,19 +446,31 @@ class PoskestrenPdfHelper {
               ],
             ),
           ),
-          pw.SizedBox(height: 16),
-          pw.Text('Kepada Yth.', style: const pw.TextStyle(fontSize: 10.5)),
-          pw.Text(
-            'Teman Sejawat Dokter $poli',
-            style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold),
-          ),
-          pw.Text(
-            'di $tujuanRs',
-            style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold),
+          pw.SizedBox(height: 14),
+          pw.Align(
+            alignment: pw.Alignment.centerRight,
+            child: pw.SizedBox(
+              width: 220,
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text('Teman Sejawat Yth,',
+                      style: const pw.TextStyle(fontSize: 10.5)),
+                  pw.Text(
+                    tujuanRs,
+                    style: pw.TextStyle(
+                        fontSize: 10.5, fontWeight: pw.FontWeight.bold),
+                  ),
+                  if (poli.isNotEmpty && poli != '-')
+                    pw.Text('($poli)',
+                        style: const pw.TextStyle(fontSize: 9.8)),
+                ],
+              ),
+            ),
           ),
           pw.SizedBox(height: 12),
           pw.Text(
-            'Assalamu’alaikum wr.wb,\nTeman Sejawat Yth, mohon pemeriksaan dan penanganan lebih lanjut terhadap pasien :',
+            "Assalamu'alaikum wr.wb\nSaya yang bertanda tangan di bawah ini menerangkan bahwa :",
             style: const pw.TextStyle(fontSize: 10.5, lineSpacing: 3),
           ),
           pw.SizedBox(height: 8),
@@ -386,11 +482,16 @@ class PoskestrenPdfHelper {
                 _barisIdentitas('Nama', nama, boldNilai: true),
                 _barisIdentitas('Tanggal Lahir', tglLahir),
                 _barisIdentitas('Jenis Kelamin', jk),
-                _barisIdentitas('Devisi / Unit', divisi),
+                _barisIdentitas('Devisi', divisi),
               ],
             ),
           ),
           pw.SizedBox(height: 12),
+          pw.Text(
+            'Memerlukan perawatan selanjutnya, dengan keadaan sebagai berikut :',
+            style: const pw.TextStyle(fontSize: 10.5),
+          ),
+          pw.SizedBox(height: 6),
           pw.Container(
             padding: const pw.EdgeInsets.all(10),
             decoration: pw.BoxDecoration(
@@ -400,33 +501,19 @@ class PoskestrenPdfHelper {
             child: pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                pw.Text(
-                  'Ringkasan Pemeriksaan Klinis (SOAP) :',
-                  style: pw.TextStyle(
-                      fontSize: 10.5, fontWeight: pw.FontWeight.bold),
-                ),
-                pw.SizedBox(height: 6),
-                _barisIdentitas('S (Anamnesa)', soapS),
-                _barisIdentitas('O (Pem. Fisik)', soapO),
-                _barisIdentitas('A (Diagnosa ICD-10)', soapA, boldNilai: true),
-                _barisIdentitas('P (Terapi Awal)', soapP),
+                _barisIdentitas('S', soapS),
+                _barisIdentitas('O', soapO),
+                _barisIdentitas('A', soapA, boldNilai: true),
+                _barisIdentitas('P', soapP.isEmpty ? '-' : soapP),
               ],
             ),
           ),
           pw.SizedBox(height: 14),
           pw.Text(
-            'Mohon bantuannya untuk perawatan selanjutnya. Atas perhatian dan kerja sama Teman Sejawat kami ucapkan terima kasih.',
+            'Mohon bantuannya untuk perawatan selanjutnya.',
             style: const pw.TextStyle(fontSize: 10.5, lineSpacing: 3),
           ),
-          pw.SizedBox(height: 8),
-          pw.Text(
-            'Wassalamu’alaikum wr.wb',
-            style: pw.TextStyle(
-                fontSize: 10.5,
-                fontStyle: pw.FontStyle.italic,
-                fontWeight: pw.FontWeight.bold),
-          ),
-          pw.SizedBox(height: 26),
+          pw.SizedBox(height: 24),
           pw.Align(
             alignment: pw.Alignment.centerRight,
             child: pw.SizedBox(
@@ -436,7 +523,7 @@ class PoskestrenPdfHelper {
                   pw.Text('Bogor, $tanggalTerbit',
                       style: const pw.TextStyle(fontSize: 10.5)),
                   pw.SizedBox(height: 2),
-                  pw.Text('Yang memeriksa,',
+                  pw.Text('Yang memeriksa',
                       style: const pw.TextStyle(fontSize: 10.5)),
                   pw.SizedBox(height: 54),
                   pw.Text(
@@ -462,8 +549,11 @@ class PoskestrenPdfHelper {
     final doc = pw.Document();
     final noRm = _teks(pasien['noRm'] ?? pasien['no_rm']);
     final nama = _teks(pasien['nama'] ?? pasien['namaPasien']);
-    final kategori = _teks(pasien['kategori'] ?? pasien['kategoriMember'], 'SANTRI');
-    final nisNik = _teks(pasien['nis'] ?? pasien['nomorIdentitas'] ?? pasien['nik']);
+    final kategori =
+        _teks(pasien['kategori'] ?? pasien['kategoriMember'], 'SANTRI');
+    final nisNik =
+        _teks(pasien['nis'] ?? pasien['nomorIdentitas'] ?? pasien['nik']);
+    final kodeBordir = _teks(pasien['kodeBordir'], '');
     final unit = _teks(pasien['unitDivisi'] ?? pasien['unitPendidikan']);
     final ghurfah = _teks(pasien['ghurfah'] ?? pasien['kamar']);
     final wali = _teks(pasien['namaWali']);
@@ -498,9 +588,11 @@ class PoskestrenPdfHelper {
                         ),
                       ),
                       pw.SizedBox(height: 6),
-                      _barisIdentitas('Nomor Rekam Medis', noRm, boldNilai: true),
+                      _barisIdentitas('Nomor Rekam Medis', noRm,
+                          boldNilai: true),
                       _barisIdentitas('Nama Lengkap', nama, boldNilai: true),
-                      _barisIdentitas('Kategori / NIS-NIK', '$kategori  |  $nisNik'),
+                      _barisIdentitas('Kategori / NIS-NIK',
+                          '$kategori  |  $nisNik${kodeBordir.isNotEmpty && kodeBordir != '-' ? '  |  Bordir: $kodeBordir' : ''}'),
                       _barisIdentitas('Unit / Divisi', unit),
                       _barisIdentitas('Ghurfah / Kamar', ghurfah),
                       _barisIdentitas('Wali / Kontak', '$wali ($hpWali)'),
@@ -521,9 +613,12 @@ class PoskestrenPdfHelper {
                 style: const pw.TextStyle(fontSize: 10))
           else
             pw.TableHelper.fromTextArray(
-              headerStyle:
-                  pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: PdfColors.white),
-              headerDecoration: const pw.BoxDecoration(color: PdfColors.green800),
+              headerStyle: pw.TextStyle(
+                  fontSize: 9,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.white),
+              headerDecoration:
+                  const pw.BoxDecoration(color: PdfColors.green800),
               cellStyle: const pw.TextStyle(fontSize: 8.5),
               headers: const [
                 'Waktu',
@@ -572,7 +667,7 @@ class PoskestrenPdfHelper {
     required List<String> header,
     required List<List<String>> baris,
   }) async {
-    final sb = StringBuffer('\uFEFF'); // UTF-8 BOM agar Excel langsung rapi per kolom
+    final sb = StringBuffer('\uFEFF');
     String kutip(String s) => '"${s.replaceAll('"', '""')}"';
     sb.writeln(header.map(kutip).join(','));
     for (final r in baris) {

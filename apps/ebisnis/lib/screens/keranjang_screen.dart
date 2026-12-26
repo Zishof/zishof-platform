@@ -792,7 +792,10 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
         punyaSnapshot: _caraBayarTersedia.isNotEmpty,
         konteksSesuai: _snapshotCaraBayarSesuai,
       );
-  bool get _bisaBayar => Sesi.instance.modeLaundryTanpaHarga
+  bool get _modeLaundrySantriGratis =>
+      Sesi.instance.modeLaundryTanpaHarga && _subtotal <= 0.01;
+
+  bool get _bisaBayar => _modeLaundrySantriGratis
       ? (!_memproses && widget.keranjang.isNotEmpty)
       : KebijakanOfflinePembayaran.bolehBayar(
           sedangMemproses: _memproses,
@@ -2586,7 +2589,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
   }
 
   Future<void> _bayar() async {
-    if (Sesi.instance.modeLaundryTanpaHarga) {
+    if (_modeLaundrySantriGratis) {
       await _catatPenitipanLaundry();
       return;
     }
@@ -3745,7 +3748,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
                   ),
                 ),
                 AppTableCell.text(
-                    Sesi.instance.modeLaundryTanpaHarga
+                    _modeLaundrySantriGratis
                         ? '-'
                         : _formatRupiah.format(item.produk.hargaJual),
                     flex: 2,
@@ -3777,7 +3780,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
                   ),
                 ),
                 AppTableCell.text(
-                    Sesi.instance.modeLaundryTanpaHarga
+                    _modeLaundrySantriGratis
                         ? '${item.jumlah}x'
                         : _formatRupiah.format(item.subtotalSetelahDiskon),
                     flex: 2,
@@ -4189,13 +4192,11 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                    Sesi.instance.modeLaundryTanpaHarga
-                        ? 'Total Pakaian'
-                        : 'Total',
+                    _modeLaundrySantriGratis ? 'Total Pakaian' : 'Total',
                     style: const TextStyle(
                         fontSize: 18, fontWeight: FontWeight.bold)),
                 Text(
-                    Sesi.instance.modeLaundryTanpaHarga
+                    _modeLaundrySantriGratis
                         ? '${widget.keranjang.fold<int>(0, (s, i) => s + i.jumlah)} potong'
                         : _formatRupiah.format(_total),
                     style: const TextStyle(
@@ -4353,7 +4354,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
                             child: CircularProgressIndicator(
                                 strokeWidth: 2, color: Colors.white))
                         : Text(
-                            Sesi.instance.modeLaundryTanpaHarga
+                            _modeLaundrySantriGratis
                                 ? 'Catat & Cetak Nota - F2'
                                 : 'Bayar - F2',
                             maxLines: 1,

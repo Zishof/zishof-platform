@@ -14,6 +14,7 @@ import '../../widgets/indikator_sinkron_master.dart';
 import '../../widgets/jejak_galat.dart';
 import '../../widgets/proses_simpan_master.dart';
 import '../../widgets/safe_state.dart';
+import 'dialog_scan_finger_poskestren.dart';
 import 'poskestren_pdf_helper.dart';
 
 /// Katalog ICD-10 Kemenkes bawaan di klien sebagai cadangan instan 0 ms saat
@@ -273,6 +274,9 @@ class _PelayananEmrPoskestrenScreenState
         _katalogObat.isNotEmpty ? _katalogObat.first : null;
     final qtyObatCtrl = TextEditingController(text: '10');
     final aturanPakaiCtrl = TextEditingController(text: '3x1 sesudah makan');
+    bool modeRacikanManual = false;
+    final namaRacikanCtrl = TextEditingController();
+    final satuanRacikanCtrl = TextEditingController(text: 'Bungkus');
 
     if (!mounted) return;
     final simpan = await showDialog<bool>(
@@ -289,6 +293,50 @@ class _PelayananEmrPoskestrenScreenState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFECFDF5),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                          color:
+                              const Color(0xFF047857).withValues(alpha: 0.3)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.verified_outlined,
+                            size: 18, color: Color(0xFF047857)),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Pemeriksaan Poskestren Gratis (Rp 0 — Tanggungan Pondok Pesantren Al-Bahjah Bogor)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF065F46),
+                            ),
+                          ),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed: () async {
+                            final pFp = await DialogScanFingerPoskestren
+                                .tampilkan(ctx);
+                            if (pFp == null) return;
+                            setModal(() {
+                              final ada = _daftarPasien.any(
+                                  (e) => '${e['id']}' == '${pFp['id']}');
+                              if (!ada) _daftarPasien.insert(0, pFp);
+                              pasienTerpilih = pFp;
+                            });
+                          },
+                          icon: const Icon(Icons.fingerprint, size: 17),
+                          label: const Text('Scan Finger Pasien'),
+                        ),
+                      ],
+                    ),
+                  ),
                   DropdownButtonFormField<int>(
                     value: (pasienTerpilih?['id'] as num?)?.toInt(),
                     isExpanded: true,
@@ -542,12 +590,119 @@ class _PelayananEmrPoskestrenScreenState
                     ],
                   ),
                   const Divider(height: 22),
-                  const Text(
-                    'Resep Obat Diberikan (Otomatis Masuk ke Antrean Kasir & Resep Apotek)',
-                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Resep Obat Diberikan (Otomatis Masuk ke Antrean Kasir & Resep Apotek)',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w700, fontSize: 13),
+                        ),
+                      ),
+                      SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment<bool>(
+                            value: false,
+                            label: Text('Obat Jadi',
+                                style: TextStyle(fontSize: 11.5)),
+                          ),
+                          ButtonSegment<bool>(
+                            value: true,
+                            label: Text('Obat Racikan',
+                                style: TextStyle(fontSize: 11.5)),
+                          ),
+                        ],
+                        selected: {modeRacikanManual},
+                        onSelectionChanged: (s) =>
+                            setModal(() => modeRacikanManual = s.first),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 8),
-                  if (_katalogObat.isNotEmpty)
+                  if (modeRacikanManual)
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: namaRacikanCtrl,
+                            decoration: const InputDecoration(
+                              labelText:
+                                  'Nama / Komposisi Obat Racikan (Puyer / Kapsul / Salep)',
+                              hintText:
+                                  'Contoh: Racikan Puyer Demam & Batuk (PCT 250mg + CTM 2mg)',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 74,
+                          child: TextField(
+                            controller: qtyObatCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Jml',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 96,
+                          child: TextField(
+                            controller: satuanRacikanCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Satuan',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: aturanPakaiCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Aturan Pakai',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.tonalIcon(
+                          onPressed: () {
+                            final nm = namaRacikanCtrl.text.trim();
+                            if (nm.isEmpty) return;
+                            final qty =
+                                double.tryParse(qtyObatCtrl.text.trim()) ?? 10;
+                            setModal(() {
+                              resepItems.add({
+                                'kode': 'RACIKAN',
+                                'namaObat': nm.toUpperCase().startsWith('RACIK')
+                                    ? nm
+                                    : 'RACIKAN: $nm',
+                                'satuan':
+                                    satuanRacikanCtrl.text.trim().isEmpty
+                                        ? 'Bungkus'
+                                        : satuanRacikanCtrl.text.trim(),
+                                'qty': qty,
+                                'aturanPakai': aturanPakaiCtrl.text.trim(),
+                              });
+                              namaRacikanCtrl.clear();
+                            });
+                          },
+                          icon: const Icon(Icons.science_outlined, size: 17),
+                          label: const Text('Tambah'),
+                        ),
+                      ],
+                    )
+                  else if (_katalogObat.isNotEmpty)
                     Row(
                       children: [
                         Expanded(
@@ -787,14 +942,16 @@ class _PelayananEmrPoskestrenScreenState
       return;
     }
 
-    String jenis = jenisAwal;
+    String jenis = jenisAwal == 'SUI' ? 'SIS' : jenisAwal;
+    String subJenisIzin = 'PERPULANGAN';
     final mulaiCtrl = TextEditingController(
       text: DateFormat('yyyy-MM-dd').format(DateTime.now()),
     );
     final lamaCtrl = TextEditingController(text: '3');
     final tempatCtrl = TextEditingController(
-      text: jenis == 'SUI' ? 'rumah' : 'poskestren / ghurfah',
+      text: jenis == 'SIS' ? 'rumah' : 'poskestren / ghurfah',
     );
+    final ketuaPondokCtrl = TextEditingController();
     final tujuanRsCtrl =
         TextEditingController(text: 'RS Medika Dramaga Bogor');
     final poliCtrl = TextEditingController(text: 'Poli Penyakit Dalam / IGD');
@@ -814,6 +971,54 @@ class _PelayananEmrPoskestrenScreenState
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFECFDF5),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                          color:
+                              const Color(0xFF047857).withValues(alpha: 0.3)),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.verified_outlined,
+                            size: 18, color: Color(0xFF047857)),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Pemeriksaan Poskestren Gratis (Rp 0 — Tanggungan Pondok Pesantren Al-Bahjah Bogor)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF065F46),
+                            ),
+                          ),
+                        ),
+                        FilledButton.tonalIcon(
+                          onPressed: () async {
+                            final pFp = await DialogScanFingerPoskestren
+                                .tampilkan(ctx);
+                            if (pFp == null) return;
+                            final targetRm = '${pFp['noRm'] ?? ''}'.trim();
+                            for (final k in _daftarKunjungan) {
+                              if ('${k['noRm'] ?? ''}'.trim() == targetRm) {
+                                setModal(() {
+                                  kunjungan = k;
+                                  catatanCtrl.text = '${k['anamnesa'] ?? ''}';
+                                });
+                                break;
+                              }
+                            }
+                          },
+                          icon: const Icon(Icons.fingerprint, size: 17),
+                          label: const Text('Scan Finger Pasien'),
+                        ),
+                      ],
+                    ),
+                  ),
                   DropdownButtonFormField<int>(
                     value: (kunjungan?['id'] as num?)?.toInt(),
                     isExpanded: true,
@@ -846,34 +1051,72 @@ class _PelayananEmrPoskestrenScreenState
                   DropdownButtonFormField<String>(
                     value: jenis,
                     decoration: const InputDecoration(
-                      labelText: 'Jenis Surat Medis *',
+                      labelText:
+                          'Jenis Surat Medis (Nomor Reset Otomatis Tiap Bulan) *',
                       border: OutlineInputBorder(),
                     ),
                     items: const [
                       DropdownMenuItem(
                         value: 'SKS',
-                        child: Text('Surat Keterangan Sakit (SKS — .../PKP/...)'),
+                        child: Text(
+                            'Surat Keterangan Sakit (001/PKS-SKS/ROMAWI/TAHUN)'),
                       ),
                       DropdownMenuItem(
-                        value: 'SUI',
+                        value: 'SIS',
                         child: Text(
-                            'Surat Izin Sakit / Perpulangan Santri (SUI — .../PKP-SUI/...)'),
+                            'Surat Izin Sakit Kegiatan / Perpulangan (001/PKS-SIS/ROMAWI/TAHUN)'),
                       ),
                       DropdownMenuItem(
                         value: 'SR',
                         child: Text(
-                            'Surat Rujukan Medis Rumah Sakit (SR — .../PKP-SR/...)'),
+                            'Surat Rujukan Medis Rumah Sakit (001/PKS-SR/ROMAWI/TAHUN)'),
                       ),
                     ],
                     onChanged: (v) {
                       if (v == null) return;
                       setModal(() {
                         jenis = v;
-                        tempatCtrl.text =
-                            v == 'SUI' ? 'rumah' : 'poskestren / ghurfah';
+                        if (v == 'SIS') {
+                          tempatCtrl.text = subJenisIzin == 'PERPULANGAN'
+                              ? 'rumah'
+                              : 'poskestren / ghurfah';
+                        } else {
+                          tempatCtrl.text = 'poskestren / ghurfah';
+                        }
                       });
                     },
                   ),
+                  if (jenis == 'SIS') ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      value: subJenisIzin,
+                      decoration: const InputDecoration(
+                        labelText: 'Peruntukan Surat Izin Sakit (PKS-SIS) *',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'KEGIATAN',
+                          child: Text(
+                              'Izin Santri Sakit Tidak Mengikuti Kegiatan Pondok/Sekolah'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'PERPULANGAN',
+                          child: Text(
+                              'Surat Izin Perpulangan Santri Sakit (Otomatis Izin Gerbang & TTD Ketua Pondok)'),
+                        ),
+                      ],
+                      onChanged: (v) {
+                        if (v == null) return;
+                        setModal(() {
+                          subJenisIzin = v;
+                          tempatCtrl.text = v == 'PERPULANGAN'
+                              ? 'rumah'
+                              : 'poskestren / ghurfah';
+                        });
+                      },
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   if (jenis == 'SR') ...[
                     TextField(
@@ -925,13 +1168,23 @@ class _PelayananEmrPoskestrenScreenState
                         border: OutlineInputBorder(),
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: ketuaPondokCtrl,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Nama Ketua Pondok (Opsional — untuk kolom TTD Ketua Pondok)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
                   ],
                   const SizedBox(height: 12),
                   TextField(
                     controller: catatanCtrl,
                     maxLines: 2,
                     decoration: const InputDecoration(
-                      labelText: 'Catatan Klinis / Alasan Tambahan',
+                      labelText:
+                          'Catatan / Note Bawah Surat (Contoh: Ahad pagi sudah di Pondok)',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -972,6 +1225,8 @@ class _PelayananEmrPoskestrenScreenState
       'kunjungan_id': kunjungan!['id'],
       'pasien_id': kunjungan!['pasienId'],
       'jenis_surat': jenis,
+      'sub_jenis_izin': jenis == 'SIS' ? subJenisIzin : '',
+      'ketua_pondok': ketuaPondokCtrl.text.trim(),
       'tanggal_mulai': mulaiCtrl.text.trim(),
       'tanggal_selesai': selesaiIso,
       'lama_hari': lama,
@@ -982,13 +1237,29 @@ class _PelayananEmrPoskestrenScreenState
       'catatan': catatanCtrl.text.trim(),
     };
 
+    const romawiBulan = [
+      'I',
+      'II',
+      'III',
+      'IV',
+      'V',
+      'VI',
+      'VII',
+      'VIII',
+      'IX',
+      'X',
+      'XI',
+      'XII'
+    ];
     final kodeJenis =
-        jenis == 'SR' ? 'PKP-SR' : (jenis == 'SUI' ? 'PKP-SUI' : 'PKP');
+        jenis == 'SR' ? 'PKS-SR' : (jenis == 'SIS' ? 'PKS-SIS' : 'PKS-SKS');
+    final romawiNow = romawiBulan[(DateTime.now().month - 1).clamp(0, 11)];
     final rowLokal = <String, dynamic>{
       'id': idLokal,
-      'nomorSurat':
-          'AUTO/$kodeJenis/${DateTime.now().month}/${DateTime.now().year}',
+      'nomorSurat': '001/$kodeJenis/$romawiNow/${DateTime.now().year}',
       'jenisSurat': jenis,
+      'subJenisIzin': jenis == 'SIS' ? subJenisIzin : '',
+      'ketuaPondok': ketuaPondokCtrl.text.trim(),
       'pasienId': kunjungan!['pasienId'],
       'noRm': kunjungan!['noRm'],
       'namaPasien': kunjungan!['namaPasien'],
@@ -1062,6 +1333,16 @@ class _PelayananEmrPoskestrenScreenState
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           const IndikatorSinkronMaster(),
+          FilledButton.tonalIcon(
+            onPressed: () async {
+              final pasien =
+                  await DialogScanFingerPoskestren.tampilkan(context);
+              if (pasien == null || !mounted) return;
+              await _bukaDialogPemeriksaanBaru(pasienPrefill: pasien);
+            },
+            icon: const Icon(Icons.fingerprint, size: 18),
+            label: const Text('Scan Finger Pasien'),
+          ),
           OutlinedButton.icon(
             onPressed: () => _bukaDialogTerbitkanSurat(),
             icon: const Icon(Icons.description_outlined, size: 18),
@@ -1795,11 +2076,11 @@ class _PelayananEmrPoskestrenScreenState
                         OutlinedButton.icon(
                           onPressed: () => _bukaDialogTerbitkanSurat(
                             dariKunjungan: k,
-                            jenisAwal: 'SUI',
+                            jenisAwal: 'SIS',
                           ),
                           icon: const Icon(Icons.home_work_outlined, size: 18),
-                          label:
-                              const Text('Surat Izin Sakit / Perpulangan (SUI)'),
+                          label: const Text(
+                              'Surat Izin Sakit Kegiatan / Perpulangan (PKS-SIS)'),
                         ),
                       ],
                     ),
@@ -1861,13 +2142,17 @@ class _PelayananEmrPoskestrenScreenState
   Widget _tabSuratMedisDanRujukan() {
     final cntSks =
         _daftarSurat.where((s) => s['jenisSurat'] == 'SKS').length;
-    final cntSui =
-        _daftarSurat.where((s) => s['jenisSurat'] == 'SUI').length;
+    final cntSis = _daftarSurat
+        .where((s) =>
+            s['jenisSurat'] == 'SIS' || s['jenisSurat'] == 'SUI')
+        .length;
     final cntSr = _daftarSurat.where((s) => s['jenisSurat'] == 'SR').length;
 
     final rows = _daftarSurat.where((s) {
       if (_filterJenisSurat == 'SEMUA') return true;
-      return '${s['jenisSurat'] ?? ''}'.toUpperCase() == _filterJenisSurat;
+      final js = '${s['jenisSurat'] ?? ''}'.toUpperCase();
+      if (_filterJenisSurat == 'SIS') return js == 'SIS' || js == 'SUI';
+      return js == _filterJenisSurat;
     }).toList();
 
     return Column(
@@ -1895,10 +2180,10 @@ class _PelayananEmrPoskestrenScreenState
                       setStateIfMounted(() => _filterJenisSurat = 'SKS'),
                 ),
                 ChoiceChip(
-                  label: Text('Surat Izin Sakit ($cntSui)'),
-                  selected: _filterJenisSurat == 'SUI',
+                  label: Text('Surat Izin Sakit ($cntSis)'),
+                  selected: _filterJenisSurat == 'SIS',
                   onSelected: (_) =>
-                      setStateIfMounted(() => _filterJenisSurat = 'SUI'),
+                      setStateIfMounted(() => _filterJenisSurat = 'SIS'),
                 ),
                 ChoiceChip(
                   label: Text('Surat Rujukan Medis ($cntSr)'),
@@ -1929,17 +2214,19 @@ class _PelayananEmrPoskestrenScreenState
                   separatorBuilder: (_, __) => const SizedBox(height: 8),
                   itemBuilder: (_, i) {
                     final s = rows[i];
-                    final jenis = '${s['jenisSurat'] ?? 'SKS'}'.toUpperCase();
+                    final jenisRaw =
+                        '${s['jenisSurat'] ?? 'SKS'}'.toUpperCase();
+                    final jenis = jenisRaw == 'SUI' ? 'SIS' : jenisRaw;
                     final warna = jenis == 'SR'
                         ? const Color(0xFFDC2626)
-                        : jenis == 'SUI'
+                        : jenis == 'SIS'
                             ? const Color(0xFF0284C7)
                             : const Color(0xFFD97706);
                     final labelJenis = jenis == 'SR'
-                        ? 'Surat Rujukan (SR)'
-                        : jenis == 'SUI'
-                            ? 'Surat Izin (SUI)'
-                            : 'Surat Sakit (SKS)';
+                        ? 'Surat Rujukan (PKS-SR)'
+                        : jenis == 'SIS'
+                            ? 'Surat Izin Sakit (PKS-SIS)'
+                            : 'Surat Sakit (PKS-SKS)';
 
                     return Container(
                       padding: const EdgeInsets.all(12),
@@ -2069,10 +2356,10 @@ class _PelayananEmrPoskestrenScreenState
                             trailing: OutlinedButton.icon(
                               onPressed: () => _bukaDialogTerbitkanSurat(
                                 dariKunjungan: k,
-                                jenisAwal: 'SUI',
+                                jenisAwal: 'SIS',
                               ),
                               icon: const Icon(Icons.print_outlined, size: 16),
-                              label: const Text('Cetak Surat Izin'),
+                              label: const Text('Cetak Surat Izin (PKS-SIS)'),
                             ),
                           ))
                       .toList(),

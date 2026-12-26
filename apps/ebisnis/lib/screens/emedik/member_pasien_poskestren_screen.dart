@@ -11,6 +11,7 @@ import '../../widgets/indikator_sinkron_master.dart';
 import '../../widgets/jejak_galat.dart';
 import '../../widgets/proses_simpan_master.dart';
 import '../../widgets/safe_state.dart';
+import 'dialog_scan_finger_poskestren.dart';
 import 'pelayanan_emr_poskestren_screen.dart';
 import 'poskestren_pdf_helper.dart';
 
@@ -138,6 +139,7 @@ class _MemberPasienPoskestrenScreenState
         p['nama'],
         p['nis'],
         p['nik'],
+        p['kodeBordir'],
         p['unitDivisi'],
         p['ghurfah'],
         p['namaWali'],
@@ -145,6 +147,16 @@ class _MemberPasienPoskestrenScreenState
       ].map((e) => '${e ?? ''}'.toLowerCase()).join(' ');
       return gabungan.contains(q);
     }).toList();
+  }
+
+  Future<void> _scanFingerDanPeriksa() async {
+    final pasien = await DialogScanFingerPoskestren.tampilkan(context);
+    if (pasien == null || !mounted) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PelayananEmrPoskestrenScreen(pasienAwal: pasien),
+      ),
+    );
   }
 
   Future<void> _sinkronMasterSantriPejuang() async {
@@ -700,6 +712,11 @@ class _MemberPasienPoskestrenScreenState
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           const IndikatorSinkronMaster(),
+          FilledButton.tonalIcon(
+            onPressed: _scanFingerDanPeriksa,
+            icon: const Icon(Icons.fingerprint, size: 18),
+            label: const Text('Berobat via Fingerprint'),
+          ),
           OutlinedButton.icon(
             onPressed: _sinkronMasterSantriPejuang,
             icon: const Icon(Icons.sync_outlined, size: 18),
@@ -737,7 +754,7 @@ class _MemberPasienPoskestrenScreenState
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.search),
                     hintText:
-                        'Cari No. RM, Nama Santri/Pejuang, NIS, Ghurfah, atau Nama Wali...',
+                        'Cari No. RM, Nama Santri/Pejuang, NIS, Kode Bordir (BG.B.1-... / 11878), Ghurfah, atau Wali...',
                     isDense: true,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
@@ -914,6 +931,7 @@ class _MemberPasienPoskestrenScreenState
         final noRm = '${p['noRm'] ?? '-'}';
         final nama = '${p['nama'] ?? '-'}';
         final nis = '${p['nis'] ?? ''}'.trim();
+        final kodeBordir = '${p['kodeBordir'] ?? ''}'.trim();
         final unit = '${p['unitDivisi'] ?? '-'}';
         final ghurfah = '${p['ghurfah'] ?? ''}'.trim();
         final wali = '${p['namaWali'] ?? ''}'.trim();
@@ -994,6 +1012,26 @@ class _MemberPasienPoskestrenScreenState
                               'ID: $nis',
                               style: const TextStyle(
                                   fontSize: 11, fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                        if (kodeBordir.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF0284C7)
+                                  .withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(5),
+                            ),
+                            child: Text(
+                              'Bordir: $kodeBordir',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF0369A1),
+                              ),
                             ),
                           ),
                         ],

@@ -3238,7 +3238,8 @@ class _KasirScreenState extends State<KasirScreen> {
                         Text('Keranjang ($_jumlahItemKeranjang)',
                             style: const TextStyle(fontWeight: FontWeight.bold)),
                         Text(
-                            Sesi.instance.modeLaundryTanpaHarga
+                            Sesi.instance.modeLaundryTanpaHarga &&
+                                    _totalKeranjang <= 0.01
                                 ? '$_jumlahItemKeranjang potong'
                                 : _formatRupiah.format(_totalKeranjang),
                             style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -4799,14 +4800,16 @@ class _KartuProdukState extends State<_KartuProduk> {
                                     ],
                                   )
                                 : Text(
-                                    Sesi.instance.modeLaundryTanpaHarga
-                                        ? 'Pakaian Laundry'
+                                    Sesi.instance.modeLaundryTanpaHarga &&
+                                            hargaBasis <= 0.01
+                                        ? 'Laundry Santri'
                                         : _formatRupiah.format(hargaBasis),
                                     style: TextStyle(
                                         color: AppColors.primary,
                                         fontWeight: FontWeight.bold,
                                         fontSize: Sesi.instance
-                                                .modeLaundryTanpaHarga
+                                                    .modeLaundryTanpaHarga &&
+                                                hargaBasis <= 0.01
                                             ? 11.5
                                             : 13))),
                         Container(
