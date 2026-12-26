@@ -80,6 +80,10 @@ void main() {
         'pageSize': pageSize,
         'total': semuaBaris.length,
         'totalPages': 2,
+        'devisiOptions': const [
+          {'id': 1, 'kode': 'YYS', 'nama': 'Yayasan'},
+          {'id': 2, 'kode': 'SMP', 'nama': 'SMPIQu'},
+        ],
         'data': slice,
       };
     }

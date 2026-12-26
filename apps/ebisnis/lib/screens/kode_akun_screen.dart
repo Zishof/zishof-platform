@@ -62,6 +62,7 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
   List<Map<String, dynamic>> _bank = [];
   List<Map<String, dynamic>> _grupAkun = [];
   List<Map<String, dynamic>> _jenisTransaksi = [];
+  List<Map<String, dynamic>> _devisi = [];
 
   /// Hak tombol per master, dikirim server bersama daftarnya (grid CRUD pada
   /// `TbmroleAction`). Server tetap gerbang yang sebenarnya -- ini hanya
@@ -70,6 +71,7 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
   Map<String, bool> _hakBank = const {};
   Map<String, bool> _hakJenisTransaksi = const {};
   Map<String, bool> _hakGrup = const {};
+  Map<String, bool> _hakDevisi = const {};
 
   /// Kode akun anak bawaan = kode induk + nol sebanyak ini (padanan properti
   /// `akun_lenght` yang dipakai tombol "Tambah Data" pada pohon akun layar ZK).
@@ -79,10 +81,10 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
   void initState() {
     super.initState();
     _tab = TabController(
-        length: 5,
+        length: 6,
         vsync: this,
         initialIndex:
-            widget.tabAwal >= 0 && widget.tabAwal <= 4 ? widget.tabAwal : 0);
+            widget.tabAwal >= 0 && widget.tabAwal <= 5 ? widget.tabAwal : 0);
     // Label & sasaran tombol unduh/unggah mengikuti tab aktif, jadi tampilan
     // harus dibangun ulang setiap tab berpindah.
     _tab.addListener(() {
@@ -150,6 +152,14 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
           if (res.containsKey('hak')) _hakJenisTransaksi = _bacaHak(res);
         });
       });
+      await MasterOffline.daftarCacheDulu(
+          'kode_akun_devisi', body, _cache('devisi'), onData: (res) {
+        if (!mounted) return;
+        setStateIfMounted(() {
+          _devisi = ((res['data'] as List?) ?? []).cast<Map<String, dynamic>>();
+          if (res.containsKey('hak')) _hakDevisi = _bacaHak(res);
+        });
+      });
       setStateIfMounted(() => _memuat = false);
     } catch (e) {
       setStateIfMounted(() {
@@ -175,8 +185,11 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
   // Tab 0 (Akun) dan 1 (Daftar Akun) memakai definisi sama; datanya sama,
   // hanya tampilannya yang berbeda.
 
-  String get _defJudul =>
-      _tab.index == 2 ? 'Bank' : (_tab.index == 3 ? 'Jenis Transaksi' : 'Akun');
+  String get _defJudul => _tab.index == 2
+      ? 'Bank'
+      : (_tab.index == 3
+          ? 'Jenis Transaksi'
+          : (_tab.index == 5 ? 'Divisi' : 'Akun'));
 
   /// Label tombol Tambah: sama dgn judul unduh/unggah, tapi tab Grup Akun juga
   /// punya namanya sendiri (tab itu tidak ikut unduh/unggah Excel).
@@ -186,7 +199,7 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
       ? 'kode_akun_bank_impor'
       : (_tab.index == 3
           ? 'kode_akun_jenis_transaksi_impor'
-          : 'kode_akun_impor');
+          : (_tab.index == 5 ? 'kode_akun_devisi_impor' : 'kode_akun_impor'));
 
   List<String> get _defKolom {
     if (_tab.index == 2) {
@@ -194,6 +207,9 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
     }
     if (_tab.index == 3) {
       return const ['Kode', 'Nama', 'Keterangan', 'Kode Akun', 'Aktif'];
+    }
+    if (_tab.index == 5) {
+      return const ['Kode', 'Nama Divisi', 'Keterangan'];
     }
     // Tab Akun & Daftar Akun memakai susunan kolom berkas Accurate apa adanya
     // (permintaan pemilik produk, contoh: "akun-perkiraan.xlsx"), supaya bagan
@@ -235,6 +251,15 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
                 '${t['keterangan'] ?? ''}',
                 '${t['akunKode'] ?? ''}',
                 t['aktif'] == true ? 'Ya' : 'Tidak',
+              ])
+          .toList();
+    }
+    if (_tab.index == 5) {
+      return _devisi
+          .map((d) => [
+                '${d['kode'] ?? ''}',
+                '${d['nama'] ?? ''}',
+                '${d['keterangan'] ?? ''}',
               ])
           .toList();
     }
@@ -283,6 +308,13 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
         'keterangan': k(2),
         'kodeAkun': k(3),
         'aktif': k(4)
+      };
+    }
+    if (_tab.index == 5) {
+      return {
+        'kode': k(0),
+        'nama': k(1),
+        'keterangan': k(2),
       };
     }
     // Susunan Accurate: No. | Tipe Akun | Kode Perkiraan | Nama | Akun Induk |
@@ -1180,6 +1212,69 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
     );
   }
 
+  Future<void> _formDevisi(
+      {Map<String, dynamic>? devisi, bool salin = false}) async {
+    final ubah = devisi != null && !salin;
+    final kode = TextEditingController(text: '${devisi?['kode'] ?? ''}');
+    final nama = TextEditingController(text: '${devisi?['nama'] ?? ''}');
+    final keterangan =
+        TextEditingController(text: '${devisi?['keterangan'] ?? ''}');
+    Future<bool> simpanData() async {
+      final kClean = kode.text.trim();
+      final nClean = nama.text.trim();
+      if (kClean.isEmpty || nClean.isEmpty) {
+        throw Exception('Kode dan Nama Divisi wajib diisi.');
+      }
+      final duplikat = _devisi.any((d) =>
+          '${d['id'] ?? ''}' != '${ubah ? devisi['id'] : ''}' &&
+          '${d['kode'] ?? ''}'.trim().toLowerCase() == kClean.toLowerCase());
+      if (duplikat) {
+        throw Exception('Kode Divisi "$kClean" sudah digunakan divisi lain.');
+      }
+      final payload = <String, dynamic>{
+        if (ubah) 'id': devisi['id'],
+        'kode': kClean,
+        'nama': nClean,
+        'keterangan': keterangan.text.trim(),
+      };
+      return _kirim(
+        'kode_akun_devisi_simpan',
+        payload,
+        entitas: 'devisi',
+        kunci: ubah
+            ? 'kode_akun_devisi:${devisi['id']}'
+            : 'kode_akun_devisi:baru:${DateTime.now().microsecondsSinceEpoch}',
+        cacheKey: _cache('devisi'),
+      );
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(salin
+            ? 'Salin Divisi'
+            : (ubah ? 'Ubah Divisi' : 'Tambah Divisi')),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              _isian('Kode Divisi', kode,
+                  wajib: true,
+                  bantuan: salin
+                      ? 'Kode harus diubah — kode yang sama akan ditolak.'
+                      : 'Contoh: YYS, SMP, SMA, PND, KOP, KNT'),
+              _isian('Nama Divisi', nama, wajib: true),
+              _isian('Keterangan', keterangan),
+            ]),
+          ),
+        ),
+        actions: [
+          AppCrudDialogActions(onSubmit: simpanData),
+        ],
+      ),
+    );
+  }
+
   /// Jalan pulang untuk penghapusan yang belum terkirim: penghapusan lokal bersifat
   /// LUNAK, jadi barisnya masih ada di perangkat dan bisa dikembalikan.
   Future<void> _bukaTerhapus() async {
@@ -1187,7 +1282,9 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
         ? 'bank'
         : (_tab.index == 3
             ? 'jenis_transaksi'
-            : (_tab.index == 4 ? 'grup' : 'akun'));
+            : (_tab.index == 4
+                ? 'grup'
+                : (_tab.index == 5 ? 'devisi' : 'akun')));
     final jumlah = await bukaPulihkanTerhapus(
       context,
       cacheKey: _cache(nama),
@@ -1312,6 +1409,7 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
     if (_tab.index <= 1) return _boleh(_hakAkun, 'create');
     if (_tab.index == 2) return _boleh(_hakBank, 'create');
     if (_tab.index == 3) return _boleh(_hakJenisTransaksi, 'create');
+    if (_tab.index == 5) return _boleh(_hakDevisi, 'create');
     return _boleh(_hakGrup, 'create');
   }
 
@@ -1319,13 +1417,14 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
   /// untuk membukanya -- baris yang tidak diizinkan ditolak satu per satu oleh
   /// server dan muncul di ringkasan hasil unggah.
   bool get _bolehImporTabIni {
+    if (_tab.index == 4) return false;
     final hak = _tab.index <= 1
         ? _hakAkun
         : _tab.index == 2
             ? _hakBank
             : _tab.index == 3
                 ? _hakJenisTransaksi
-                : _hakGrup;
+                : _hakDevisi;
     return _boleh(hak, 'create') || _boleh(hak, 'update');
   }
 
@@ -1333,6 +1432,7 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
     if (_tab.index <= 1) return _formAkun();
     if (_tab.index == 2) return _formBank();
     if (_tab.index == 3) return _formJenisTransaksi();
+    if (_tab.index == 5) return _formDevisi();
     return _formGrupAkun();
   }
 
@@ -1454,11 +1554,10 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
                 label: 'Download $_defJudul',
                 onTap: _sibuk ? null : _unduhAkun,
               ),
-              if (_bolehImporTabIni)
                 AksiBaris(
                   ikon: Icons.upload_file,
                   label: 'Upload $_defJudul',
-                  onTap: _sibuk ? null : _unggahAkun,
+                  onTap: _sibuk || !_bolehImporTabIni ? null : _unggahAkun,
                 ),
               AksiBaris(
                 ikon: Icons.restore_from_trash_outlined,
@@ -1497,6 +1596,7 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
             Tab(text: 'Bank'),
             Tab(text: 'Jenis Transaksi'),
             Tab(text: 'Grup Akun'),
+            Tab(text: 'Divisi'),
           ]),
       Expanded(
         child: _memuat
@@ -1649,6 +1749,67 @@ class _KodeAkunScreenState extends State<KodeAkunScreen>
                                             '${g['nama'] ?? ''}',
                                             kunci: 'kode_akun_grup:${g['id']}',
                                             cacheKey: _cache('grup')),
+                                      ),
+                                    ]))
+                                .toList(),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .secondaryContainer,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            'Seluruh divisi berbagi satu Bagan Akun (COA) yang sama. Pilih divisi saat input Jurnal Umum / Kas-Bank untuk menarik laporan Laba Rugi, Neraca, Arus Kas, maupun Buku Besar secara terpisah per divisi atau konsolidasi.',
+                          ),
+                        ),
+                        Expanded(
+                          child: AppDataTable(
+                            minWidth: 680,
+                            emptyText: 'Belum ada data divisi.',
+                            columns: const [
+                              AppTableColumn('Kode', flex: 2),
+                              AppTableColumn('Nama Divisi', flex: 4),
+                              AppTableColumn('Keterangan', flex: 4),
+                              AppTableColumn('Baris Jurnal',
+                                  flex: 2, align: TextAlign.right),
+                              AppTableColumn('Aksi',
+                                  width: 64, align: TextAlign.center),
+                            ],
+                            rows: _devisi
+                                .map((d) => AppTableRowData(cells: [
+                                      AppTableCell.text('${d['kode'] ?? ''}',
+                                          flex: 2),
+                                      AppTableCell.text('${d['nama'] ?? ''}',
+                                          flex: 4),
+                                      AppTableCell.text(
+                                          '${d['keterangan'] ?? ''}',
+                                          flex: 4),
+                                      AppTableCell.text(
+                                          '${(d['jumlahDipakai'] as num?)?.toInt() ?? 0}',
+                                          flex: 2,
+                                          align: TextAlign.right),
+                                      _aksiBaris(
+                                        hak: _hakDevisi,
+                                        onSalin: () =>
+                                            _formDevisi(devisi: d, salin: true),
+                                        onUbah: () => _formDevisi(devisi: d),
+                                        onHapus: () => _hapus(
+                                            'kode_akun_devisi_hapus',
+                                            d['id'],
+                                            '${d['kode'] ?? ''} - ${d['nama'] ?? ''}',
+                                            kunci:
+                                                'kode_akun_devisi:${d['id']}',
+                                            cacheKey: _cache('devisi')),
                                       ),
                                     ]))
                                 .toList(),

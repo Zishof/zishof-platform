@@ -264,6 +264,7 @@ enum MenuEBisnis {
   grupAkun,
   jenisTransaksi,
   bankAkun,
+  setupDivisi,
   // Enam layar berikut sebelumnya HANYA berupa tab di dalam layar Laporan
   // Keuangan. Sejak 2026-08-21 ikut menjadi submenu grup "Akuntansi" supaya
   // susunan menu Desktop sama persis dengan drawer Android.
@@ -511,6 +512,7 @@ const _kunciMenuAkuntansi = <MenuEBisnis, String>{
   MenuEBisnis.grupAkun: 'grup_akun',
   MenuEBisnis.jenisTransaksi: 'jenis_transaksi',
   MenuEBisnis.bankAkun: 'bank_akun',
+  MenuEBisnis.setupDivisi: 'devisi_akun',
   MenuEBisnis.saldoAwalAkun: 'saldo_awal_akun',
   MenuEBisnis.jurnalPenyesuaian: 'jurnal_penyesuaian',
   MenuEBisnis.tutupBuku: 'tutup_buku',
@@ -1223,6 +1225,8 @@ const _daftarMenu = <_ItemMenuShell>[
       builder: _bangunJenisTransaksi),
   _ItemMenuShell(MenuEBisnis.bankAkun, Icons.account_balance, 'Bank',
       builder: _bangunBankAkun),
+  _ItemMenuShell(MenuEBisnis.setupDivisi, Icons.lan_outlined, 'Setup Divisi',
+      builder: _bangunSetupDivisi),
   _ItemMenuShell(
       MenuEBisnis.draftJurnal, Icons.fact_check_outlined, 'Draft Jurnal',
       builder: _bangunDraftJurnal),
@@ -1505,6 +1509,7 @@ const _grupMenu = <_GrupMenuShell>[
       MenuEBisnis.grupAkun,
       MenuEBisnis.jenisTransaksi,
       MenuEBisnis.bankAkun,
+      MenuEBisnis.setupDivisi,
     ],
   ),
   _GrupMenuShell('Sistem', [
@@ -1637,6 +1642,11 @@ Widget _bangunBankAkun(BuildContext c) => _halamanAkuntansi(
     'Bank',
     'Daftar bank beserta kode dan akun kas/bank yang dipakai jurnal',
     const KodeAkunScreen(tabAwal: 2));
+Widget _bangunSetupDivisi(BuildContext c) => _halamanAkuntansi(
+    MenuEBisnis.setupDivisi,
+    'Setup Divisi',
+    'Master divisi organisasi yang berbagi 1 COA untuk laporan per divisi & konsolidasi',
+    const KodeAkunScreen(tabAwal: 5));
 Widget _bangunDraftJurnal(BuildContext c) => const DraftJurnalScreen();
 Widget _bangunJurnalUmum(BuildContext c) => const JurnalUmumScreen();
 Widget _bangunSaldoAwalAkun(BuildContext c) => _halamanAkuntansi(
@@ -2215,6 +2225,8 @@ String _labelDrawer(MenuEBisnis kunci) {
       return 'Jenis Transaksi';
     case MenuEBisnis.bankAkun:
       return 'Bank';
+    case MenuEBisnis.setupDivisi:
+      return 'Setup Divisi';
     case MenuEBisnis.saldoAwalAkun:
       return 'Saldo Awal (Neraca Awal)';
     case MenuEBisnis.jurnalPenyesuaian:
@@ -2441,6 +2453,8 @@ MenuEBisnis? _menuDariLabel(String label) {
       return MenuEBisnis.jenisTransaksi;
     case 'Bank':
       return MenuEBisnis.bankAkun;
+    case 'Setup Divisi':
+      return MenuEBisnis.setupDivisi;
     case 'Jurnal Umum':
       return MenuEBisnis.jurnalUmum;
     case 'Draft Jurnal':

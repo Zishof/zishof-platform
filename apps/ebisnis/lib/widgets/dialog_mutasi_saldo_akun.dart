@@ -83,6 +83,8 @@ class _DialogMutasiSaldoAkunState extends State<DialogMutasiSaldoAkun> {
   String _akunNama = '';
   String _posisi = 'Debet';
   String _grupAkun = '';
+  int _devisiId = 0;
+  List<Map<String, dynamic>> _opsiDevisi = const [];
   List<Map<String, dynamic>> _baris = const [];
 
   @override
@@ -135,6 +137,7 @@ class _DialogMutasiSaldoAkunState extends State<DialogMutasiSaldoAkun> {
         'akunId': _idAkun,
         'tglMulai': _fmtIso.format(_tglMulai),
         'tglSampai': _fmtIso.format(_tglSampai),
+        if (_devisiId > 0) 'devisiId': _devisiId,
         'cari': _cariCtrl.text.trim(),
         'termasukAnak': _termasukAnak,
         'page': _halaman,
@@ -171,6 +174,13 @@ class _DialogMutasiSaldoAkunState extends State<DialogMutasiSaldoAkun> {
         _totalHalaman = (res['totalPages'] as num?)?.toInt() ?? 1;
         if (_totalHalaman < 1) _totalHalaman = 1;
         _totalData = (res['total'] as num?)?.toInt() ?? 0;
+        final dvList = res['devisiOptions'];
+        if (dvList is List) {
+          _opsiDevisi = dvList
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
         _baris = ((res['data'] as List?) ?? const [])
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
@@ -214,6 +224,7 @@ class _DialogMutasiSaldoAkunState extends State<DialogMutasiSaldoAkun> {
         'akunId': _idAkun,
         'tglMulai': _fmtIso.format(_tglMulai),
         'tglSampai': _fmtIso.format(_tglSampai),
+        if (_devisiId > 0) 'devisiId': _devisiId,
         'cari': _cariCtrl.text.trim(),
         'termasukAnak': _termasukAnak,
       });
@@ -228,7 +239,7 @@ class _DialogMutasiSaldoAkunState extends State<DialogMutasiSaldoAkun> {
       }
       final bytes = Uint8List.fromList(base64Decode(b64));
       final nama =
-          '${res['fileName'] ?? 'Mutasi_Akun_${_akunKode.isEmpty ? _idAkun : _akunKode}.pdf'}';
+          '${res['namaFile'] ?? res['fileName'] ?? 'Mutasi_Akun_${_akunKode.isEmpty ? _idAkun : _akunKode}.pdf'}';
       await tampilkanPratinjauPdf(
         context,
         judul: nama.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), ''),
@@ -252,6 +263,7 @@ class _DialogMutasiSaldoAkunState extends State<DialogMutasiSaldoAkun> {
         'akunId': _idAkun,
         'tglMulai': _fmtIso.format(_tglMulai),
         'tglSampai': _fmtIso.format(_tglSampai),
+        if (_devisiId > 0) 'devisiId': _devisiId,
         'cari': _cariCtrl.text.trim(),
         'termasukAnak': _termasukAnak,
       });
@@ -266,7 +278,7 @@ class _DialogMutasiSaldoAkunState extends State<DialogMutasiSaldoAkun> {
       }
       final bytes = Uint8List.fromList(base64Decode(b64));
       final namaDefault =
-          '${res['fileName'] ?? 'Mutasi_Akun_${_akunKode.isEmpty ? _idAkun : _akunKode}.xlsx'}';
+          '${res['namaFile'] ?? res['fileName'] ?? 'Mutasi_Akun_${_akunKode.isEmpty ? _idAkun : _akunKode}.xlsx'}';
       final simpanPath = await SimpanBerkasHelper.simpanBytes(
         dialogTitle: 'Download Excel Mutasi Saldo Akun',
         fileName: namaDefault,
@@ -463,7 +475,16 @@ class _DialogMutasiSaldoAkunState extends State<DialogMutasiSaldoAkun> {
                   '${r['akunKode'] ?? ''} - ${r['akunNama'] ?? ''}'.trim(),
                   flex: 3,
                 ),
-              AppTableCell.text('${r['keterangan'] ?? '-'}', flex: 4),
+              AppTableCell.text(
+                () {
+                  final ket = '${r['keterangan'] ?? '-'}';
+                  final dvKode = '${r['devisiKode'] ?? ''}'.trim();
+                  final dvNama = '${r['devisiNama'] ?? ''}'.trim();
+                  final tagDv = dvKode.isNotEmpty ? dvKode : dvNama;
+                  return tagDv.isEmpty ? ket : '$ket [$tagDv]';
+                }(),
+                flex: 4,
+              ),
               AppTableCell(
                 flex: 2,
                 align: TextAlign.right,
@@ -698,6 +719,49 @@ class _DialogMutasiSaldoAkunState extends State<DialogMutasiSaldoAkun> {
                     icon: const Icon(Icons.event_outlined, size: 16),
                     label: Text('Sampai: ${fmtBtnTgl.format(_tglSampai)}'),
                   ),
+                  if (_opsiDevisi.isNotEmpty)
+                    SizedBox(
+                      width: 215,
+                      child: DropdownButtonFormField<int>(
+                        value: _opsiDevisi.any(
+                                (d) => (d['id'] as num?)?.toInt() == _devisiId)
+                            ? _devisiId
+                            : 0,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'Divisi',
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 8),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        items: [
+                          const DropdownMenuItem<int>(
+                            value: 0,
+                            child: Text('Semua Divisi (Konsolidasi)',
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                          ..._opsiDevisi.map((d) {
+                            final id = (d['id'] as num?)?.toInt() ?? 0;
+                            final kd = '${d['kode'] ?? ''}'.trim();
+                            final nm = '${d['nama'] ?? ''}'.trim();
+                            return DropdownMenuItem<int>(
+                              value: id,
+                              child: Text(kd.isEmpty ? nm : '$kd - $nm',
+                                  overflow: TextOverflow.ellipsis),
+                            );
+                          }),
+                        ],
+                        onChanged: _memuat
+                            ? null
+                            : (v) {
+                                setStateIfMounted(() => _devisiId = v ?? 0);
+                                _muatHalaman(resetKeSatu: true);
+                              },
+                      ),
+                    ),
                   SizedBox(
                     width: 220,
                     child: TextField(

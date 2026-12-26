@@ -69,6 +69,7 @@ class _LaporanScreenState extends State<LaporanScreen> with JejakGalat {
   /// dikonsolidasi. Hanya ikut pada respons SERVER (sama seperti 'pendukung').
   List<Map<String, dynamic>> _satuanKerja = [];
   int _satuanKerjaDefault = 0;
+  List<Map<String, dynamic>> _devisi = [];
   List<Map<String, dynamic>> _pendukung = [];
   final _controllerCari = TextEditingController();
   String _kategoriDipilih = '';
@@ -171,6 +172,9 @@ class _LaporanScreenState extends State<LaporanScreen> with JejakGalat {
                   .toList();
               _satuanKerjaDefault =
                   (hasil['satuanKerjaDefault'] as num?)?.toInt() ?? 0;
+              _devisi = ((hasil['devisi'] as List?) ?? [])
+                  .map((e) => Map<String, dynamic>.from(e as Map))
+                  .toList();
             }
             if (_kategoriDipilih.isNotEmpty &&
                 !_kategori.any(
@@ -215,6 +219,7 @@ class _LaporanScreenState extends State<LaporanScreen> with JejakGalat {
               item: item,
               satuanKerja: _satuanKerja,
               satuanKerjaDefault: _satuanKerjaDefault,
+              devisi: _devisi,
             )));
   }
 

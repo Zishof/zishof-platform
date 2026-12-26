@@ -10,6 +10,8 @@ class AccurateJurnalBarisItem {
   final double debet;
   final double kredit;
   final int? akunId;
+  final String kodeDevisi;
+  final int? devisiId;
 
   const AccurateJurnalBarisItem({
     required this.kodeAkun,
@@ -18,6 +20,8 @@ class AccurateJurnalBarisItem {
     required this.debet,
     required this.kredit,
     this.akunId,
+    this.kodeDevisi = '',
+    this.devisiId,
   });
 
   Map<String, dynamic> toJson() => {
@@ -27,6 +31,8 @@ class AccurateJurnalBarisItem {
         'debet': debet,
         'kredit': kredit,
         if (akunId != null) 'akunId': akunId,
+        if (kodeDevisi.isNotEmpty) 'kodeDevisi': kodeDevisi,
+        if (devisiId != null && devisiId! > 0) 'devisiId': devisiId,
       };
 }
 
@@ -54,7 +60,9 @@ class AccurateJurnalItem {
 
   bool get isSeimbang => (totalDebet - totalKredit).abs() < 0.005;
 
-  Map<String, dynamic> toPayloadSimpan({int? jenisTransaksiId}) => {
+  Map<String, dynamic> toPayloadSimpan(
+          {int? jenisTransaksiId, int? defaultDevisiId}) =>
+      {
         'kode': noBukti,
         'noBukti': noBukti,
         'tanggal': tanggal,
@@ -63,6 +71,8 @@ class AccurateJurnalItem {
             : (noBukti.isNotEmpty ? 'Impor Accurate $noBukti' : 'Impor Jurnal'),
         if (jenisTransaksiId != null && jenisTransaksiId > 0)
           'jenisTransaksiId': jenisTransaksiId,
+        if (defaultDevisiId != null && defaultDevisiId > 0)
+          'devisiId': defaultDevisiId,
         'baris': rincian
             .map((b) => {
                   'akunId': b.akunId ?? 0,
@@ -73,6 +83,9 @@ class AccurateJurnalItem {
                   'keterangan': b.keterangan.isNotEmpty
                       ? b.keterangan
                       : keterangan,
+                  if ((b.devisiId ?? defaultDevisiId ?? 0) > 0)
+                    'devisiId': b.devisiId ?? defaultDevisiId,
+                  if (b.kodeDevisi.isNotEmpty) 'kodeDevisi': b.kodeDevisi,
                 })
             .toList(),
       };
@@ -136,6 +149,7 @@ List<String> _parseSharedStrings(String xml) {
 HasilParseAccurateJurnal parseAccurateJurnalXlsx(
   Uint8List bytes, {
   List<Map<String, dynamic>> daftarAkun = const [],
+  List<Map<String, dynamic>> daftarDevisi = const [],
 }) {
   final archive = ZipDecoder().decodeBytes(bytes);
   ArchiveFile? sstFile;
@@ -175,6 +189,14 @@ HasilParseAccurateJurnal parseAccurateJurnalXlsx(
     final n = '${a['nama'] ?? ''}'.trim().toLowerCase();
     if (k.isNotEmpty) mapAkunKode[k] = a;
     if (n.isNotEmpty) mapAkunNama[n] = a;
+  }
+  final mapDevisiKode = <String, Map<String, dynamic>>{};
+  final mapDevisiNama = <String, Map<String, dynamic>>{};
+  for (final dv in daftarDevisi) {
+    final k = '${dv['kode'] ?? ''}'.trim().toLowerCase();
+    final n = '${dv['nama'] ?? ''}'.trim().toLowerCase();
+    if (k.isNotEmpty) mapDevisiKode[k] = dv;
+    if (n.isNotEmpty) mapDevisiNama[n] = dv;
   }
 
   final peringatan = <String>[];
@@ -237,6 +259,7 @@ HasilParseAccurateJurnal parseAccurateJurnalXlsx(
     final colK = cells['K'] ?? '';
     final colM = double.tryParse(cells['M'] ?? '') ?? 0.0;
     final colO = double.tryParse(cells['O'] ?? '') ?? 0.0;
+    final colQ = cells['Q'] ?? '';
 
     // Lewati baris judul kolom yang berulang
     if (colB == 'Tipe Transaksi Jurnal' || (colB.isEmpty && colE.isEmpty && colG.isEmpty)) {
@@ -298,6 +321,7 @@ HasilParseAccurateJurnal parseAccurateJurnalXlsx(
         keterangan: colK,
         debet: colM,
         kredit: colO,
+        kodeDevisi: colQ,
       ));
     }
   }
@@ -339,6 +363,17 @@ HasilParseAccurateJurnal parseAccurateJurnalXlsx(
         if (!peringatan.contains(pesan)) peringatan.add(pesan);
       }
 
+      int? dvId;
+      final dvClean = r.kodeDevisi.trim().toLowerCase();
+      if (dvClean.isNotEmpty) {
+        final dvHit = mapDevisiKode[dvClean] ??
+            mapDevisiNama[dvClean] ??
+            mapDevisiKode[dvClean.split(' - ').first.trim()];
+        if (dvHit != null) {
+          dvId = (dvHit['id'] as num?)?.toInt();
+        }
+      }
+
       barisList.add(AccurateJurnalBarisItem(
         kodeAkun: r.kodeAkun,
         namaAkun: r.namaAkun,
@@ -346,6 +381,8 @@ HasilParseAccurateJurnal parseAccurateJurnalXlsx(
         debet: r.debet,
         kredit: r.kredit,
         akunId: akunId,
+        kodeDevisi: r.kodeDevisi.trim(),
+        devisiId: dvId,
       ));
     }
 
@@ -383,6 +420,7 @@ class _RawRow {
   final String keterangan;
   final double debet;
   final double kredit;
+  final String kodeDevisi;
 
   _RawRow({
     required this.tanggal,
@@ -393,6 +431,7 @@ class _RawRow {
     required this.keterangan,
     required this.debet,
     required this.kredit,
+    this.kodeDevisi = '',
   });
 }
 
@@ -431,6 +470,8 @@ Uint8List buildAccurateJurnalXlsx({
     ..write('<col min="13" max="13" width="18" customWidth="1"/>') // Debit
     ..write('<col min="14" max="14" width="5" customWidth="1"/>')
     ..write('<col min="15" max="15" width="18" customWidth="1"/>') // Kredit
+    ..write('<col min="16" max="16" width="5" customWidth="1"/>')
+    ..write('<col min="17" max="17" width="18" customWidth="1"/>') // Divisi
     ..write('</cols>')
     ..write('<sheetData>');
 
@@ -456,6 +497,7 @@ Uint8List buildAccurateJurnalXlsx({
       '<c r="K5" t="inlineStr" s="1"><is><t>Keterangan Jurnal</t></is></c>'
       '<c r="M5" t="inlineStr" s="1"><is><t>Debit</t></is></c>'
       '<c r="O5" t="inlineStr" s="1"><is><t>Kredit</t></is></c>'
+      '<c r="Q5" t="inlineStr" s="1"><is><t>Divisi</t></is></c>'
       '</row>');
 
   var currentRow = 6;
@@ -498,6 +540,9 @@ Uint8List buildAccurateJurnalXlsx({
             : ketJurnal;
         final d = (b['debet'] as num?)?.toDouble() ?? 0.0;
         final k = (b['kredit'] as num?)?.toDouble() ?? 0.0;
+        final dvBaris = '${b['kodeDevisi'] ?? ''}'.trim().isNotEmpty
+            ? '${b['kodeDevisi']}'
+            : '${b['namaDevisi'] ?? j['kodeDevisi'] ?? ''}';
 
         sheetXml.write(
             '<row r="$currentRow">'
@@ -508,6 +553,7 @@ Uint8List buildAccurateJurnalXlsx({
             '<c r="K$currentRow" t="inlineStr"><is><t>${_xmlEscape(ketBaris)}</t></is></c>'
             '<c r="M$currentRow"><v>$d</v></c>'
             '<c r="O$currentRow"><v>$k</v></c>'
+            '${dvBaris.isEmpty ? '' : '<c r="Q$currentRow" t="inlineStr"><is><t>${_xmlEscape(dvBaris)}</t></is></c>'}'
             '</row>');
         currentRow++;
       }
@@ -543,6 +589,7 @@ Uint8List buildStandarJurnalXlsx({
     ..write('<col min="7" max="7" width="16" customWidth="1"/>') // Debet
     ..write('<col min="8" max="8" width="16" customWidth="1"/>') // Kredit
     ..write('<col min="9" max="9" width="14" customWidth="1"/>') // Status
+    ..write('<col min="10" max="10" width="20" customWidth="1"/>') // Divisi
     ..write('</cols>')
     ..write('<sheetData>');
 
@@ -558,6 +605,7 @@ Uint8List buildStandarJurnalXlsx({
       '<c r="G1" t="inlineStr" s="1"><is><t>Debet</t></is></c>'
       '<c r="H1" t="inlineStr" s="1"><is><t>Kredit</t></is></c>'
       '<c r="I1" t="inlineStr" s="1"><is><t>Status</t></is></c>'
+      '<c r="J1" t="inlineStr" s="1"><is><t>Divisi</t></is></c>'
       '</row>');
 
   var r = 2;
@@ -594,6 +642,11 @@ Uint8List buildStandarJurnalXlsx({
             : ketJurnal;
         final d = (b['debet'] as num?)?.toDouble() ?? 0.0;
         final k = (b['kredit'] as num?)?.toDouble() ?? 0.0;
+        final dvKode = '${b['kodeDevisi'] ?? ''}'.trim();
+        final dvNama = '${b['namaDevisi'] ?? ''}'.trim();
+        final dvLabel = dvKode.isNotEmpty && dvNama.isNotEmpty
+            ? '$dvKode - $dvNama'
+            : (dvKode.isNotEmpty ? dvKode : dvNama);
 
         sheetXml.write(
             '<row r="$r">'
@@ -606,6 +659,7 @@ Uint8List buildStandarJurnalXlsx({
             '<c r="G$r"><v>$d</v></c>'
             '<c r="H$r"><v>$k</v></c>'
             '<c r="I$r" t="inlineStr"><is><t>${_xmlEscape(status)}</t></is></c>'
+            '<c r="J$r" t="inlineStr"><is><t>${_xmlEscape(dvLabel)}</t></is></c>'
             '</row>');
         r++;
       }

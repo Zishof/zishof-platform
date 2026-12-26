@@ -70,6 +70,7 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
   List<Map<String, dynamic>> _jurnal = [];
   List<Map<String, dynamic>> _jenisTransaksi = [];
   List<Map<String, dynamic>> _akun = [];
+  List<Map<String, dynamic>> _devisi = [];
   String _tanggalClosing = '';
   bool _dariCache = false;
 
@@ -77,6 +78,7 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
   late DateTime _sampai;
   String _cari = '';
   String _status = '';
+  int _filterDevisiId = 0;
 
   @override
   void initState() {
@@ -104,6 +106,15 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
     }
     if (_status == 'draf' && j['terposting'] == true) return false;
     if (_status == 'terposting' && j['terposting'] != true) return false;
+    if (_filterDevisiId > 0) {
+      final dvHead = (j['devisiId'] as num?)?.toInt();
+      if (dvHead != null && dvHead > 0 && dvHead != _filterDevisiId) {
+        return false;
+      }
+      if (dvHead == null && '${j['kodeDevisi'] ?? ''}' != 'MULTI') {
+        return false;
+      }
+    }
     final cari = _cari.trim().toLowerCase();
     if (cari.isNotEmpty &&
         !'${j['kode'] ?? ''} ${j['keterangan'] ?? ''}'
@@ -131,6 +142,7 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
             'sampai': _fmtTanggal.format(_sampai),
             'cari': _cari,
             'status': _status,
+            if (_filterDevisiId > 0) 'devisiId': _filterDevisiId,
           },
           'master:jurnal_umum', onData: (hasil) {
         if (!mounted) return;
@@ -158,11 +170,18 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
       // Daftar akun dipakai pemilih akun di editor; sekali muat, dipakai semua baris.
       final akun = await MasterOffline.daftarDenganCache(
           'akun_list', {'limit': 5000}, 'master:akun');
+      Map<String, dynamic> dvRes = const {};
+      try {
+        dvRes = await MasterOffline.daftarDenganCache(
+            'jurnal_umum_devisi', const {}, 'master:jurnal_devisi');
+      } catch (_) {}
       if (!mounted) return;
       setStateIfMounted(() {
         _jenisTransaksi =
             ((jenis['data'] as List?) ?? []).cast<Map<String, dynamic>>();
         _akun = ((akun['data'] as List?) ?? []).cast<Map<String, dynamic>>();
+        _devisi =
+            ((dvRes['data'] as List?) ?? []).cast<Map<String, dynamic>>();
         _memuat = false;
       });
     } catch (e) {
@@ -223,6 +242,7 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
       builder: (_) => _EditorJurnal(
         akun: _akun,
         jenisTransaksi: _jenisTransaksi,
+        devisi: _devisi,
         tanggalClosing: _tanggalClosing,
         kepala: kepala,
         barisAwal: barisAwal,
@@ -243,6 +263,7 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
       builder: (_) => _EditorKasBank(
         akun: _akun,
         jenisTransaksi: _jenisTransaksi,
+        devisi: _devisi,
         tanggalClosing: _tanggalClosing,
         pengeluaran: pengeluaran,
       ),
@@ -428,6 +449,7 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
         'sampai': _fmtTanggal.format(_sampai),
         'status': _status,
         'cari': _cari,
+        if (_filterDevisiId > 0) 'devisiId': _filterDevisiId,
         'denganBaris': true,
         'limit': 1000,
       });
@@ -612,7 +634,8 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
       setStateIfMounted(() => _sibuk = true);
 
       // Parse menggunakan parser Accurate
-      final hasilParse = parseAccurateJurnalXlsx(bytes, daftarAkun: _akun);
+      final hasilParse = parseAccurateJurnalXlsx(bytes,
+          daftarAkun: _akun, daftarDevisi: _devisi);
 
       setStateIfMounted(() => _sibuk = false);
 
@@ -943,7 +966,10 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
 
         // Kirim ke server
         try {
-          final payload = j.toPayloadSimpan(jenisTransaksiId: defaultJenisId);
+          final payload = j.toPayloadSimpan(
+            jenisTransaksiId: defaultJenisId,
+            defaultDevisiId: _filterDevisiId > 0 ? _filterDevisiId : null,
+          );
           final resSimpan = await ApiClient.instance.aksi('jurnal_umum_simpan', payload);
           if (resSimpan['status'] == '00') {
             berhasil++;
@@ -1216,6 +1242,7 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
         'sampai': _fmtTanggal.format(_sampai),
         'status': _status,
         'cari': _cari,
+        if (_filterDevisiId > 0) 'devisiId': _filterDevisiId,
         'denganBaris': true,
         'limit': 1000,
       });
@@ -1792,25 +1819,60 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
                   onSubmitted: (_) => _muat(),
                 ),
               ),
-              SizedBox(
-                width: 190,
-                child: DropdownButtonFormField<String>(
-                  value: _status,
-                  isExpanded: true,
-                  decoration:
-                      const InputDecoration(labelText: 'Status', isDense: true),
-                  items: const [
-                    DropdownMenuItem(value: '', child: Text('Semua status')),
-                    DropdownMenuItem(value: 'draf', child: Text('Draf saja')),
-                    DropdownMenuItem(
-                        value: 'terposting', child: Text('Terposting saja')),
-                  ],
-                  onChanged: (v) {
-                    setStateIfMounted(() => _status = v ?? '');
-                    _muat();
-                  },
-                ),
-              ),
+                  SizedBox(
+                    width: 190,
+                    child: DropdownButtonFormField<String>(
+                      value: _status,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                          labelText: 'Status', isDense: true),
+                      items: const [
+                        DropdownMenuItem(value: '', child: Text('Semua status')),
+                        DropdownMenuItem(
+                            value: 'draf', child: Text('Draf saja')),
+                        DropdownMenuItem(
+                            value: 'terposting',
+                            child: Text('Terposting saja')),
+                      ],
+                      onChanged: (v) {
+                        setStateIfMounted(() => _status = v ?? '');
+                        _muat();
+                      },
+                    ),
+                  ),
+                  if (_devisi.isNotEmpty)
+                    SizedBox(
+                      width: 210,
+                      child: DropdownButtonFormField<int>(
+                        value: _devisi.any((d) =>
+                                (d['id'] as num?)?.toInt() == _filterDevisiId)
+                            ? _filterDevisiId
+                            : 0,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                            labelText: 'Divisi', isDense: true),
+                        items: [
+                          const DropdownMenuItem<int>(
+                              value: 0,
+                              child: Text('Semua Divisi (Konsolidasi)',
+                                  overflow: TextOverflow.ellipsis)),
+                          ..._devisi.map((d) {
+                            final id = (d['id'] as num?)?.toInt() ?? 0;
+                            final kd = '${d['kode'] ?? ''}'.trim();
+                            final nm = '${d['nama'] ?? ''}'.trim();
+                            return DropdownMenuItem<int>(
+                              value: id,
+                              child: Text(kd.isEmpty ? nm : '$kd - $nm',
+                                  overflow: TextOverflow.ellipsis),
+                            );
+                          }),
+                        ],
+                        onChanged: (v) {
+                          setStateIfMounted(() => _filterDevisiId = v ?? 0);
+                          _muat();
+                        },
+                      ),
+                    ),
               FilledButton.icon(
                   onPressed: _memuat ? null : _muat,
                   icon: const Icon(Icons.filter_alt_outlined, size: 18),
@@ -1900,14 +1962,15 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
                           onPressed: _muat, child: const Text('Coba lagi')),
                     ]))
                   : AppDataTable(
-                      minWidth: 980,
+                      minWidth: 1060,
                       emptyText: 'Belum ada jurnal umum pada periode ini. '
                           'Tekan "Jurnal Baru" untuk membuat.',
                       columns: const [
                         AppTableColumn('Kode', flex: 3),
                         AppTableColumn('Tanggal', flex: 2),
+                        AppTableColumn('Divisi', flex: 2),
                         AppTableColumn('Keterangan', flex: 5),
-                        AppTableColumn('Mata Anggaran', flex: 4),
+                        AppTableColumn('Mata Anggaran', flex: 3),
                         AppTableColumn('Debet',
                             flex: 2, align: TextAlign.right),
                         AppTableColumn('Kredit',
@@ -1917,9 +1980,19 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
                       ],
                       rows: _jurnal.map((j) {
                         final terposting = j['terposting'] == true;
+                        final dvKode = '${j['kodeDevisi'] ?? ''}'.trim();
+                        final dvNama = '${j['namaDevisi'] ?? ''}'.trim();
+                        final dvTampil = dvKode == 'MULTI'
+                            ? 'Multi-Divisi'
+                            : (dvKode.isNotEmpty && dvNama.isNotEmpty
+                                ? '$dvKode - $dvNama'
+                                : (dvKode.isNotEmpty
+                                    ? dvKode
+                                    : (dvNama.isNotEmpty ? dvNama : '-')));
                         return AppTableRowData(cells: [
                           AppTableCell.text('${j['kode'] ?? ''}', flex: 3),
                           AppTableCell.text('${j['tanggal'] ?? ''}', flex: 2),
+                          AppTableCell.text(dvTampil, flex: 2),
                           AppTableCell.text(
                               '${j['keterangan'] ?? ''}'
                               '${(j['jumlahBaris'] ?? 0) > 0 ? '  (${j['jumlahBaris']} baris)' : ''}',
@@ -1934,7 +2007,7 @@ class _JurnalUmumScreenState extends State<JurnalUmumScreen> {
                                   : '${j['workspaceKode'] ?? ''}'
                                       '${(j['workspaceKode'] ?? '').toString().isNotEmpty && (j['workspaceNama'] ?? '').toString().isNotEmpty ? ' — ' : ''}'
                                       '${j['workspaceNama'] ?? ''}',
-                              flex: 4),
+                              flex: 3),
                           AppTableCell.text(_rp(j['totalDebet'] as num?),
                               flex: 2, align: TextAlign.right),
                           AppTableCell.text(_rp(j['totalKredit'] as num?),
@@ -2012,12 +2085,14 @@ class _EditorKasBank extends StatefulWidget {
   const _EditorKasBank({
     required this.akun,
     required this.jenisTransaksi,
+    this.devisi = const [],
     required this.tanggalClosing,
     required this.pengeluaran,
   });
 
   final List<Map<String, dynamic>> akun;
   final List<Map<String, dynamic>> jenisTransaksi;
+  final List<Map<String, dynamic>> devisi;
   final String tanggalClosing;
   final bool pengeluaran;
 
@@ -2035,6 +2110,7 @@ class _EditorKasBankState extends State<_EditorKasBank> {
   int? _akunKasBank;
   int? _akunLawan;
   int? _jenisId;
+  int? _devisiId;
   bool _menyimpan = false;
   String? _pesan;
 
@@ -2080,7 +2156,17 @@ class _EditorKasBankState extends State<_EditorKasBank> {
         akunPasangan: _akunLawan!,
         nominal: _nilai,
         keterangan: uraian,
+        devisiId: _devisiId,
       );
+      Map<String, dynamic>? dvTerpilih;
+      if (_devisiId != null && _devisiId! > 0) {
+        for (final d in widget.devisi) {
+          if ((d['id'] as num?)?.toInt() == _devisiId) {
+            dvTerpilih = d;
+            break;
+          }
+        }
+      }
       final hasil = await prosesSimpanMaster(
         context,
         aksi: 'jurnal_umum_simpan',
@@ -2089,11 +2175,15 @@ class _EditorKasBankState extends State<_EditorKasBank> {
         rowLokal: {
           'tanggal': _fmtTanggal.format(_tanggal),
           'keterangan': ketFinal,
+          if (_devisiId != null && _devisiId! > 0) 'devisiId': _devisiId,
+          if (dvTerpilih != null) 'kodeDevisi': '${dvTerpilih['kode'] ?? ''}',
+          if (dvTerpilih != null) 'namaDevisi': '${dvTerpilih['nama'] ?? ''}',
         },
         body: {
           'tanggal': _fmtTanggal.format(_tanggal),
           'keterangan': ketFinal,
           'jenisTransaksiId': _jenisId ?? 0,
+          if (_devisiId != null && _devisiId! > 0) 'devisiId': _devisiId,
           'baris': baris,
         },
       );
@@ -2192,6 +2282,32 @@ class _EditorKasBankState extends State<_EditorKasBank> {
                       : (v) => setStateIfMounted(() => _jenisId = v),
                 ),
               ),
+              if (widget.devisi.isNotEmpty)
+                SizedBox(
+                  width: 240,
+                  child: DropdownButtonFormField<int?>(
+                    value: _devisiId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                        labelText: 'Divisi (opsional)', isDense: true),
+                    items: [
+                      const DropdownMenuItem<int?>(
+                          value: null, child: Text('-- Tanpa Divisi --')),
+                      ...widget.devisi.map((d) {
+                        final id = (d['id'] as num?)?.toInt();
+                        final kd = '${d['kode'] ?? ''}'.trim();
+                        final nm = '${d['nama'] ?? ''}'.trim();
+                        return DropdownMenuItem<int?>(
+                            value: id,
+                            child: Text(kd.isEmpty ? nm : '$kd - $nm',
+                                overflow: TextOverflow.ellipsis));
+                      }),
+                    ],
+                    onChanged: _menyimpan
+                        ? null
+                        : (v) => setStateIfMounted(() => _devisiId = v),
+                  ),
+                ),
             ]),
             const SizedBox(height: 12),
             PemilihAkunField(
@@ -2281,6 +2397,7 @@ class _EditorJurnal extends StatefulWidget {
   const _EditorJurnal({
     required this.akun,
     required this.jenisTransaksi,
+    this.devisi = const [],
     required this.tanggalClosing,
     required this.kepala,
     required this.barisAwal,
@@ -2288,6 +2405,7 @@ class _EditorJurnal extends StatefulWidget {
 
   final List<Map<String, dynamic>> akun;
   final List<Map<String, dynamic>> jenisTransaksi;
+  final List<Map<String, dynamic>> devisi;
   final String tanggalClosing;
   final Map<String, dynamic>? kepala;
   final List<Map<String, dynamic>> barisAwal;
@@ -2298,6 +2416,7 @@ class _EditorJurnal extends StatefulWidget {
 
 class _BarisJurnal {
   int? akunId;
+  int? devisiId;
   final TextEditingController debet = TextEditingController();
   final TextEditingController kredit = TextEditingController();
   final TextEditingController keterangan = TextEditingController();
@@ -2318,6 +2437,7 @@ class _EditorJurnalState extends State<_EditorJurnal> {
   final List<_BarisJurnal> _baris = [];
   DateTime _tanggal = DateTime.now();
   int? _jenisId;
+  int? _defaultDevisiId;
   String? _workspaceId;
   String? _anggaranNama;
   bool _menyimpan = false;
@@ -2351,6 +2471,8 @@ class _EditorJurnalState extends State<_EditorJurnal> {
       }
       final jid = k['jenisTransaksiId'];
       _jenisId = jid is num ? jid.toInt() : null;
+      final dvid = k['devisiId'];
+      _defaultDevisiId = dvid is num && dvid.toInt() > 0 ? dvid.toInt() : null;
       final wsTeks = '${k['workspaceIdTeks'] ?? ''}'.trim();
       final wsAngka = k['workspaceId'];
       _workspaceId = wsTeks.isNotEmpty
@@ -2368,6 +2490,8 @@ class _EditorJurnalState extends State<_EditorJurnal> {
       for (final b in widget.barisAwal) {
         final row = _BarisJurnal();
         row.akunId = (b['akunId'] as num?)?.toInt();
+        final bDv = (b['devisiId'] as num?)?.toInt();
+        row.devisiId = (bDv != null && bDv > 0) ? bDv : null;
         final d = (b['debet'] as num?)?.toDouble() ?? 0;
         final k2 = (b['kredit'] as num?)?.toDouble() ?? 0;
         if (d > 0) row.debet.text = d.toStringAsFixed(0);
@@ -2389,7 +2513,11 @@ class _EditorJurnalState extends State<_EditorJurnal> {
     super.dispose();
   }
 
-  void _tambahBaris() => setStateIfMounted(() => _baris.add(_BarisJurnal()));
+  void _tambahBaris() => setStateIfMounted(() {
+        final row = _BarisJurnal();
+        row.devisiId = _defaultDevisiId;
+        _baris.add(row);
+      });
 
   void _hapusBaris(int i) {
     if (_baris.length <= 2) return;
@@ -2503,11 +2631,13 @@ class _EditorJurnalState extends State<_EditorJurnal> {
         if (b.akunId == null && d == 0 && k == 0) {
           continue; // baris kosong diabaikan
         }
+        final dvBaris = b.devisiId ?? _defaultDevisiId;
         baris.add({
           'akunId': b.akunId ?? 0,
           'debet': d,
           'kredit': k,
           'keterangan': b.keterangan.text.trim(),
+          if (dvBaris != null && dvBaris > 0) 'devisiId': dvBaris,
         });
       }
 
@@ -2526,6 +2656,15 @@ class _EditorJurnalState extends State<_EditorJurnal> {
       // POSTING-nya (jurnal_umum_posting) -- itu "journal posting" pada spec 13.3
       // dan dikunci uji master_offline_kontrak_test. Menyimpan draf tidak memakai
       // id balasan server, jadi aman diantre.
+      Map<String, dynamic>? dvHeadObj;
+      if (_defaultDevisiId != null && _defaultDevisiId! > 0) {
+        for (final d in widget.devisi) {
+          if ((d['id'] as num?)?.toInt() == _defaultDevisiId) {
+            dvHeadObj = d;
+            break;
+          }
+        }
+      }
       final hasil = await prosesSimpanMaster(
         context,
         aksi: 'jurnal_umum_simpan',
@@ -2537,6 +2676,10 @@ class _EditorJurnalState extends State<_EditorJurnal> {
           if (widget.kepala?['id'] != null) 'id': widget.kepala!['id'],
           'tanggal': _fmtTanggal.format(_tanggal),
           'keterangan': ketFinal,
+          if (_defaultDevisiId != null && _defaultDevisiId! > 0)
+            'devisiId': _defaultDevisiId,
+          if (dvHeadObj != null) 'kodeDevisi': '${dvHeadObj['kode'] ?? ''}',
+          if (dvHeadObj != null) 'namaDevisi': '${dvHeadObj['nama'] ?? ''}',
           if (_workspaceId != null) 'workspaceIdTeks': _workspaceId,
           if (_anggaranNama != null) 'workspaceNama': _anggaranNama,
         },
@@ -2545,6 +2688,8 @@ class _EditorJurnalState extends State<_EditorJurnal> {
           'tanggal': _fmtTanggal.format(_tanggal),
           'keterangan': ketFinal,
           'jenisTransaksiId': _jenisId ?? 0,
+          if (_defaultDevisiId != null && _defaultDevisiId! > 0)
+            'devisiId': _defaultDevisiId,
           if (_workspaceId != null) 'workspaceIdTeks': _workspaceId,
           'baris': baris,
         },
@@ -2672,6 +2817,45 @@ class _EditorJurnalState extends State<_EditorJurnal> {
                           : (v) => setStateIfMounted(() => _jenisId = v),
                     ),
                   ),
+                  if (widget.devisi.isNotEmpty)
+                    SizedBox(
+                      width: 230,
+                      child: DropdownButtonFormField<int?>(
+                        value: widget.devisi.any((d) =>
+                                (d['id'] as num?)?.toInt() == _defaultDevisiId)
+                            ? _defaultDevisiId
+                            : null,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                            labelText: 'Divisi (default baris)', isDense: true),
+                        items: [
+                          const DropdownMenuItem<int?>(
+                              value: null, child: Text('-- Tanpa Divisi --')),
+                          ...widget.devisi.map((d) {
+                            final id = (d['id'] as num?)?.toInt();
+                            final kd = '${d['kode'] ?? ''}'.trim();
+                            final nm = '${d['nama'] ?? ''}'.trim();
+                            return DropdownMenuItem<int?>(
+                              value: id,
+                              child: Text(kd.isEmpty ? nm : '$kd - $nm',
+                                  overflow: TextOverflow.ellipsis),
+                            );
+                          }),
+                        ],
+                        onChanged: _terkunci
+                            ? null
+                            : (v) => setStateIfMounted(() {
+                                  final prev = _defaultDevisiId;
+                                  _defaultDevisiId = v;
+                                  for (final br in _baris) {
+                                    if (br.devisiId == null ||
+                                        br.devisiId == prev) {
+                                      br.devisiId = v;
+                                    }
+                                  }
+                                }),
+                      ),
+                    ),
                   SizedBox(
                     width: 320,
                     child: TextField(
@@ -2752,6 +2936,39 @@ class _EditorJurnalState extends State<_EditorJurnal> {
                                 : (v) => setStateIfMounted(() => b.akunId = v),
                           ),
                         ),
+                        if (widget.devisi.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Expanded(
+                            flex: 3,
+                            child: DropdownButtonFormField<int?>(
+                              value: widget.devisi.any((d) =>
+                                      (d['id'] as num?)?.toInt() == b.devisiId)
+                                  ? b.devisiId
+                                  : null,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                  labelText: 'Divisi', isDense: true),
+                              items: [
+                                const DropdownMenuItem<int?>(
+                                    value: null, child: Text('-')),
+                                ...widget.devisi.map((d) {
+                                  final id = (d['id'] as num?)?.toInt();
+                                  final kd = '${d['kode'] ?? ''}'.trim();
+                                  final nm = '${d['nama'] ?? ''}'.trim();
+                                  return DropdownMenuItem<int?>(
+                                    value: id,
+                                    child: Text(kd.isEmpty ? nm : '$kd - $nm',
+                                        overflow: TextOverflow.ellipsis),
+                                  );
+                                }),
+                              ],
+                              onChanged: _terkunci
+                                  ? null
+                                  : (v) =>
+                                      setStateIfMounted(() => b.devisiId = v),
+                            ),
+                          ),
+                        ],
                         const SizedBox(width: 8),
                         Expanded(
                           flex: 3,

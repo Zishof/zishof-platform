@@ -11,6 +11,7 @@ class JurnalKasBankDraft {
     required int akunPasangan,
     required double nominal,
     required String keterangan,
+    int? devisiId,
   }) {
     if (akunKasBank <= 0 || akunPasangan <= 0) {
       throw ArgumentError('Rekening kas/bank dan akun pasangan wajib dipilih.');
@@ -32,12 +33,14 @@ class JurnalKasBankDraft {
       'debet': pengeluaran ? 0.0 : nominal,
       'kredit': pengeluaran ? nominal : 0.0,
       'keterangan': uraian,
+      if (devisiId != null && devisiId > 0) 'devisiId': devisiId,
     };
     final barisPasangan = <String, dynamic>{
       'akunId': akunPasangan,
       'debet': pengeluaran ? nominal : 0.0,
       'kredit': pengeluaran ? 0.0 : nominal,
       'keterangan': uraian,
+      if (devisiId != null && devisiId > 0) 'devisiId': devisiId,
     };
 
     return pengeluaran

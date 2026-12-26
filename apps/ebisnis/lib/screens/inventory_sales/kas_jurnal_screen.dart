@@ -88,6 +88,8 @@ class _TabJurnalState extends State<_TabJurnal> with JejakGalat {
   bool _memuat = true;
   String? _error;
   List<Map<String, dynamic>> _data = [];
+  List<Map<String, dynamic>> _opsiDevisi = [];
+  int _devisiId = 0;
   double _totalDebet = 0, _totalKredit = 0;
   DateTime _dari = DateTime.now().subtract(const Duration(days: 30));
   DateTime _sampai = DateTime.now();
@@ -107,11 +109,19 @@ class _TabJurnalState extends State<_TabJurnal> with JejakGalat {
       final hasil = await ApiClient.instance.aksi('si_cash_journal_list', {
         'dari': _fmtTgl.format(_dari),
         'sampai': _fmtTgl.format(_sampai),
+        if (_devisiId > 0) 'devisi_id': _devisiId,
       });
       setStateIfMounted(() {
         _data = ((hasil['rows'] as List?) ?? [])
             .map((e) => Map<String, dynamic>.from(e as Map))
             .toList();
+        final dvOpt = hasil['devisiOptions'];
+        if (dvOpt is List) {
+          _opsiDevisi = dvOpt
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
         _totalDebet = (hasil['totalDebet'] as num?)?.toDouble() ?? 0;
         _totalKredit = (hasil['totalKredit'] as num?)?.toDouble() ?? 0;
         _memuat = false;
@@ -133,53 +143,90 @@ class _TabJurnalState extends State<_TabJurnal> with JejakGalat {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
         children: [
-          Row(children: [
-            OutlinedButton.icon(
-              onPressed: () async {
-                final t = await showDatePicker(
-                    context: context,
-                    initialDate: _dari,
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime(2035));
-                if (t != null) {
-                  setStateIfMounted(() => _dari = t);
-                  _muat();
-                }
-              },
-              icon: const Icon(Icons.event, size: 16),
-              label: Text('Dari ${_fmtTgl.format(_dari)}',
-                  style: const TextStyle(fontSize: 12)),
-            ),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(
-              onPressed: () async {
-                final t = await showDatePicker(
-                    context: context,
-                    initialDate: _sampai,
-                    firstDate: DateTime(2020),
-                    lastDate: DateTime(2035));
-                if (t != null) {
-                  setStateIfMounted(() => _sampai = t);
-                  _muat();
-                }
-              },
-              icon: const Icon(Icons.event, size: 16),
-              label: Text('s/d ${_fmtTgl.format(_sampai)}',
-                  style: const TextStyle(fontSize: 12)),
-            ),
-            const Spacer(),
-            Text(
-                'D ${_fmtRp.format(_totalDebet)} · K ${_fmtRp.format(_totalKredit)}',
-                style:
-                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-          ]),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final t = await showDatePicker(
+                      context: context,
+                      initialDate: _dari,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2035));
+                  if (t != null) {
+                    setStateIfMounted(() => _dari = t);
+                    _muat();
+                  }
+                },
+                icon: const Icon(Icons.event, size: 16),
+                label: Text('Dari ${_fmtTgl.format(_dari)}',
+                    style: const TextStyle(fontSize: 12)),
+              ),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final t = await showDatePicker(
+                      context: context,
+                      initialDate: _sampai,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2035));
+                  if (t != null) {
+                    setStateIfMounted(() => _sampai = t);
+                    _muat();
+                  }
+                },
+                icon: const Icon(Icons.event, size: 16),
+                label: Text('s/d ${_fmtTgl.format(_sampai)}',
+                    style: const TextStyle(fontSize: 12)),
+              ),
+              if (_opsiDevisi.isNotEmpty)
+                SizedBox(
+                  width: 210,
+                  child: DropdownButtonFormField<int>(
+                    value: _opsiDevisi
+                            .any((d) => (d['id'] as num?)?.toInt() == _devisiId)
+                        ? _devisiId
+                        : 0,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                        labelText: 'Divisi', isDense: true),
+                    items: [
+                      const DropdownMenuItem<int>(
+                          value: 0,
+                          child: Text('Semua Divisi (Konsolidasi)',
+                              overflow: TextOverflow.ellipsis)),
+                      ..._opsiDevisi.map((d) {
+                        final id = (d['id'] as num?)?.toInt() ?? 0;
+                        final kd = '${d['kode'] ?? ''}'.trim();
+                        final nm = '${d['nama'] ?? ''}'.trim();
+                        return DropdownMenuItem<int>(
+                          value: id,
+                          child: Text(kd.isEmpty ? nm : '$kd - $nm',
+                              overflow: TextOverflow.ellipsis),
+                        );
+                      }),
+                    ],
+                    onChanged: (v) {
+                      setStateIfMounted(() => _devisiId = v ?? 0);
+                      _muat();
+                    },
+                  ),
+                ),
+              Text(
+                  'D ${_fmtRp.format(_totalDebet)} · K ${_fmtRp.format(_totalKredit)}',
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w800)),
+            ],
+          ),
           const SizedBox(height: 10),
           AppDataTable(
-            minWidth: 1000,
+            minWidth: 1080,
             emptyText: 'Tidak ada jurnal pada periode ini.',
             columns: const [
               AppTableColumn('Tanggal', flex: 2),
               AppTableColumn('Kode', flex: 2),
+              AppTableColumn('Divisi', flex: 2),
               AppTableColumn('Akun', flex: 3),
               AppTableColumn('Keterangan', flex: 3),
               AppTableColumn('Debet', flex: 2, align: TextAlign.right),
@@ -190,6 +237,15 @@ class _TabJurnalState extends State<_TabJurnal> with JejakGalat {
                 AppTableRowData(cells: [
                   AppTableCell.text('${r['tanggal']}'.split(' ').first, flex: 2),
                   AppTableCell.text('${r['kode']}', flex: 2),
+                  AppTableCell.text(
+                      () {
+                        final kd = '${r['devisiKode'] ?? ''}'.trim();
+                        final nm = '${r['devisiNama'] ?? ''}'.trim();
+                        return kd.isNotEmpty && nm.isNotEmpty
+                            ? '$kd - $nm'
+                            : (kd.isNotEmpty ? kd : (nm.isNotEmpty ? nm : '-'));
+                      }(),
+                      flex: 2),
                   AppTableCell.text('${r['akunKode']} ${r['akunNama']}', flex: 3),
                   AppTableCell.text('${r['keterangan']}', flex: 3, maxLines: 2),
                   AppTableCell.text(_fmtRp.format(r['debet'] ?? 0),

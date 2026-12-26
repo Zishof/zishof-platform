@@ -980,6 +980,7 @@ class AppDrawer extends StatelessWidget {
                             'Grup Akun',
                             'Jenis Transaksi',
                             'Bank',
+                            'Setup Divisi',
                             'Saldo Awal (Neraca Awal)',
                             'Jurnal Penyesuaian Berkala',
                             'Tutup Buku (Laba Ditahan)',
@@ -1089,6 +1090,18 @@ class AppDrawer extends StatelessWidget {
                                     label: 'Bank',
                                     builder: (_) => _halamanAkuntansi('Bank',
                                         const KodeAkunScreen(tabAwal: 2))),
+                              ),
+                            if (Sesi.instance
+                                .bolehMenuVarianBaru('devisi_akun'))
+                              _ItemMenu(
+                                icon: Icons.lan_outlined,
+                                label: 'Setup Divisi',
+                                aktif: menuAktif == 'Setup Divisi',
+                                onTap: () => _pindahMenu(context,
+                                    label: 'Setup Divisi',
+                                    builder: (_) => _halamanAkuntansi(
+                                        'Setup Divisi',
+                                        const KodeAkunScreen(tabAwal: 5))),
                               ),
                             // Enam layar berikut sebelumnya hanya tab di dalam layar
                             // Laporan Keuangan; kini tiap layar punya kunci menunya

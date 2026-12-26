@@ -41,6 +41,10 @@ class LaporanDetailScreen extends StatefulWidget {
   /// Unit yang dipra-pilih (konfigurasi `satuan_kerja_kantin` di server).
   final int satuanKerjaDefault;
 
+  /// Daftar Divisi (`akunting.devisi`) untuk menyaring laporan per divisi atau
+  /// konsolidasi seluruh divisi (`id == 0`).
+  final List<Map<String, dynamic>> devisi;
+
   /// Hasil laporan awal untuk mode offline / mock / testing
   final Map<String, dynamic>? hasilAwal;
 
@@ -53,6 +57,7 @@ class LaporanDetailScreen extends StatefulWidget {
     required this.item,
     this.satuanKerja = const [],
     this.satuanKerjaDefault = 0,
+    this.devisi = const [],
     this.hasilAwal,
     this.autoTampilkan = false,
   });
@@ -97,6 +102,8 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
         _ => {},
       };
   int? _satkerId;
+  int _devisiId = 0;
+  List<Map<String, dynamic>> _daftarDevisi = const [];
   int _jenisProdukId = 0;
   List<Map<String, dynamic>> _daftarJenisProduk = const [];
 
@@ -126,6 +133,10 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
   bool get _adaFilterSatker =>
       widget.item['satker'] == true && widget.satuanKerja.isNotEmpty;
 
+  bool get _adaFilterDevisi =>
+      (widget.item['devisi'] == true || widget.item['satker'] == true) &&
+      _daftarDevisi.isNotEmpty;
+
   @override
   void initState() {
     super.initState();
@@ -145,6 +156,11 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
     final adaBawaan = widget.satuanKerja
         .any((e) => (e['id'] as num?)?.toInt() == widget.satuanKerjaDefault);
     _satkerId = adaBawaan ? widget.satuanKerjaDefault : 0;
+    _daftarDevisi = List<Map<String, dynamic>>.from(widget.devisi);
+    if (_daftarDevisi.isEmpty &&
+        (widget.item['devisi'] == true || widget.item['satker'] == true)) {
+      _muatOpsiDevisi();
+    }
     if (_adaFilterKategoriProduk) {
       _muatOpsiJenisProduk();
     }
@@ -199,6 +215,29 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
     } catch (_) {}
   }
 
+  Future<void> _muatOpsiDevisi() async {
+    try {
+      final res = await MasterOffline.daftarDenganCache(
+        'jurnal_umum_devisi',
+        const {},
+        'master:jurnal_devisi',
+      );
+      if (!mounted) return;
+      final list = ((res['data'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (list.isNotEmpty) {
+        setStateIfMounted(() {
+          _daftarDevisi = [
+            const {'id': 0, 'kode': '', 'nama': 'Semua Divisi (Konsolidasi)'},
+            ...list,
+          ];
+        });
+      }
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
     _controllerKop.dispose();
@@ -226,6 +265,7 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
       if (_adalahLaporanKategoriMember && _tampilkanMemberNol)
         'tampilkanMemberNol': 'true',
       if (_adaFilterSatker && _satkerId != null) 'satkerId': '$_satkerId',
+      if (_adaFilterDevisi && _devisiId > 0) 'devisiId': '$_devisiId',
     };
   }
 
@@ -922,6 +962,37 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
                       onChanged: (v) => setStateIfMounted(() {
                         _hapusHasil();
                         _satkerId = v;
+                      }),
+                    ),
+                  ],
+                  if (_adaFilterDevisi) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int>(
+                      value: _daftarDevisi
+                              .any((d) => (d['id'] as num?)?.toInt() == _devisiId)
+                          ? _devisiId
+                          : 0,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Divisi',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: _daftarDevisi.map((d) {
+                        final id = (d['id'] as num?)?.toInt() ?? 0;
+                        final kd = '${d['kode'] ?? ''}'.trim();
+                        final nm = '${d['nama'] ?? ''}'.trim();
+                        return DropdownMenuItem<int>(
+                          value: id,
+                          child: Text(
+                            kd.isEmpty ? nm : '$kd - $nm',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }).toList(),
+                      onChanged: (v) => setStateIfMounted(() {
+                        _hapusHasil();
+                        _devisiId = v ?? 0;
                       }),
                     ),
                   ],

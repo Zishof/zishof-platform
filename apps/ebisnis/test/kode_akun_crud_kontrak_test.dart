@@ -10,7 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   final source = File('lib/screens/kode_akun_screen.dart').readAsStringSync();
 
-  test('lima tab memakai aksi tulis kanonis milik KodeAkunApiHelper', () {
+  test('enam tab memakai aksi tulis kanonis milik KodeAkunApiHelper', () {
     for (final aksi in [
       'kode_akun_simpan',
       'kode_akun_hapus',
@@ -20,6 +20,9 @@ void main() {
       'kode_akun_jenis_transaksi_hapus',
       'kode_akun_grup_simpan',
       'kode_akun_grup_hapus',
+      'kode_akun_devisi_simpan',
+      'kode_akun_devisi_hapus',
+      'kode_akun_devisi_impor',
     ]) {
       expect(source, contains("'$aksi'"), reason: 'aksi $aksi');
     }
@@ -77,6 +80,7 @@ void main() {
       'grup_akun',
       'jenis_transaksi',
       'bank_akun',
+      'devisi_akun',
       'saldo_awal_akun',
       'jurnal_penyesuaian',
       'tutup_buku',
