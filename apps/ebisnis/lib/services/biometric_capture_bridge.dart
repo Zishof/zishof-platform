@@ -280,6 +280,8 @@ class PosBiometricReadiness {
 
   bool get canManageOtherUsers => server['boleh_enroll_pengguna_lain'] == true;
   bool get serverEncryptionReady => server['server_encryption_ready'] == true;
+  bool get fingerprintLogModeReady =>
+      server['fingerprint_log_mode_ready'] != false;
 
   bool deviceReady(String modality) =>
       device[modality == 'FACE' ? 'face' : 'fingerprint'] == true;
@@ -291,8 +293,12 @@ class PosBiometricReadiness {
   bool enrollmentReady(String modality) =>
       canManageOtherUsers && serverEncryptionReady && deviceReady(modality);
 
-  bool verificationReady(String modality) =>
+  bool sdkVerificationReady(String modality) =>
       serverEncryptionReady && deviceReady(modality) && matcherReady(modality);
+
+  bool verificationReady(String modality) => modality == 'FINGERPRINT'
+      ? (sdkVerificationReady('FINGERPRINT') || fingerprintLogModeReady)
+      : sdkVerificationReady(modality);
 
   List<PosBiometricDiagnosticItem> diagnostics(String modality) {
     final normalized = modality.toUpperCase();
@@ -317,21 +323,31 @@ class PosBiometricReadiness {
             ? 'Kunci enkripsi aktif'
             : 'Konfigurasikan AIS_BIOMETRIC_MASTER_KEY pada server.',
       ),
+      if (!face)
+        PosBiometricDiagnosticItem(
+          'Validasi Mesin Absensi Fingerprint (MAGIC / Sync Log)',
+          fingerprintLogModeReady,
+          'Siap memvalidasi transaksi kasir melalui scan mesin absensi fingerprint / kartu.',
+        ),
       PosBiometricDiagnosticItem(
-        face ? 'Kamera + face-liveness' : 'Scanner fingerprint eksternal',
-        deviceOk,
+        face ? 'Kamera + face-liveness' : 'Scanner USB SDK (Opsional)',
+        deviceOk || (!face && fingerprintLogModeReady),
         deviceOk
             ? (provider.isEmpty ? 'Adapter perangkat siap' : provider)
-            : (deviceReason.isEmpty
-                ? 'SDK ${face ? 'kamera face-liveness' : 'scanner fingerprint eksternal'} belum siap.'
-                : deviceReason),
+            : (!face && fingerprintLogModeReady
+                ? 'Menggunakan mode Mesin Absensi Fingerprint (MAGIC / Log Sync).'
+                : (deviceReason.isEmpty
+                    ? 'SDK ${face ? 'kamera face-liveness' : 'scanner fingerprint eksternal'} belum siap.'
+                    : deviceReason)),
       ),
       PosBiometricDiagnosticItem(
-        face ? 'Matcher wajah server' : 'Matcher fingerprint server',
-        matcherOk,
+        face ? 'Matcher wajah server' : 'Matcher server / Callback Absensi',
+        matcherOk || (!face && fingerprintLogModeReady),
         matcherOk
             ? 'Matcher siap untuk verifikasi'
-            : 'Pasang provider matcher yang mendukung format template perangkat.',
+            : (!face && fingerprintLogModeReady
+                ? 'Verifikasi ID Finger via log mesin absensi siap digunakan.'
+                : 'Pasang provider matcher yang mendukung format template perangkat.'),
       ),
     ];
   }

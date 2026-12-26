@@ -98,6 +98,14 @@ class StrukScreen extends StatelessWidget {
   /// sehingga struk kasir tidak berubah sama sekali.
   final String? jenisDokumen;
 
+  /// Bila true (atau ketika `Sesi.instance.modeLaundryTanpaHarga` aktif), struk
+  /// menyembunyikan seluruh nominal harga, subtotal, grand total, dan metode
+  /// pembayaran -- hanya mencetak nama pakaian beserta jumlah potong (`1x`, `2x`)
+  /// serta total keseluruhan pakaian (kebutuhan Laundry Pondok Pesantren).
+  final bool tanpaHarga;
+
+  bool get _sembunyikanHarga => tanpaHarga || Sesi.instance.modeLaundryTanpaHarga;
+
   const StrukScreen({
     super.key,
     required this.kode,
@@ -125,6 +133,7 @@ class StrukScreen extends StatelessWidget {
     this.koreksiSudahDiterapkan = false,
     this.menungguAngkaServer = false,
     this.jenisDokumen,
+    this.tanpaHarga = false,
   });
 
   /// Mengembalikan label ramah pengguna untuk kode mode/jenis transaksi
@@ -767,54 +776,62 @@ class StrukScreen extends StatelessWidget {
     text('-' * columns);
 
     for (final row in item) {
-      command([0x1B, 0x45, 0x01]);
-      for (final line in wrap('${row['nama'] ?? ''}')) {
-        text(line);
-      }
-      command([0x1B, 0x45, 0x00]);
-      pair('${_formatQty(_qty(row))}x @${_formatAngka.format(_harga(row))}',
-          _formatUang(_subtotalBaris(row)));
-      if (_diskonBaris(row) > 0) {
-        pair('  Diskon', '-${_formatUang(_diskonBaris(row))}');
-      }
-      if (_cashbackBaris(row) > 0) {
-        pair('  Cashback', '+${_formatUang(_cashbackBaris(row))}');
+      if (_sembunyikanHarga) {
+        pair('${row['nama'] ?? ''}', '${_formatQty(_qty(row))}x', bold: true);
+      } else {
+        command([0x1B, 0x45, 0x01]);
+        for (final line in wrap('${row['nama'] ?? ''}')) {
+          text(line);
+        }
+        command([0x1B, 0x45, 0x00]);
+        pair('${_formatQty(_qty(row))}x @${_formatAngka.format(_harga(row))}',
+            _formatUang(_subtotalBaris(row)));
+        if (_diskonBaris(row) > 0) {
+          pair('  Diskon', '-${_formatUang(_diskonBaris(row))}');
+        }
+        if (_cashbackBaris(row) > 0) {
+          pair('  Cashback', '+${_formatUang(_cashbackBaris(row))}');
+        }
       }
     }
     text('-' * columns);
-    text('$_jumlahItem item');
-    pair('Subtotal', _formatUang(_subtotal));
-    if (_totalDiskonCetak > 0) {
-      pair('Diskon', '-${_formatUang(_totalDiskonCetak)}');
-    }
-    if (diskonFaktur > 0) {
-      pair('Potongan Faktur', '-${_formatUang(diskonFaktur)}');
-    }
-    if (pajak > 0) pair('Pajak', _formatUang(pajak));
-    pair('GRAND TOTAL', _formatUang(total), bold: true);
-    if (_totalCashbackItem > 0) {
-      pair('Cashback', '+${_formatUang(_totalCashbackItem)}');
-    }
-    if (_uangDiterimaTampil != null) {
-      pair('Dibayar', _formatUang(_uangDiterimaTampil!));
-    }
-    if (_kembalianTampil != null) {
-      pair('Kembali', _formatUang(_kembalianTampil!));
-    }
-    final payments = _pembayaranEfektif;
-    if (payments.isEmpty) {
-      pair('Metode', metode);
-    } else if (payments.length == 1) {
-      pair('Metode', '${payments.first['nama']}');
+    if (_sembunyikanHarga) {
+      pair('TOTAL PAKAIAN', '$_jumlahItem potong', bold: true);
     } else {
-      pair('Metode', 'Split (${payments.length})');
-      for (final payment in payments) {
-        final nominal = payment['nominal'];
-        pair('  ${payment['nama']}',
-            nominal is num ? _formatUang(nominal) : '-');
+      text('$_jumlahItem item');
+      pair('Subtotal', _formatUang(_subtotal));
+      if (_totalDiskonCetak > 0) {
+        pair('Diskon', '-${_formatUang(_totalDiskonCetak)}');
       }
+      if (diskonFaktur > 0) {
+        pair('Potongan Faktur', '-${_formatUang(diskonFaktur)}');
+      }
+      if (pajak > 0) pair('Pajak', _formatUang(pajak));
+      pair('GRAND TOTAL', _formatUang(total), bold: true);
+      if (_totalCashbackItem > 0) {
+        pair('Cashback', '+${_formatUang(_totalCashbackItem)}');
+      }
+      if (_uangDiterimaTampil != null) {
+        pair('Dibayar', _formatUang(_uangDiterimaTampil!));
+      }
+      if (_kembalianTampil != null) {
+        pair('Kembali', _formatUang(_kembalianTampil!));
+      }
+      final payments = _pembayaranEfektif;
+      if (payments.isEmpty) {
+        pair('Metode', metode);
+      } else if (payments.length == 1) {
+        pair('Metode', '${payments.first['nama']}');
+      } else {
+        pair('Metode', 'Split (${payments.length})');
+        for (final payment in payments) {
+          final nominal = payment['nominal'];
+          pair('  ${payment['nama']}',
+              nominal is num ? _formatUang(nominal) : '-');
+        }
+      }
+      if (saldo != null) pair('Saldo', _formatUang(saldo!));
     }
-    if (saldo != null) pair('Saldo', _formatUang(saldo!));
     text('-' * columns);
     centered(Sesi.instance.pesanTerimaKasih.isEmpty
         ? 'Terima kasih'
@@ -1019,12 +1036,15 @@ class StrukScreen extends StatelessWidget {
       }
       return;
     }
-    final ctxEfektif = konteks ?? kunciNavigatorUtama.currentContext;
     await PengaturanStruk.instance.muat();
     final logo = await _logoEscPos();
     final bytes = _strukEscPos(logo);
+    final ctxEfektif = (konteks != null && konteks.mounted)
+        ? konteks
+        : kunciNavigatorUtama.currentContext;
     final selesaiThermal = await BluetoothPrinterService.cobaCetakThermalMobile(
       bytes: bytes,
+      // ignore: use_build_context_synchronously
       konteks: ctxEfektif,
       izinkanBukaLaci: bukaLaciSaatCetak,
       labelDokumen: jenisDokumen == 'TIKET DAPUR' ? 'Tiket dapur' : 'Struk',
@@ -1116,27 +1136,31 @@ class StrukScreen extends StatelessWidget {
         _garisPdf(),
         ...item.map(_itemPdf),
         _garisPdf(),
-        pw.Text('$_jumlahItem item', style: const pw.TextStyle(fontSize: 9)),
-        pw.SizedBox(height: 4),
-        _totalPdf('Subtotal', _formatUang(_subtotal)),
-        if (_totalDiskonCetak > 0)
-          _totalPdf('Diskon', '-${_formatUang(_totalDiskonCetak)}'),
-        if (diskonFaktur > 0)
-          _totalPdf('Potongan Faktur', '-${_formatUang(diskonFaktur)}'),
-        if (pajak > 0) _totalPdf('Pajak', _formatUang(pajak)),
-        _totalPdf(
-          'Grand Total',
-          _formatUang(total),
-          besar: true,
-        ),
-        if (_totalCashbackItem > 0)
-          _totalPdf('Cashback', '+${_formatUang(_totalCashbackItem)}'),
-        if (_uangDiterimaTampil != null)
-          _totalPdf('Dibayar', _formatUang(_uangDiterimaTampil!)),
-        if (_kembalianTampil != null)
-          _totalPdf('Kembali', _formatUang(_kembalianTampil!)),
-        ..._pembayaranPdf(),
-        if (saldo != null) _totalPdf('Saldo', _formatUang(saldo!)),
+        if (_sembunyikanHarga)
+          _totalPdf('Total Pakaian', '$_jumlahItem potong', besar: true)
+        else ...[
+          pw.Text('$_jumlahItem item', style: const pw.TextStyle(fontSize: 9)),
+          pw.SizedBox(height: 4),
+          _totalPdf('Subtotal', _formatUang(_subtotal)),
+          if (_totalDiskonCetak > 0)
+            _totalPdf('Diskon', '-${_formatUang(_totalDiskonCetak)}'),
+          if (diskonFaktur > 0)
+            _totalPdf('Potongan Faktur', '-${_formatUang(diskonFaktur)}'),
+          if (pajak > 0) _totalPdf('Pajak', _formatUang(pajak)),
+          _totalPdf(
+            'Grand Total',
+            _formatUang(total),
+            besar: true,
+          ),
+          if (_totalCashbackItem > 0)
+            _totalPdf('Cashback', '+${_formatUang(_totalCashbackItem)}'),
+          if (_uangDiterimaTampil != null)
+            _totalPdf('Dibayar', _formatUang(_uangDiterimaTampil!)),
+          if (_kembalianTampil != null)
+            _totalPdf('Kembali', _formatUang(_kembalianTampil!)),
+          ..._pembayaranPdf(),
+          if (saldo != null) _totalPdf('Saldo', _formatUang(saldo!)),
+        ],
         _garisPdf(),
         pw.SizedBox(height: 4),
         pw.Text(
@@ -1264,6 +1288,22 @@ class StrukScreen extends StatelessWidget {
 
   pw.Widget _itemPdf(Map<String, dynamic> i) {
     final qty = _qty(i);
+    if (_sembunyikanHarga) {
+      return pw.Padding(
+        padding: const pw.EdgeInsets.only(bottom: 4),
+        child: pw.Row(
+          children: [
+            pw.Expanded(
+              child: pw.Text('${i['nama']}',
+                  style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+            ),
+            pw.SizedBox(width: 8),
+            pw.Text('${_formatQty(qty)}x',
+                style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+          ],
+        ),
+      );
+    }
     final harga = _harga(i);
     return pw.Padding(
       padding: const pw.EdgeInsets.only(bottom: 5),
@@ -1365,6 +1405,7 @@ class StrukScreen extends StatelessWidget {
       koreksiSudahDiterapkan:
           koreksiSudahDiterapkan ?? this.koreksiSudahDiterapkan,
       menungguAngkaServer: menungguAngkaServer ?? this.menungguAngkaServer,
+      tanpaHarga: tanpaHarga,
     );
   }
 
@@ -1512,6 +1553,7 @@ class StrukScreen extends StatelessWidget {
                         nomorAntrian: nomorAntrian,
                         catatanPesanan: catatanPesanan,
                         jenisKonsumsi: jenisKonsumsi,
+                        tanpaHarga: _sembunyikanHarga,
                         formatUang: _formatUang,
                         formatAngka: (v) => _formatAngka.format(v),
                         formatQty: _formatQty,
@@ -1892,6 +1934,7 @@ class _StrukPreview extends StatelessWidget {
   final String? nomorAntrian;
   final String? catatanPesanan;
   final String? jenisKonsumsi;
+  final bool tanpaHarga;
   final String Function(num nilai) formatUang;
   final String Function(num nilai) formatAngka;
   final String Function(num nilai) formatQty;
@@ -1920,6 +1963,7 @@ class _StrukPreview extends StatelessWidget {
     this.nomorAntrian,
     this.catatanPesanan,
     this.jenisKonsumsi,
+    this.tanpaHarga = false,
     required this.formatUang,
     required this.formatAngka,
     required this.formatQty,
@@ -2030,47 +2074,79 @@ class _StrukPreview extends StatelessWidget {
               if (catatanPesanan != null && catatanPesanan!.trim().isNotEmpty)
                 _InfoStruk(label: 'Catatan', value: catatanPesanan!.trim()),
               const _GarisStruk(),
-              ...item.map(
-                (i) => _ItemStruk(
-                  nama: '${i['nama']}',
-                  qty: formatQty((i['qty'] as num)),
-                  harga: '@${formatAngka(i['harga'] as num)}',
-                  subtotal: formatUang(
-                    (i['harga'] as num) * (i['qty'] as num),
+              if (tanpaHarga)
+                ...item.map(
+                  (i) => Padding(
+                    padding: const EdgeInsets.only(bottom: 7),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${i['nama']}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${formatQty((i['qty'] as num))}x',
+                          style: const TextStyle(fontWeight: FontWeight.w800),
+                        ),
+                      ],
+                    ),
                   ),
-                  diskon: (i['diskon'] as num?)?.toDouble() ?? 0,
-                  cashback: (i['cashback'] as num?)?.toDouble() ?? 0,
-                  formatUang: formatUang,
+                )
+              else
+                ...item.map(
+                  (i) => _ItemStruk(
+                    nama: '${i['nama']}',
+                    qty: formatQty((i['qty'] as num)),
+                    harga: '@${formatAngka(i['harga'] as num)}',
+                    subtotal: formatUang(
+                      (i['harga'] as num) * (i['qty'] as num),
+                    ),
+                    diskon: (i['diskon'] as num?)?.toDouble() ?? 0,
+                    cashback: (i['cashback'] as num?)?.toDouble() ?? 0,
+                    formatUang: formatUang,
+                  ),
                 ),
-              ),
               const _GarisStruk(),
-              Text('$jumlahItem item'),
-              const SizedBox(height: 8),
-              _TotalStruk(label: 'Subtotal', value: formatUang(subtotal)),
-              if (totalDiskon > 0)
+              if (tanpaHarga)
                 _TotalStruk(
-                    label: 'Diskon', value: '-${formatUang(totalDiskon)}'),
-              if (diskonFaktur > 0)
+                  label: 'Total Pakaian',
+                  value: '$jumlahItem potong',
+                  emphasized: true,
+                )
+              else ...[
+                Text('$jumlahItem item'),
+                const SizedBox(height: 8),
+                _TotalStruk(label: 'Subtotal', value: formatUang(subtotal)),
+                if (totalDiskon > 0)
+                  _TotalStruk(
+                      label: 'Diskon', value: '-${formatUang(totalDiskon)}'),
+                if (diskonFaktur > 0)
+                  _TotalStruk(
+                      label: 'Potongan Faktur',
+                      value: '-${formatUang(diskonFaktur)}'),
+                if (pajak > 0)
+                  _TotalStruk(label: 'Pajak', value: formatUang(pajak)),
                 _TotalStruk(
-                    label: 'Potongan Faktur',
-                    value: '-${formatUang(diskonFaktur)}'),
-              if (pajak > 0)
-                _TotalStruk(label: 'Pajak', value: formatUang(pajak)),
-              _TotalStruk(
-                label: 'Grand Total',
-                value: formatUang(total),
-                emphasized: true,
-              ),
-              if (totalCashback > 0)
-                _TotalStruk(
-                    label: 'Cashback', value: '+${formatUang(totalCashback)}'),
-              if (uangDiterima != null)
-                _TotalStruk(label: 'Dibayar', value: formatUang(uangDiterima!)),
-              if (kembalian != null)
-                _TotalStruk(label: 'Kembali', value: formatUang(kembalian!)),
-              ..._pembayaranPreview(),
-              if (saldo != null)
-                _TotalStruk(label: 'Saldo', value: formatUang(saldo!)),
+                  label: 'Grand Total',
+                  value: formatUang(total),
+                  emphasized: true,
+                ),
+                if (totalCashback > 0)
+                  _TotalStruk(
+                      label: 'Cashback',
+                      value: '+${formatUang(totalCashback)}'),
+                if (uangDiterima != null)
+                  _TotalStruk(
+                      label: 'Dibayar', value: formatUang(uangDiterima!)),
+                if (kembalian != null)
+                  _TotalStruk(label: 'Kembali', value: formatUang(kembalian!)),
+                ..._pembayaranPreview(),
+                if (saldo != null)
+                  _TotalStruk(label: 'Saldo', value: formatUang(saldo!)),
+              ],
               const _GarisStruk(),
               Text(
                 Sesi.instance.pesanTerimaKasih.isEmpty

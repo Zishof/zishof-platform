@@ -35,6 +35,8 @@ import '../widgets/app_error_info.dart';
 import '../widgets/proses_simpan_master.dart';
 import '../widgets/jejak_galat.dart';
 import '../widgets/pemilih_metode_split.dart';
+import '../widgets/dialog_validasi_mesin_fingerprint.dart';
+import '../widgets/laundry_pengambilan_dialog.dart';
 
 final _formatRupiah =
     NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
@@ -790,13 +792,15 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
         punyaSnapshot: _caraBayarTersedia.isNotEmpty,
         konteksSesuai: _snapshotCaraBayarSesuai,
       );
-  bool get _bisaBayar => KebijakanOfflinePembayaran.bolehBayar(
-        sedangMemproses: _memproses,
-        punyaPilihan: _caraBayarTerpilih != null,
-        adaKeranjang: widget.keranjang.isNotEmpty,
-        uangTunaiKurang: _uangTunaiKurang,
-        konteksSesuai: _snapshotCaraBayarSesuai,
-      );
+  bool get _bisaBayar => Sesi.instance.modeLaundryTanpaHarga
+      ? (!_memproses && widget.keranjang.isNotEmpty)
+      : KebijakanOfflinePembayaran.bolehBayar(
+          sedangMemproses: _memproses,
+          punyaPilihan: _caraBayarTerpilih != null,
+          adaKeranjang: widget.keranjang.isNotEmpty,
+          uangTunaiKurang: _uangTunaiKurang,
+          konteksSesuai: _snapshotCaraBayarSesuai,
+        );
 
   void _aturUangDiterima(double nilai) {
     setStateIfMounted(() {
@@ -1643,6 +1647,28 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
 
   Future<int?> _verifikasiBiometrik(PosBiometricCaptureBridge bridge,
       String modality, String kodeUnik) async {
+    if (modality.toUpperCase() == 'FINGERPRINT') {
+      try {
+        final capability = await bridge.capabilities();
+        final serverCap = await ApiClient.instance.aksi('biometrik_kemampuan');
+        final readiness = PosBiometricReadiness(
+          device: capability,
+          server: serverCap,
+        );
+        // Bila scanner USB SDK lokal tidak aktif tetapi mode Mesin Absensi
+        // Fingerprint (MAGIC / Attendance Sync) siap, gunakan alur tunggu scan mesin!
+        if (!readiness.sdkVerificationReady('FINGERPRINT') &&
+            readiness.fingerprintLogModeReady) {
+          if (!mounted) return null;
+          return DialogValidasiMesinFingerprint.tampilkan(
+            context,
+            memberId: _memberTerpilih!.id,
+            namaMember: _memberTerpilih!.nama,
+            kodeUnik: kodeUnik,
+          );
+        }
+      } catch (_) {}
+    }
     try {
       final sample = await bridge.capture(modality);
       final hasil =
@@ -2463,7 +2489,107 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
     return setuju == true;
   }
 
+  Future<void> _catatPenitipanLaundry() async {
+    if (_memproses || widget.keranjang.isEmpty) return;
+    if (_memberTerpilih == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+            'Pilih Santri / Pemilik pakaian terlebih dahulu sebelum mencatat nota laundry.'),
+      ));
+      await _pilihMember();
+      if (!mounted || _memberTerpilih == null) return;
+    }
+
+    setStateIfMounted(() => _memproses = true);
+    try {
+      final itemsPayload = widget.keranjang
+          .map((i) => {
+                'produkId': i.produk.id,
+                'nama': i.produk.nama,
+                'jumlah': i.jumlah,
+                'qty': i.jumlah,
+              })
+          .toList();
+      final catatan = _catatanPesananController.text.trim();
+      final res = await ApiClient.instance.aksi('laundry_simpan_penitipan', {
+        'memberId': _memberTerpilih!.id,
+        'namaPemilik': _memberTerpilih!.nama,
+        'keterangan': catatan,
+        'items': itemsPayload,
+      });
+      final nomorNota = '${res['nomorNota'] ?? await _buatKodeUnik()}';
+      final ghurfah = '${res['ghurfah'] ?? ''}'.trim();
+      final detail = res['data'] is Map
+          ? Map<String, dynamic>.from(res['data'] as Map)
+          : const <String, dynamic>{};
+      final targetAmbil = '${detail['tanggalAmbilTarget'] ?? ''}'.trim();
+      final itemStruk = widget.keranjang
+          .map((i) => {
+                'nama': i.produk.nama,
+                'qty': i.jumlah,
+                'harga': 0.0,
+              })
+          .toList();
+      final pelangganLabel = ghurfah.isNotEmpty && ghurfah != '-'
+          ? '${_memberTerpilih!.nama} ($ghurfah)'
+          : _memberTerpilih!.nama;
+      final catatanGabung = [
+        if (targetAmbil.isNotEmpty) 'Est. Ambil: $targetAmbil',
+        if (catatan.isNotEmpty) catatan,
+      ].join(' | ');
+
+      widget.keranjang.clear();
+      LayarPelangganBroadcaster.instance.kirimSukses();
+      setStateIfMounted(() {
+        _memberTerpilih = null;
+        _saldoMember = null;
+        _catatanPesananController.clear();
+      });
+      widget.onSelesai?.call();
+      if (!mounted) return;
+      final nav = Navigator.of(context);
+      final strukRoute = MaterialPageRoute(
+        builder: (_) => StrukScreen(
+          kode: nomorNota,
+          waktu: _formatWaktuServer(DateTime.now()),
+          item: itemStruk,
+          total: 0,
+          metode: 'LAUNDRY PONDOK',
+          tersinkron: true,
+          bukaLaciSaatCetak: false,
+          tanpaHarga: true,
+          pelanggan: pelangganLabel,
+          statusLabel: 'PENITIPAN (BELUM DIAMBIL)',
+          jenisDokumen: 'NOTA PENITIPAN LAUNDRY',
+          catatanPesanan: catatanGabung.isEmpty ? null : catatanGabung,
+        ),
+      );
+      if (nav.canPop()) {
+        nav.pushReplacement(strukRoute);
+      } else {
+        nav.push(strukRoute);
+      }
+    } catch (e, st) {
+      await CoreDb.instance.catatErrorLog(
+        sumber: 'laundry-simpan-penitipan',
+        tingkat: 'ERROR',
+        pesan: '$e',
+        detail: '$st',
+      );
+      if (mounted) {
+        await tampilkanKesalahan(context, e,
+            aktivitas: 'mencatat penitipan laundry');
+      }
+    } finally {
+      if (mounted) setStateIfMounted(() => _memproses = false);
+    }
+  }
+
   Future<void> _bayar() async {
+    if (Sesi.instance.modeLaundryTanpaHarga) {
+      await _catatPenitipanLaundry();
+      return;
+    }
     // Pertahanan terhadap pintasan F2/race: member baru memicu pemuatan ulang
     // aturan pembayaran. Jangan pernah mengirim transaksi memakai snapshot
     // metode member sebelumnya sebelum aturan server selesai diterapkan.
@@ -3616,8 +3742,12 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
                     ],
                   ),
                 ),
-                AppTableCell.text(_formatRupiah.format(item.produk.hargaJual),
-                    flex: 2, align: TextAlign.right),
+                AppTableCell.text(
+                    Sesi.instance.modeLaundryTanpaHarga
+                        ? '-'
+                        : _formatRupiah.format(item.produk.hargaJual),
+                    flex: 2,
+                    align: TextAlign.right),
                 AppTableCell(
                   width: 154,
                   align: TextAlign.center,
@@ -3645,7 +3775,9 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
                   ),
                 ),
                 AppTableCell.text(
-                    _formatRupiah.format(item.subtotalSetelahDiskon),
+                    Sesi.instance.modeLaundryTanpaHarga
+                        ? '${item.jumlah}x'
+                        : _formatRupiah.format(item.subtotalSetelahDiskon),
                     flex: 2,
                     align: TextAlign.right,
                     style: const TextStyle(
@@ -3712,6 +3844,22 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (Sesi.instance.modeLaundryTanpaHarga) ...[
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => LaundryPengambilanDialog.tampilkan(context),
+                  icon: const Icon(Icons.qr_code_scanner, size: 18),
+                  label: const Text('Pengambilan Laundry (Scan Nota / Santri)'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             _pemilihWaktuTransaksiTertahan(),
             _pemilihMember(),
             _promoManualPicker(),
@@ -4038,10 +4186,16 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text('Total',
-                    style:
-                        TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                Text(_formatRupiah.format(_total),
+                Text(
+                    Sesi.instance.modeLaundryTanpaHarga
+                        ? 'Total Pakaian'
+                        : 'Total',
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.bold)),
+                Text(
+                    Sesi.instance.modeLaundryTanpaHarga
+                        ? '${widget.keranjang.fold<int>(0, (s, i) => s + i.jumlah)} potong'
+                        : _formatRupiah.format(_total),
                     style: const TextStyle(
                         fontSize: 18, fontWeight: FontWeight.bold)),
               ],
@@ -4196,7 +4350,10 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
                             height: 20,
                             child: CircularProgressIndicator(
                                 strokeWidth: 2, color: Colors.white))
-                        : const Text('Bayar - F2',
+                        : Text(
+                            Sesi.instance.modeLaundryTanpaHarga
+                                ? 'Catat & Cetak Nota - F2'
+                                : 'Bayar - F2',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(fontWeight: FontWeight.bold)),

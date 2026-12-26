@@ -49,12 +49,18 @@ class Sesi {
     bolehSemuaToko = false;
     daftarToko = [];
     daftarTokoFilter = const [];
+    unitLaundry = false;
+    modeLaundryTanpaHarga = false;
+    laundryBatasAmbilHari = 1;
   }
 
   String tokoNama = '';
   String tokoAlamat = '';
   String tokoTelp = '';
   int? tokoId;
+  bool unitLaundry = false;
+  bool modeLaundryTanpaHarga = false;
+  int laundryBatasAmbilHari = 1;
   String userId = '';
   double pajakPersen = 0;
   List<CaraBayar> caraBayar = [];
@@ -305,6 +311,12 @@ class Sesi {
         konfig['bolehKelolaShortcut'] == true || isAdmin || supervisorPedagang;
     userRoleId = '${konfig['userRoleId'] ?? ''}'.trim();
     userRoleName = '${konfig['userRoleName'] ?? ''}'.trim();
+    unitLaundry = konfig['unitLaundry'] == true ||
+        tokoNama.toLowerCase().contains('laundry');
+    modeLaundryTanpaHarga = konfig['modeLaundryTanpaHarga'] == true ||
+        (unitLaundry && konfig['modeLaundryTanpaHarga'] != false);
+    laundryBatasAmbilHari =
+        (konfig['laundryBatasAmbilHari'] as num?)?.toInt() ?? 1;
     _terapkanAktor(konfig['aktorInventorySales']);
     if (userRoleId.isEmpty && activeRoleId.isNotEmpty) {
       userRoleId = activeRoleId;
@@ -383,5 +395,8 @@ class Sesi {
     featureProfile = [];
     menuInventorySales = {};
     crudInventorySales = {};
+    unitLaundry = false;
+    modeLaundryTanpaHarga = false;
+    laundryBatasAmbilHari = 1;
   }
 }

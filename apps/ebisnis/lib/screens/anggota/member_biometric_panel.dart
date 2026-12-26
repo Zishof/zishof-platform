@@ -7,6 +7,7 @@ import '../../api_client.dart';
 import '../../services/biometric_capture_bridge.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_components.dart';
+import '../../widgets/dialog_validasi_mesin_fingerprint.dart';
 
 const _fingerprintSlots = <_BiometricSlot>[
   _BiometricSlot('JEMPOL_KANAN', 'Jempol kanan', Icons.fingerprint),
@@ -52,9 +53,21 @@ class _MemberBiometricPanelState extends State<MemberBiometricPanel> {
   final Map<String, Map<String, dynamic>> _active = {};
   Map<String, dynamic> _deviceCapabilities = const {};
   Map<String, dynamic> _serverCapabilities = const {};
+  final _idFingerCtrl = TextEditingController();
+  final _rfidCtrl = TextEditingController();
+  String _sumberEntitasFinger = '';
+  String _nomorIndukFinger = '';
+  bool _savingIdFinger = false;
   String? _busySlot;
   String? _error;
   bool _loading = true;
+
+  @override
+  void dispose() {
+    _idFingerCtrl.dispose();
+    _rfidCtrl.dispose();
+    super.dispose();
+  }
 
   String get _cacheKey => 'secure:biometric-metadata:${widget.targetUserId}';
 
@@ -84,12 +97,24 @@ class _MemberBiometricPanelState extends State<MemberBiometricPanel> {
       final result = await ApiClient.instance.aksi('biometrik_daftar', {
         'target_user_id': widget.targetUserId,
       });
+      Map<String, dynamic> infoFinger = const {};
+      try {
+        infoFinger = await ApiClient.instance.aksi('anggota_id_finger_info', {
+          'target_user_id': widget.targetUserId,
+        });
+      } catch (_) {}
       final rows = result['data'] is List ? result['data'] as List : const [];
       await CoreDb.instance.simpanCacheReferensi(_cacheKey, jsonEncode(rows));
       if (!mounted) return;
       setState(() {
         _deviceCapabilities = deviceCapability;
         _serverCapabilities = serverCapability;
+        if (infoFinger.isNotEmpty) {
+          _idFingerCtrl.text = '${infoFinger['idFinger'] ?? ''}';
+          _rfidCtrl.text = '${infoFinger['rfid'] ?? ''}';
+          _sumberEntitasFinger = '${infoFinger['sumberEntitas'] ?? ''}';
+          _nomorIndukFinger = '${infoFinger['nomorInduk'] ?? ''}';
+        }
         _error = null;
       });
       _applyRows(rows);
@@ -289,12 +314,150 @@ class _MemberBiometricPanelState extends State<MemberBiometricPanel> {
         ],
         if (_loading) const LinearProgressIndicator(),
         const SizedBox(height: 10),
+        _magicAttendanceFingerCard(),
+        const SizedBox(height: 12),
         _diagnosticCard(),
         const SizedBox(height: 14),
         _slotGroup('Sidik jari', 'FINGERPRINT', _fingerprintSlots),
         const SizedBox(height: 16),
         _slotGroup('Pengenalan wajah', 'FACE', _faceSlots),
       ],
+    );
+  }
+
+  Future<void> _simpanIdFinger() async {
+    setState(() {
+      _savingIdFinger = true;
+      _error = null;
+    });
+    try {
+      final res = await ApiClient.instance.aksi('anggota_id_finger_simpan', {
+        'target_user_id': widget.targetUserId,
+        'idFinger': _idFingerCtrl.text.trim(),
+        'rfid': _rfidCtrl.text.trim(),
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+            '${res['description'] ?? 'ID Mesin Fingerprint & RFID berhasil disimpan.'}'),
+      ));
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _savingIdFinger = false);
+    }
+  }
+
+  Future<void> _ujiScanMesinFingerprint() async {
+    final eventId = await DialogValidasiMesinFingerprint.tampilkan(
+      context,
+      targetUserId: widget.targetUserId,
+      namaMember: widget.memberName,
+      kodeUnik: 'UJI-FP-${DateTime.now().millisecondsSinceEpoch}',
+      modeUjiCoba: true,
+    );
+    if (!mounted || eventId == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: AppColors.success,
+        content: Text(
+            'Uji scan mesin fingerprint berhasil cocok untuk ${widget.memberName} (Event #$eventId).'),
+      ),
+    );
+  }
+
+  Widget _magicAttendanceFingerCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withValues(alpha: 0.05),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.28)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.fingerprint, color: AppColors.primary, size: 20),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Integrasi Mesin Fingerprint Kasir (MAGIC / Attendance Sync) & Kartu RFID',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                ),
+              ),
+              if (_sumberEntitasFinger.isNotEmpty)
+                Text(
+                  '$_sumberEntitasFinger${_nomorIndukFinger.isNotEmpty ? ' · NIS/NIP: $_nomorIndukFinger' : ''}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textSecondaryOf(context),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Isi User ID pada mesin fingerprint (kosongkan bila mesin fingerprint memakai NIS/NIP yang sama). Saat kasir menekan Bayar, sistem menunggu scan jari pada mesin dan otomatis menuntaskan transaksi begitu cocok.',
+            style: TextStyle(
+                fontSize: 11.5, color: AppColors.textSecondaryOf(context)),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 210,
+                child: TextField(
+                  controller: _idFingerCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'ID Finger di Mesin (MAGIC)',
+                    hintText: _nomorIndukFinger.isEmpty
+                        ? 'Contoh: 101 / NIS'
+                        : 'Default: $_nomorIndukFinger',
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 210,
+                child: TextField(
+                  controller: _rfidCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nomor Kartu RFID (Opsional)',
+                    isDense: true,
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: _savingIdFinger ? null : _simpanIdFinger,
+                icon: _savingIdFinger
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Icon(Icons.save_outlined, size: 16),
+                label: const Text('Simpan ID Finger'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _ujiScanMesinFingerprint,
+                icon: const Icon(Icons.sensors, size: 16),
+                label: const Text('Uji Scan Mesin'),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

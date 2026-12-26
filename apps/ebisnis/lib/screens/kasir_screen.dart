@@ -43,6 +43,7 @@ import 'akun_saya_screen.dart';
 import 'laporan_tutup_kas_dialog.dart';
 import 'rekap_penjualan_item_dialog.dart';
 import '../widgets/safe_state.dart';
+import '../widgets/laundry_pengambilan_dialog.dart';
 
 final _formatRupiah =
     NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
@@ -2908,6 +2909,22 @@ class _KasirScreenState extends State<KasirScreen> {
                 ),
               ),
             ),
+          if (Sesi.instance.modeLaundryTanpaHarga)
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: FilledButton.icon(
+                onPressed: _aksiKasirAktif
+                    ? () => LaundryPengambilanDialog.tampilkan(context)
+                    : null,
+                icon: const Icon(Icons.assignment_turned_in_outlined, size: 16),
+                label: const Text('Ambil Laundry',
+                    style: TextStyle(fontSize: 12)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ),
           if (Sesi.instance.multiToko)
             _tombolToolbar(
                 icon: const Icon(Icons.storefront_outlined, size: 18),
@@ -3217,12 +3234,15 @@ class _KasirScreenState extends State<KasirScreen> {
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text('Keranjang ($_jumlahItemKeranjang)',
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
-                      Text(_formatRupiah.format(_totalKeranjang),
-                          style: const TextStyle(fontWeight: FontWeight.bold)),
-                    ],
+                      children: [
+                        Text('Keranjang ($_jumlahItemKeranjang)',
+                            style: const TextStyle(fontWeight: FontWeight.bold)),
+                        Text(
+                            Sesi.instance.modeLaundryTanpaHarga
+                                ? '$_jumlahItemKeranjang potong'
+                                : _formatRupiah.format(_totalKeranjang),
+                            style: const TextStyle(fontWeight: FontWeight.bold)),
+                      ],
                   ),
                 ),
               ),
@@ -4778,11 +4798,17 @@ class _KartuProdukState extends State<_KartuProduk> {
                                               fontSize: 13)),
                                     ],
                                   )
-                                : Text(_formatRupiah.format(hargaBasis),
+                                : Text(
+                                    Sesi.instance.modeLaundryTanpaHarga
+                                        ? 'Pakaian Laundry'
+                                        : _formatRupiah.format(hargaBasis),
                                     style: TextStyle(
                                         color: AppColors.primary,
                                         fontWeight: FontWeight.bold,
-                                        fontSize: 13))),
+                                        fontSize: Sesi.instance
+                                                .modeLaundryTanpaHarga
+                                            ? 11.5
+                                            : 13))),
                         Container(
                           width: 26,
                           height: 26,
