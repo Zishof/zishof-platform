@@ -362,6 +362,42 @@ class _PelayananEmrPoskestrenScreenState
                       }
                     },
                   ),
+                  if ('${pasienTerpilih?['alergi'] ?? pasienTerpilih?['alergiCatatan'] ?? ''}'
+                          .trim()
+                          .isNotEmpty &&
+                      '${pasienTerpilih?['alergi'] ?? pasienTerpilih?['alergiCatatan'] ?? ''}'
+                              .trim() !=
+                          '-') ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFFDC2626)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.warning_amber_rounded,
+                              color: Color(0xFFDC2626), size: 22),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'PERINGATAN ALERGI OBAT / MEDIS PASIEN: '
+                              '${pasienTerpilih?['alergi'] ?? pasienTerpilih?['alergiCatatan']}'
+                              '${'${pasienTerpilih?['golonganDarah'] ?? ''}'.trim().isNotEmpty ? '  |  Gol. Darah: ${pasienTerpilih?['golonganDarah']}' : ''}',
+                              style: const TextStyle(
+                                color: Color(0xFF991B1B),
+                                fontWeight: FontWeight.w800,
+                                fontSize: 12.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Row(
                     children: [
@@ -395,6 +431,80 @@ class _PelayananEmrPoskestrenScreenState
                       hintText: 'Contoh: Gigi sakit di sebelah kanan bawah / Demam 2 hari...',
                       border: OutlineInputBorder(),
                     ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final tpl in const <Map<String, String>>[
+                        {
+                          'label': 'ISPA / Batuk Pilek',
+                          's': 'Batuk, pilek, dan nyeri tenggorokan sejak 2 hari',
+                          'kode': 'J06.9',
+                          'nama': 'ISPA bagian atas, tidak spesifik',
+                          'p': 'Istirahat cukup, banyak minum air hangat & terapi simtomatik',
+                        },
+                        {
+                          'label': 'Demam / Febris',
+                          's': 'Demam naik turun disertai pusing dan pegal badan',
+                          'kode': 'R50.9',
+                          'nama': 'Demam / Febris belum spesifik',
+                          'p': 'Kompres hangat, hidrasi cukup & antipiretik bila suhu > 37.8 C',
+                        },
+                        {
+                          'label': 'Skabies / Gatal Kulit',
+                          's': 'Gatal di sela jari & pergelangan terutama malam hari',
+                          'kode': 'B86',
+                          'nama': 'Skabies (Gudik / Gatal Kulit Pesantren)',
+                          'p': 'Salep skabisida seluruh tubuh malam hari + rebus/jemur sprei & pakaian',
+                        },
+                        {
+                          'label': 'Maag / Dispepsia',
+                          's': 'Nyeri ulu hati, mual, dan perut terasa kembung',
+                          'kode': 'K29.7',
+                          'nama': 'Gastritis / Dispepsia (Maag)',
+                          'p': 'Makan teratur porsi kecil, hindari pedas/asam & antasida sebelum makan',
+                        },
+                        {
+                          'label': 'Diare Akut',
+                          's': 'BAB cair > 3x sehari disertai mulas',
+                          'kode': 'A09.9',
+                          'nama': 'Gastroenteritis & diare akut',
+                          'p': 'Rehidrasi oralit tiap BAB cair, zinc & diet lunak rendah serat',
+                        },
+                        {
+                          'label': 'Sakit Gigi',
+                          's': 'Gigi berlubang terasa nyeri berdenyut saat mengunyah',
+                          'kode': 'K02.1',
+                          'nama': 'Karies dentin (Sakit Gigi Berlubang)',
+                          'p': 'Analgesik, kumur air garam hangat & edukasi kebersihan gigi',
+                        },
+                      ])
+                        ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          avatar: const Icon(Icons.bolt,
+                              size: 14, color: Color(0xFF047857)),
+                          label: Text(
+                            tpl['label']!,
+                            style: const TextStyle(
+                                fontSize: 11, fontWeight: FontWeight.w600),
+                          ),
+                          onPressed: () {
+                            setModal(() {
+                              if (anamnesaCtrl.text.trim().isEmpty) {
+                                anamnesaCtrl.text = tpl['s']!;
+                              }
+                              icdKode = tpl['kode']!;
+                              icdNama = tpl['nama']!;
+                              icdCariCtrl.text = '$icdKode - $icdNama';
+                              if (terapiCtrl.text.trim().isEmpty) {
+                                terapiCtrl.text = tpl['p']!;
+                              }
+                            });
+                          },
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -763,6 +873,31 @@ class _PelayananEmrPoskestrenScreenState
                         FilledButton.tonalIcon(
                           onPressed: () {
                             if (obatDipilih == null) return;
+                            final namaObatBaru = '${obatDipilih!['nama'] ?? ''}';
+                            final alergiTeks =
+                                '${pasienTerpilih?['alergi'] ?? pasienTerpilih?['alergiCatatan'] ?? ''}'
+                                    .trim()
+                                    .toLowerCase();
+                            if (alergiTeks.isNotEmpty && alergiTeks != '-') {
+                              final tokenAlergi = alergiTeks
+                                  .split(RegExp(r'[,;/\s]+'))
+                                  .where((t) => t.trim().length >= 4)
+                                  .toList();
+                              final obatLow = namaObatBaru.toLowerCase();
+                              final cocokAlergi = tokenAlergi
+                                  .where((t) => obatLow.contains(t))
+                                  .toList();
+                              if (cocokAlergi.isNotEmpty) {
+                                ScaffoldMessenger.of(ctx).showSnackBar(
+                                  SnackBar(
+                                    backgroundColor: const Color(0xFFDC2626),
+                                    content: Text(
+                                      'PERINGATAN KESELAMATAN PASIEN: Pasien tercatat alergi "${pasienTerpilih?['alergi'] ?? pasienTerpilih?['alergiCatatan']}". Periksa kembali pemberian $namaObatBaru!',
+                                    ),
+                                  ),
+                                );
+                              }
+                            }
                             final qty =
                                 double.tryParse(qtyObatCtrl.text.trim()) ?? 1;
                             setModal(() {
@@ -770,7 +905,7 @@ class _PelayananEmrPoskestrenScreenState
                                 'item_medis_id': obatDipilih!['id'],
                                 'kode':
                                     '${obatDipilih!['barcode'] ?? obatDipilih!['kode'] ?? ''}',
-                                'namaObat': '${obatDipilih!['nama'] ?? ''}',
+                                'namaObat': namaObatBaru,
                                 'satuan':
                                     '${obatDipilih!['satuan'] ?? 'Tab'}',
                                 'qty': qty,
@@ -1669,6 +1804,16 @@ class _PelayananEmrPoskestrenScreenState
                               _chipBadge(
                                 '${k['ghurfah']}',
                                 const Color(0xFF0284C7),
+                              ),
+                            if ('${(k['pasien'] is Map ? (k['pasien']['alergi'] ?? k['pasien']['alergiCatatan']) : k['alergi']) ?? ''}'
+                                    .trim()
+                                    .isNotEmpty &&
+                                '${(k['pasien'] is Map ? (k['pasien']['alergi'] ?? k['pasien']['alergiCatatan']) : k['alergi']) ?? ''}'
+                                        .trim() !=
+                                    '-')
+                              _chipBadge(
+                                'ALERGI: ${(k['pasien'] is Map ? (k['pasien']['alergi'] ?? k['pasien']['alergiCatatan']) : k['alergi'])}',
+                                const Color(0xFFDC2626),
                               ),
                           ],
                         ),

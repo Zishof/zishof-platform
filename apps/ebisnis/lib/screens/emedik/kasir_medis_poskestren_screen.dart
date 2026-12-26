@@ -640,14 +640,27 @@ class _KasirMedisPoskestrenScreenState extends State<KasirMedisPoskestrenScreen>
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
+    final radarWabah = ((_laporan['radarWabah7Hari'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final sebaranGhurfah = ((_laporan['sebaranGhurfah'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
 
     // Bila offline dan topDiagnosa dari server belum tersedia, hitung langsung dari cache kunjungan lokal
     final rekapLokal = <String, int>{};
+    final ghurfahLokal = <String, int>{};
     if (topIcd.isEmpty) {
       for (final k in _kunjungan) {
         final diag = '${k['diagnosaDisplay'] ?? ''}'.trim();
         if (diag.isNotEmpty) {
           rekapLokal[diag] = (rekapLokal[diag] ?? 0) + 1;
+        }
+        final gh = '${k['ghurfah'] ?? k['unitDivisi'] ?? ''}'.trim();
+        if (gh.isNotEmpty) {
+          ghurfahLokal[gh] = (ghurfahLokal[gh] ?? 0) + 1;
         }
       }
     }
@@ -671,7 +684,109 @@ class _KasirMedisPoskestrenScreenState extends State<KasirMedisPoskestrenScreen>
                 'Total Surat Medis & Rujukan',
                 '${_laporan['totalSurat'] ?? '-'}',
                 const Color(0xFFD97706)),
+            _kartuAngka(
+                'Pantauan Klaster Asrama (7 Hari)',
+                radarWabah.isEmpty ? '0 Aman' : '${radarWabah.length} Pantauan',
+                radarWabah.isEmpty
+                    ? const Color(0xFF059669)
+                    : const Color(0xFFDC2626)),
           ],
+        ),
+        const SizedBox(height: 16),
+        AppSectionCard(
+          judul:
+              'Radar Surveilans Dini Penyakit Menular per Ghurfah / Asrama (7 Hari Terakhir)',
+          child: radarWabah.isEmpty
+              ? Row(
+                  children: const [
+                    Icon(Icons.verified_user_outlined,
+                        color: Color(0xFF059669)),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Alhamdulillah tidak terdeteksi lonjakan klaster penyakit menular (ISPA, Skabies, Diare, Tifoid, Konjungtivitis) pada satu Ghurfah dalam 7 hari terakhir.',
+                        style: TextStyle(
+                            color: Color(0xFF065F46),
+                            fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                )
+              : Column(
+                  children: radarWabah.map((kl) {
+                    final waspada = '${kl['level']}' == 'WASPADA_KLASTER';
+                    final warna = waspada
+                        ? const Color(0xFFDC2626)
+                        : const Color(0xFFD97706);
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      decoration: BoxDecoration(
+                        color: warna.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: warna.withValues(alpha: 0.35)),
+                      ),
+                      child: ListTile(
+                        leading: Icon(
+                          waspada
+                              ? Icons.coronavirus_outlined
+                              : Icons.health_and_safety_outlined,
+                          color: warna,
+                        ),
+                        title: Text(
+                          '${kl['ghurfah']} — ${kl['icdKode']} ${kl['diagnosa']} (${kl['jumlah7Hari']} kasus / 7 hari)',
+                          style: TextStyle(
+                              fontWeight: FontWeight.w800, color: warna),
+                        ),
+                        subtitle: Text('${kl['rekomendasi'] ?? ''}'),
+                      ),
+                    );
+                  }).toList(),
+                ),
+        ),
+        const SizedBox(height: 16),
+        AppSectionCard(
+          judul: 'Sebaran Kunjungan Kesehatan per Ghurfah / Unit Pondok',
+          child: sebaranGhurfah.isNotEmpty
+              ? Column(
+                  children: sebaranGhurfah
+                      .map((g) => ListTile(
+                            dense: true,
+                            leading: Icon(
+                              g['waspadaKlaster'] == true
+                                  ? Icons.warning_amber_rounded
+                                  : Icons.bed_outlined,
+                              color: g['waspadaKlaster'] == true
+                                  ? const Color(0xFFDC2626)
+                                  : const Color(0xFF0284C7),
+                            ),
+                            title: Text(
+                              '${g['ghurfah'] ?? '-'}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Text(
+                                'Kasus penyakit menular: ${g['jumlahMenular'] ?? 0} kasus'),
+                            trailing: Text(
+                              '${g['jumlahKunjungan'] ?? 0} kunjungan',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ))
+                      .toList(),
+                )
+              : ghurfahLokal.isEmpty
+                  ? const Text('Belum ada data kunjungan per Ghurfah.')
+                  : Column(
+                      children: ghurfahLokal.entries
+                          .map((e) => ListTile(
+                                dense: true,
+                                title: Text(e.key,
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w700)),
+                                trailing: Text('${e.value} kunjungan'),
+                              ))
+                          .toList(),
+                    ),
         ),
         const SizedBox(height: 16),
         AppSectionCard(

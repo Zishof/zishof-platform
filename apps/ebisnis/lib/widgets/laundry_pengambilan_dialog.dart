@@ -28,10 +28,14 @@ class LaundryPengambilanDialog extends StatefulWidget {
 class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
   final _cariCtrl = TextEditingController();
   String _filterStatus = 'DITITIPKAN';
+  String _filterGhurfah = '';
+  bool _hanyaLewatSla = false;
+  bool _modeScanLangsungAmbil = true;
   bool _memuat = true;
   int? _memprosesId;
   String? _galat;
   List<Map<String, dynamic>> _daftar = const [];
+  Map<String, dynamic> _ringkasan = const {};
 
   @override
   void initState() {
@@ -45,26 +49,64 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
     super.dispose();
   }
 
-  Future<void> _muat() async {
+  Future<void> _muat({bool dariSubmitScan = false}) async {
     setState(() {
       _memuat = true;
       _galat = null;
     });
+    final kw = _cariCtrl.text.trim();
     try {
-      final res = await ApiClient.instance.aksi('laundry_daftar_penitipan', {
-        'keyword': _cariCtrl.text.trim(),
-        'status': _filterStatus,
-        'limit': 80,
-      });
+      final hasil = await Future.wait<Map<String, dynamic>>([
+        ApiClient.instance.aksi('laundry_daftar_penitipan', {
+          'keyword': kw.isNotEmpty ? kw : _filterGhurfah,
+          'status': _filterStatus,
+          'limit': 100,
+        }),
+        ApiClient.instance
+            .aksi('laundry_ringkasan_operasional', const {})
+            .catchError((_) => <String, dynamic>{}),
+      ]);
       if (!mounted) return;
-      final data = ((res['data'] as List?) ?? const [])
+      final res = hasil[0];
+      final resRingkasan = hasil[1];
+      var data = ((res['data'] as List?) ?? const [])
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
+      if (_filterGhurfah.isNotEmpty) {
+        data = data
+            .where((r) =>
+                '${r['ghurfah'] ?? ''}'.trim().toLowerCase() ==
+                _filterGhurfah.toLowerCase())
+            .toList();
+      }
+      if (_hanyaLewatSla) {
+        data = data.where((r) => r['terlambatSla'] == true).toList();
+      }
+      final ringkasanMap = resRingkasan['data'] is Map
+          ? Map<String, dynamic>.from(resRingkasan['data'] as Map)
+          : const <String, dynamic>{};
       setState(() {
         _daftar = data;
+        if (ringkasanMap.isNotEmpty) {
+          _ringkasan = ringkasanMap;
+        }
         _memuat = false;
       });
+      if (dariSubmitScan &&
+          _modeScanLangsungAmbil &&
+          kw.isNotEmpty &&
+          data.length == 1) {
+        final satu = data.first;
+        final nomorNota = '${satu['nomorNota'] ?? ''}'.trim();
+        final status = '${satu['status'] ?? 'DITITIPKAN'}'.toUpperCase();
+        if (nomorNota.toLowerCase() == kw.toLowerCase() &&
+            status != 'SUDAH_DIAMBIL' &&
+            status != 'DIAMBIL') {
+          _cariCtrl.clear();
+          await _prosesAmbil(satu);
+        }
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -146,12 +188,71 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
     );
   }
 
+  Widget _kpiChip({
+    required IconData icon,
+    required String label,
+    required String nilai,
+    required Color warna,
+    bool aktif = false,
+    VoidCallback? onTap,
+  }) {
+    final child = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: warna.withValues(alpha: aktif ? 0.2 : 0.09),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: warna.withValues(alpha: aktif ? 0.85 : 0.28),
+          width: aktif ? 1.4 : 1,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: warna),
+          const SizedBox(width: 6),
+          Text(
+            '$label: ',
+            style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+          ),
+          Text(
+            nilai,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: warna,
+            ),
+          ),
+        ],
+      ),
+    );
+    if (onTap == null) return child;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: child,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final masukHariIni = (_ringkasan['notaMasukHariIni'] as num?)?.toInt() ?? 0;
+    final potongHariIni =
+        (_ringkasan['potongMasukHariIni'] as num?)?.toInt() ?? 0;
+    final belumDiambil = (_ringkasan['notaBelumDiambil'] as num?)?.toInt() ?? 0;
+    final lewatSla = (_ringkasan['notaTerlambatSla'] as num?)?.toInt() ?? 0;
+    final diambilHariIni =
+        (_ringkasan['notaDiambilHariIni'] as num?)?.toInt() ?? 0;
+    final antreanGhurfah =
+        ((_ringkasan['antreanPerGhurfah'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 820, maxHeight: 640),
+        constraints: const BoxConstraints(maxWidth: 900, maxHeight: 700),
         child: Padding(
           padding: const EdgeInsets.all(18),
           child: Column(
@@ -164,17 +265,151 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
                   const SizedBox(width: 10),
                   const Expanded(
                     child: Text(
-                      'Pengambilan & Riwayat Penitipan Laundry',
+                      'Pengambilan, Monitor SLA & Antrean Ghurfah Laundry',
                       style:
                           TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
                     ),
                   ),
+                  Tooltip(
+                    message:
+                        'Bila aktif, scan barcode Nomor Nota yang tepat cocok akan langsung memproses pengambilan & cetak bukti.',
+                    child: FilterChip(
+                      selected: _modeScanLangsungAmbil,
+                      onSelected: (v) =>
+                          setState(() => _modeScanLangsungAmbil = v),
+                      avatar: Icon(
+                        Icons.bolt,
+                        size: 16,
+                        color: _modeScanLangsungAmbil
+                            ? AppColors.success
+                            : AppColors.textSecondaryOf(context),
+                      ),
+                      label: const Text(
+                        '1-Scan Langsung Ambil',
+                        style: TextStyle(
+                            fontSize: 11.5, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
                   IconButton(
                     onPressed: () => Navigator.of(context).pop(),
                     icon: const Icon(Icons.close),
                   ),
                 ],
               ),
+              if (_ringkasan.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    _kpiChip(
+                      icon: Icons.today_outlined,
+                      label: 'Masuk Hari Ini',
+                      nilai: '$masukHariIni nota ($potongHariIni ptg)',
+                      warna: AppColors.primary,
+                    ),
+                    _kpiChip(
+                      icon: Icons.inventory_2_outlined,
+                      label: 'Belum Diambil',
+                      nilai: '$belumDiambil nota',
+                      warna: AppColors.warning,
+                      aktif: _filterStatus == 'DITITIPKAN' && !_hanyaLewatSla,
+                      onTap: () {
+                        setState(() {
+                          _filterStatus = 'DITITIPKAN';
+                          _hanyaLewatSla = false;
+                        });
+                        _muat();
+                      },
+                    ),
+                    _kpiChip(
+                      icon: Icons.warning_amber_rounded,
+                      label: 'Lewat SLA',
+                      nilai: '$lewatSla nota',
+                      warna:
+                          lewatSla > 0 ? AppColors.danger : AppColors.success,
+                      aktif: _hanyaLewatSla,
+                      onTap: () {
+                        setState(() {
+                          _hanyaLewatSla = !_hanyaLewatSla;
+                          if (_hanyaLewatSla) _filterStatus = 'DITITIPKAN';
+                        });
+                        _muat();
+                      },
+                    ),
+                    _kpiChip(
+                      icon: Icons.task_alt,
+                      label: 'Diambil Hari Ini',
+                      nilai: '$diambilHariIni nota',
+                      warna: AppColors.success,
+                      aktif: _filterStatus == 'SUDAH_DIAMBIL',
+                      onTap: () {
+                        setState(() {
+                          _filterStatus = 'SUDAH_DIAMBIL';
+                          _hanyaLewatSla = false;
+                        });
+                        _muat();
+                      },
+                    ),
+                  ],
+                ),
+              ],
+              if (antreanGhurfah.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 32,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: const Text('Semua Ghurfah',
+                              style: TextStyle(fontSize: 11.5)),
+                          selected: _filterGhurfah.isEmpty,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (_) {
+                            setState(() => _filterGhurfah = '');
+                            _muat();
+                          },
+                        ),
+                      ),
+                      ...antreanGhurfah.map((g) {
+                        final namaG = '${g['ghurfah'] ?? '-'}'.trim();
+                        final jmlNota = (g['jumlahNota'] as num?)?.toInt() ?? 0;
+                        final jmlSla =
+                            (g['terlambatSla'] as num?)?.toInt() ?? 0;
+                        final dipilih = _filterGhurfah.toLowerCase() ==
+                            namaG.toLowerCase();
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text(
+                              '$namaG ($jmlNota${jmlSla > 0 ? ' · !$jmlSla' : ''})',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: jmlSla > 0
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                            selected: dipilih,
+                            visualDensity: VisualDensity.compact,
+                            onSelected: (_) {
+                              setState(() {
+                                _filterGhurfah = dipilih ? '' : namaG;
+                              });
+                              _muat();
+                            },
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               Row(
                 children: [
@@ -182,11 +417,20 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
                     child: TextField(
                       controller: _cariCtrl,
                       autofocus: true,
-                      onSubmitted: (_) => _muat(),
+                      onSubmitted: (_) => _muat(dariSubmitScan: true),
                       decoration: InputDecoration(
                         hintText:
-                            'Scan barcode nota / ketik No. Nota atau Nama Santri lalu Enter...',
+                            'Scan barcode nota / ketik No. Nota, Kode Bordir, atau Nama Santri lalu Enter...',
                         prefixIcon: const Icon(Icons.qr_code_scanner, size: 20),
+                        suffixIcon: _cariCtrl.text.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 18),
+                                onPressed: () {
+                                  _cariCtrl.clear();
+                                  _muat();
+                                },
+                              )
+                            : null,
                         isDense: true,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(10),
@@ -257,6 +501,12 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
                                   final sudahDiambil =
                                       status == 'SUDAH_DIAMBIL' ||
                                           status == 'DIAMBIL';
+                                  final terlambatSla =
+                                      !sudahDiambil && row['terlambatSla'] == true;
+                                  final hariTertahan =
+                                      (row['hariTertahan'] as num?)?.toInt() ?? 0;
+                                  final nomorBordir =
+                                      '${row['nomorBordir'] ?? ''}'.trim();
                                   final items =
                                       ((row['items'] as List?) ?? const [])
                                           .whereType<Map>()
@@ -277,7 +527,11 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                              Row(
+                                              Wrap(
+                                                spacing: 6,
+                                                runSpacing: 4,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
                                                 children: [
                                                   Text(
                                                     '${row['nomorNota'] ?? '-'}',
@@ -288,7 +542,6 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
                                                       fontSize: 13.5,
                                                     ),
                                                   ),
-                                                  const SizedBox(width: 8),
                                                   Container(
                                                     padding: const EdgeInsets
                                                         .symmetric(
@@ -320,6 +573,57 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
                                                       ),
                                                     ),
                                                   ),
+                                                  if (terlambatSla)
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 2),
+                                                      decoration: BoxDecoration(
+                                                        color: AppColors.danger
+                                                            .withValues(
+                                                                alpha: 0.14),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(12),
+                                                      ),
+                                                      child: Text(
+                                                        'LEWAT SLA (${hariTertahan}h)',
+                                                        style: const TextStyle(
+                                                          fontSize: 10.5,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          color:
+                                                              AppColors.danger,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  if (nomorBordir.isNotEmpty &&
+                                                      nomorBordir != '-')
+                                                    Container(
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                          horizontal: 7,
+                                                          vertical: 2),
+                                                      decoration: BoxDecoration(
+                                                        color: AppColors.primary
+                                                            .withValues(
+                                                                alpha: 0.1),
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(8),
+                                                      ),
+                                                      child: Text(
+                                                        'Bordir: $nomorBordir',
+                                                        style: TextStyle(
+                                                          fontSize: 10.5,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color:
+                                                              AppColors.primary,
+                                                        ),
+                                                      ),
+                                                    ),
                                                 ],
                                               ),
                                               const SizedBox(height: 3),

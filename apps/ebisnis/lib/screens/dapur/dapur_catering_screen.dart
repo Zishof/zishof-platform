@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:core_db/core_db.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
 
 import '../../app_variant.dart';
 import '../../services/master_offline.dart';
@@ -1305,9 +1308,59 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                       ),
                     ),
                     const Divider(height: 22),
-                    const Text(
-                      'Tambah Rincian Bahan Produksi yang Dipesan:',
-                      style: TextStyle(fontWeight: FontWeight.w700),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Tambah Rincian Bahan Produksi yang Dipesan:',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            setModal(() {
+                              final existingIds = itemsPo
+                                  .map((e) => '${e['bahanId'] ?? e['bahan_id']}')
+                                  .toSet();
+                              for (final b in _bahanStok) {
+                                final idB = '${b['id']}';
+                                if (existingIds.contains(idB)) continue;
+                                final stokNow =
+                                    (b['stokSistem'] as num?)?.toDouble() ?? 0;
+                                final qtyRabBln =
+                                    (b['qtyRab'] as num?)?.toDouble() ?? 0;
+                                final kebutuhanPekan = qtyRabBln / 4.0;
+                                final kekurangan = kebutuhanPekan - stokNow;
+                                if (kekurangan > 0.25) {
+                                  final qtySaran = kekurangan.ceilToDouble();
+                                  final h =
+                                      (b['hargaSatuan'] as num?)?.toDouble() ??
+                                          0;
+                                  itemsPo.add({
+                                    'bahan_id': b['id'],
+                                    'bahanId': b['id'],
+                                    'namaBahan': b['nama'],
+                                    'kategori': b['kategori'],
+                                    'qtyPesan': qtySaran,
+                                    'qty_pesan': qtySaran,
+                                    'satuan': b['satuan'],
+                                    'hargaEstimasi': h,
+                                    'harga_estimasi': h,
+                                    'subtotal': qtySaran * h,
+                                  });
+                                }
+                              }
+                            });
+                          },
+                          icon: const Icon(Icons.auto_awesome_outlined,
+                              size: 16),
+                          label: const Text(
+                            'Auto-Hitung Kebutuhan 7 Hari (MRP)',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 8),
                     if (_bahanStok.isNotEmpty)
@@ -1531,6 +1584,180 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
       if (!mounted) return;
       snackbarGalat(context, e);
     }
+  }
+
+  /// Mencetak dokumen resmi **Purchase Order (PO) Catering ke Bagian Purchasing** dalam format PDF A4.
+  Future<void> _cetakPdfPoPurchasing(Map<String, dynamic> po) async {
+    final doc = pw.Document();
+    final items = ((po['items'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    final nomor = '${po['nomorPo'] ?? 'PO-DPR'}';
+
+    doc.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(36, 32, 36, 32),
+        build: (_) => [
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.center,
+            children: [
+              pw.Text(
+                'PONDOK PESANTREN AL-BAHJAH BOGOR — UNIT DAPUR & CATERING',
+                style: pw.TextStyle(
+                  fontSize: 13,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.green900,
+                ),
+              ),
+              pw.SizedBox(height: 2),
+              pw.Text(
+                'FORMULIR PENGAJUAN PURCHASE ORDER (PO) PENGADAAN BAHAN PRODUKSI KE PURCHASING',
+                style: const pw.TextStyle(fontSize: 9.5, color: PdfColors.grey700),
+              ),
+              pw.SizedBox(height: 6),
+              pw.Container(height: 1.5, color: PdfColors.green900),
+              pw.SizedBox(height: 12),
+            ],
+          ),
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text('Nomor PO : $nomor',
+                      style: pw.TextStyle(
+                          fontSize: 10.5, fontWeight: pw.FontWeight.bold)),
+                  pw.Text('Tanggal Pengajuan : ${po['tanggalPo'] ?? '-'}',
+                      style: const pw.TextStyle(fontSize: 10)),
+                  pw.Text(
+                      'Tanggal Dibutuhkan Dapur : ${po['tanggalDibutuhkan'] ?? '-'}',
+                      style: const pw.TextStyle(fontSize: 10)),
+                ],
+              ),
+              pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.end,
+                children: [
+                  pw.Text('Tujuan : ${po['pemasok'] ?? 'Bagian Purchasing'}',
+                      style: pw.TextStyle(
+                          fontSize: 10, fontWeight: pw.FontWeight.bold)),
+                  pw.Text('Kategori : ${po['kategoriBelanja'] ?? '-'}',
+                      style: const pw.TextStyle(fontSize: 10)),
+                  pw.Text('Status : ${po['status'] ?? '-'}',
+                      style: const pw.TextStyle(fontSize: 10)),
+                ],
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 12),
+          if (items.isEmpty)
+            pw.Text(
+              'Total Item: ${po['totalItem'] ?? 0} item  |  Estimasi Nilai PO: ${_rpDapur.format(po['totalEstimasi'] ?? 0)}',
+              style: pw.TextStyle(fontSize: 10.5, fontWeight: pw.FontWeight.bold),
+            )
+          else
+            pw.TableHelper.fromTextArray(
+              headerStyle: pw.TextStyle(
+                fontSize: 9,
+                fontWeight: pw.FontWeight.bold,
+                color: PdfColors.white,
+              ),
+              headerDecoration:
+                  const pw.BoxDecoration(color: PdfColors.green800),
+              cellStyle: const pw.TextStyle(fontSize: 9),
+              headers: const [
+                'No',
+                'Nama Bahan Produksi',
+                'Kategori',
+                'Qty Pesan',
+                'Satuan',
+                'Harga Estimasi',
+                'Subtotal'
+              ],
+              data: items.asMap().entries.map((e) {
+                final it = e.value;
+                final q =
+                    (it['qtyPesan'] ?? it['qty_pesan'] ?? 0) as num? ?? 0;
+                final h = (it['hargaEstimasi'] ?? it['harga_estimasi'] ?? 0)
+                        as num? ??
+                    0;
+                final sub = (it['subtotal'] as num?) ?? (q * h);
+                return [
+                  '${e.key + 1}',
+                  '${it['namaBahan'] ?? '-'}',
+                  '${it['kategori'] ?? '-'}',
+                  _fmtAngka.format(q),
+                  '${it['satuan'] ?? '-'}',
+                  _rpDapur.format(h),
+                  _rpDapur.format(sub),
+                ];
+              }).toList(),
+            ),
+          pw.SizedBox(height: 10),
+          pw.Align(
+            alignment: pw.Alignment.centerRight,
+            child: pw.Text(
+              'TOTAL ESTIMASI PO : ${_rpDapur.format(po['totalEstimasi'] ?? 0)}',
+              style: pw.TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.green900),
+            ),
+          ),
+          if ('${po['catatan'] ?? ''}'.trim().isNotEmpty) ...[
+            pw.SizedBox(height: 8),
+            pw.Text('Catatan Dapur : ${po['catatan']}',
+                style: const pw.TextStyle(fontSize: 9.5)),
+          ],
+          pw.SizedBox(height: 28),
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.SizedBox(
+                width: 150,
+                child: pw.Column(children: [
+                  pw.Text('Diajukan Oleh (Dapur),',
+                      style: const pw.TextStyle(fontSize: 10)),
+                  pw.SizedBox(height: 46),
+                  pw.Text('( Koordinator Catering )',
+                      style: pw.TextStyle(
+                          fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                ]),
+              ),
+              pw.SizedBox(
+                width: 150,
+                child: pw.Column(children: [
+                  pw.Text('Diverifikasi Purchasing,',
+                      style: const pw.TextStyle(fontSize: 10)),
+                  pw.SizedBox(height: 46),
+                  pw.Text('( Bagian Purchasing )',
+                      style: pw.TextStyle(
+                          fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                ]),
+              ),
+              pw.SizedBox(
+                width: 150,
+                child: pw.Column(children: [
+                  pw.Text('Mengetahui Ekopel,',
+                      style: const pw.TextStyle(fontSize: 10)),
+                  pw.SizedBox(height: 46),
+                  pw.Text('( Kepala Ekopel )',
+                      style: pw.TextStyle(
+                          fontSize: 9.5, fontWeight: pw.FontWeight.bold)),
+                ]),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    await Printing.layoutPdf(
+      name: 'PO_Catering_${nomor.replaceAll('/', '-')}.pdf',
+      onLayout: (_) async => doc.save(),
+    );
   }
 
   Future<void> _dialogPembelianAtauPemakaian({required bool isPembelian}) async {
@@ -2485,7 +2712,14 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                       ),
                       trailing: Wrap(
                         spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
+                          IconButton(
+                            tooltip: 'Cetak PDF Dokumen PO Purchasing',
+                            icon: const Icon(Icons.picture_as_pdf_outlined,
+                                color: Color(0xFF047857)),
+                            onPressed: () => _cetakPdfPoPurchasing(po),
+                          ),
                           if (st == 'DIAJUKAN_PURCHASING' || st == 'DRAFT')
                             OutlinedButton(
                               onPressed: () =>
