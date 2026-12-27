@@ -127,15 +127,20 @@ class _TopupScreenState extends State<TopupScreen> {
         ),
         actionsAlignment: MainAxisAlignment.spaceBetween,
         actions: [
-          OutlinedButton.icon(
+          IconButton(
+            tooltip: 'Tanya / Bantuan (Operator Sistem)',
             onPressed: () => SiapBantuFab.tanyaNotifikasi(
               context,
               judul: 'Konfirmasi Topup',
               pesan:
                   'Konfirmasi Topup nominal ${rupiah(nominal)}, biaya admin ${rupiah(_biayaAdmin)}, total bayar ${rupiah(total)}. Saldo baru masuk setelah pembayaran berhasil dikonfirmasi oleh bank/gateway.',
             ),
-            icon: const Icon(Icons.support_agent_rounded, size: 16),
-            label: const Text('Tanya / Bantuan'),
+            style: IconButton.styleFrom(
+              backgroundColor: const Color(0xFFEFF6FF),
+              foregroundColor: const Color(0xFF1E40AF),
+              side: const BorderSide(color: Color(0xFF93C5FD)),
+            ),
+            icon: const Icon(Icons.support_agent_rounded, size: 19),
           ),
           Row(
             mainAxisSize: MainAxisSize.min,

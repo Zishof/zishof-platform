@@ -1301,7 +1301,38 @@ class _OperatorSistemScaffoldMessengerState extends ScaffoldMessengerState {
             : snackBar.duration;
         final diperkaya = SnackBar(
           key: snackBar.key,
-          content: snackBar.content,
+          content: Row(
+            children: [
+              Expanded(child: snackBar.content),
+              const SizedBox(width: 8),
+              IconButton(
+                key: const Key('snackbar-tanya-bantuan-icon'),
+                tooltip: 'Tanya / Bantuan (Operator Sistem)',
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                style: IconButton.styleFrom(
+                  backgroundColor: const Color(0xFF1D4ED8),
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Color(0xFF60A5FA)),
+                ),
+                icon: const Icon(
+                  Icons.support_agent_rounded,
+                  color: Colors.white,
+                  size: 18,
+                ),
+                onPressed: () {
+                  hideCurrentSnackBar();
+                  SiapBantuFab.tanyaNotifikasi(
+                    null,
+                    pesan: teks,
+                    judul: 'Notifikasi POS',
+                    fallbackNavigatorKey: navKey,
+                  );
+                },
+              ),
+            ],
+          ),
           backgroundColor: snackBar.backgroundColor,
           elevation: snackBar.elevation,
           margin: snackBar.margin,
@@ -1318,17 +1349,6 @@ class _OperatorSistemScaffoldMessengerState extends ScaffoldMessengerState {
           onVisible: snackBar.onVisible,
           dismissDirection: snackBar.dismissDirection,
           clipBehavior: snackBar.clipBehavior,
-          action: SnackBarAction(
-            label: 'Tanya / Bantuan',
-            onPressed: () {
-              SiapBantuFab.tanyaNotifikasi(
-                null,
-                pesan: teks,
-                judul: 'Notifikasi POS',
-                fallbackNavigatorKey: navKey,
-              );
-            },
-          ),
         );
         return super.showSnackBar(
           diperkaya,

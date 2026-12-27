@@ -79,9 +79,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('Tanya / Bantuan'), findsOneWidget);
+      expect(find.byTooltip('Tanya / Bantuan (Operator Sistem)'), findsOneWidget);
 
-      await tester.tap(find.text('Tanya / Bantuan'));
+      await tester.tap(find.byTooltip('Tanya / Bantuan (Operator Sistem)'));
       await tester.pumpAndSettle();
 
       expect(find.text('Operator Sistem'), findsOneWidget);

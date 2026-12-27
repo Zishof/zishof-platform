@@ -346,19 +346,21 @@ class AppErrorPanel extends StatelessWidget {
         const SizedBox(height: 8),
         Align(
           alignment: Alignment.centerLeft,
-          child: OutlinedButton.icon(
+          child: IconButton(
+            tooltip: 'Tanya / Bantuan (Operator Sistem)',
+            visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
             onPressed: () => SiapBantuFab.tanyaNotifikasi(
               context,
               judul: info.judul,
               pesan: '${info.pesan} (Kode referensi: ${info.kodeReferensi})',
             ),
-            icon: const Icon(Icons.support_agent_rounded, size: 16),
-            label: const Text('Tanya / Bantuan'),
-            style: OutlinedButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              textStyle:
-                  const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            style: IconButton.styleFrom(
+              backgroundColor: const Color(0xFFEFF6FF),
+              foregroundColor: const Color(0xFF1E40AF),
+              side: const BorderSide(color: Color(0xFF93C5FD)),
             ),
+            icon: const Icon(Icons.support_agent_rounded, size: 18),
           ),
         ),
         Theme(
@@ -414,14 +416,19 @@ Future<void> tampilkanKesalahan(BuildContext context, Object error,
       ),
       actionsAlignment: MainAxisAlignment.spaceBetween,
       actions: [
-        OutlinedButton.icon(
+        IconButton(
+          tooltip: 'Tanya / Bantuan (Operator Sistem)',
           onPressed: () => SiapBantuFab.tanyaNotifikasi(
             dialogCtx,
             judul: info.judul,
             pesan: '${info.pesan} (Kode referensi: ${info.kodeReferensi})',
           ),
-          icon: const Icon(Icons.support_agent_rounded, size: 17),
-          label: const Text('Tanya / Bantuan'),
+          style: IconButton.styleFrom(
+            backgroundColor: const Color(0xFFEFF6FF),
+            foregroundColor: const Color(0xFF1E40AF),
+            side: const BorderSide(color: Color(0xFF93C5FD)),
+          ),
+          icon: const Icon(Icons.support_agent_rounded, size: 19),
         ),
         TextButton(
             onPressed: () => Navigator.pop(dialogCtx),

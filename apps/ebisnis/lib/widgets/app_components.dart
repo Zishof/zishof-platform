@@ -606,36 +606,29 @@ class AppInfoBanner extends StatelessWidget {
                 ),
                 if (adaDetail) AppDetailGalat(detail: detail!.trim()),
                 const SizedBox(height: 6),
-                InkWell(
-                  borderRadius: BorderRadius.circular(999),
-                  onTap: () => SiapBantuFab.tanyaNotifikasi(
-                    context,
-                    judul: 'Informasi Halaman POS',
-                    pesan: text,
-                  ),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: const Color(0xFF93C5FD)),
+                Tooltip(
+                  message: 'Tanya / Bantuan (Operator Sistem)',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => SiapBantuFab.tanyaNotifikasi(
+                      context,
+                      judul: 'Informasi Halaman POS',
+                      pesan: text,
                     ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.support_agent_rounded,
-                            size: 14, color: Color(0xFF1E40AF)),
-                        SizedBox(width: 4),
-                        Text(
-                          'Tanya / Bantuan',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF1E40AF),
-                          ),
-                        ),
-                      ],
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0xFF93C5FD)),
+                      ),
+                      child: const Icon(
+                        Icons.support_agent_rounded,
+                        size: 16,
+                        color: Color(0xFF1E40AF),
+                      ),
                     ),
                   ),
                 ),
@@ -2049,36 +2042,29 @@ class _AppCrudDialogActionsState extends State<AppCrudDialogActions> {
                         fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 6),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: () => SiapBantuFab.tanyaNotifikasi(
-                      context,
-                      judul: 'Kendala Simpan Data',
-                      pesan: _galat!,
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: const Color(0xFF93C5FD)),
+                  Tooltip(
+                    message: 'Tanya / Bantuan (Operator Sistem)',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () => SiapBantuFab.tanyaNotifikasi(
+                        context,
+                        judul: 'Kendala Simpan Data',
+                        pesan: _galat!,
                       ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.support_agent_rounded,
-                              size: 14, color: Color(0xFF1E40AF)),
-                          SizedBox(width: 4),
-                          Text(
-                            'Tanya / Bantuan',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF1E40AF),
-                            ),
-                          ),
-                        ],
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEFF6FF),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: const Color(0xFF93C5FD)),
+                        ),
+                        child: const Icon(
+                          Icons.support_agent_rounded,
+                          size: 16,
+                          color: Color(0xFF1E40AF),
+                        ),
                       ),
                     ),
                   ),

@@ -62,15 +62,20 @@ class _PesananScreenState extends State<PesananScreen> {
             'tidak dapat dikembalikan.'),
         actionsAlignment: MainAxisAlignment.spaceBetween,
         actions: [
-          OutlinedButton.icon(
+          IconButton(
+            tooltip: 'Tanya / Bantuan (Operator Sistem)',
             onPressed: () => SiapBantuFab.tanyaNotifikasi(
               ctx,
               judul: 'Batalkan pesanan?',
               pesan:
                   'Pesanan di ${pesanan['pedagang'] ?? 'toko ini'} akan dihapus dan tidak dapat dikembalikan.',
             ),
-            icon: const Icon(Icons.support_agent_rounded, size: 16),
-            label: const Text('Tanya / Bantuan'),
+            style: IconButton.styleFrom(
+              backgroundColor: const Color(0xFFEFF6FF),
+              foregroundColor: const Color(0xFF1E40AF),
+              side: const BorderSide(color: Color(0xFF93C5FD)),
+            ),
+            icon: const Icon(Icons.support_agent_rounded, size: 19),
           ),
           Row(
             mainAxisSize: MainAxisSize.min,
