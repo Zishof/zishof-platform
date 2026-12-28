@@ -96,7 +96,7 @@ class AppVariant {
       : (isNahl
           ? 'TokoQu Al-Bahjah An Nahl'
           : (isMabda
-              ? 'TokoQu & KantinQu Mabda'
+              ? 'Unit Pelayanan Al-Bahjah Bogor'
               : (isInventorySales
               ? 'eBisnis Inventory & Sales'
               : (isApotik
@@ -118,7 +118,7 @@ class AppVariant {
       : (isNahl
           ? 'TokoQu An Nahl'
           : (isMabda
-              ? 'TokoQu & KantinQu'
+              ? 'Unit Pelayanan'
               : (isInventorySales
               ? 'Inventory & Sales'
               : (isApotik
@@ -186,7 +186,7 @@ class AppVariant {
       : (isNahl
           ? 'TokoQu Al-Bahjah An Nahl Flutter'
           : (isMabda
-              ? 'TokoQu & KantinQu Mabda Flutter'
+              ? 'Unit Pelayanan Al-Bahjah Bogor Flutter'
               : (isInventorySales
               ? 'eBisnis Inventory & Sales Flutter'
               : (isApotik
@@ -258,7 +258,7 @@ class AppVariant {
       : (isNahl
           ? 'TokoQu Al-Bahjah An Nahl'
           : (isMabda
-              ? 'TokoQu & KantinQu Mabda'
+              ? 'Unit Pelayanan Al-Bahjah Bogor'
               : (isPetra
               ? 'Masuk eKantin'
               : (isFrozenFood ? 'Sarimpi Jaya Frozen' : namaAplikasi))));
