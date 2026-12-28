@@ -186,6 +186,8 @@ class AppDrawer extends StatelessWidget {
                           ),
                         ),
                       if (AppProductProfile.aktif.isApotik &&
+                          (AppProductProfile.aktif.kode != 'mabda' ||
+                              Sesi.instance.bolehKelola) &&
                           (Sesi.instance.isAdmin ||
                               Sesi.instance
                                   .bolehMenuVarianBaru('apotik_kasir') ||

@@ -700,6 +700,10 @@ bool bolehTampilMenu(MenuEBisnis kunci) {
       return _kunciMenuFarmasiMedis.any(Sesi.instance.bolehMenuVarianBaru);
     }
     if (kunci == MenuEBisnis.kasirApotik) {
+      if (AppProductProfile.aktif.kode == 'mabda' &&
+          !Sesi.instance.bolehKelola) {
+        return false;
+      }
       return Sesi.instance.bolehMenuVarianBaru('apotik_kasir') ||
           Sesi.instance.bolehMenuVarianBaru('apotik_resep');
     }
@@ -1342,16 +1346,16 @@ const _grupMenu = <_GrupMenuShell>[
   _GrupMenuShell('dkb', [
     MenuEBisnis.abChickenOperations,
   ]),
+  _GrupMenuShell('Poskestren & Klinik Medis', [
+    MenuEBisnis.pendaftaranPoskestren,
+    MenuEBisnis.pelayananEmrPoskestren,
+    MenuEBisnis.kasirMedisPoskestren,
+  ]),
   _GrupMenuShell('Apotik & Farmasi', [
     MenuEBisnis.berandaApotik,
     MenuEBisnis.kasirApotik,
     MenuEBisnis.persediaanApotik,
     MenuEBisnis.laporanApotik,
-  ]),
-  _GrupMenuShell('Poskestren & Klinik Medis', [
-    MenuEBisnis.pendaftaranPoskestren,
-    MenuEBisnis.pelayananEmrPoskestren,
-    MenuEBisnis.kasirMedisPoskestren,
   ]),
   _GrupMenuShell('Dapur & Catering', [
     MenuEBisnis.dapurCatering,

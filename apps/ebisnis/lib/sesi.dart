@@ -62,6 +62,12 @@ class Sesi {
   bool modeLaundryTanpaHarga = false;
   int laundryBatasAmbilHari = 1;
   String userId = '';
+  String userNama = '';
+
+  String get labelKasirAktif {
+    final n = userNama.trim();
+    return n.isNotEmpty ? n : userId;
+  }
   double pajakPersen = 0;
   List<CaraBayar> caraBayar = [];
   String pesanTerimaKasih = '';
@@ -250,6 +256,11 @@ class Sesi {
             .trim();
     tokoId = konfig['tokoId'] as int?;
     userId = (konfig['userId'] ?? '') as String;
+    final namaKonfig =
+        '${konfig['userNama'] ?? konfig['kasirNama'] ?? ''}'.trim();
+    if (namaKonfig.isNotEmpty) {
+      userNama = namaKonfig;
+    }
     pajakPersen = (konfig['pajakPersen'] as num?)?.toDouble() ?? 0;
     pesanTerimaKasih = (konfig['pesanTerimaKasih'] ?? '') as String;
     alasanTahan = ((konfig['alasanTahan'] as List?) ?? [])
@@ -364,6 +375,7 @@ class Sesi {
     tokoTelp = '';
     tokoId = null;
     userId = '';
+    userNama = '';
     pajakPersen = 0;
     caraBayar = [];
     pesanTerimaKasih = '';

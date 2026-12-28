@@ -153,6 +153,9 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
         .toList();
     final pemilik = '${nota['namaPemilik'] ?? '-'}'.trim();
     final ghurfah = '${nota['ghurfah'] ?? ''}'.trim();
+    final rawBordir = '${nota['nomorBordir'] ?? ''}'.trim();
+    final kodeBordir =
+        (rawBordir.isEmpty || rawBordir == '-') ? null : rawBordir;
     final pelangganLabel =
         ghurfah.isNotEmpty && ghurfah != '-' ? '$pemilik ($ghurfah)' : pemilik;
     final waktu = buktiAmbil
@@ -165,6 +168,7 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
       if (ketAsli.isNotEmpty) ketAsli,
     ].join(' | ');
 
+    final rawPetugas = '${nota['petugas'] ?? ''}'.trim();
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => StrukScreen(
@@ -178,6 +182,8 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
           bukaLaciSaatCetak: false,
           tanpaHarga: true,
           pelanggan: pelangganLabel,
+          kodeBordir: kodeBordir,
+          kasirTransaksi: rawPetugas.isEmpty ? null : rawPetugas,
           statusLabel: buktiAmbil ? 'SUDAH DIAMBIL' : 'DITITIPKAN',
           jenisDokumen: buktiAmbil
               ? 'BUKTI PENGAMBILAN LAUNDRY'

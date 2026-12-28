@@ -105,9 +105,10 @@ void main() {
     expect(bolehTampilMenu(MenuEBisnis.produksiWorkOrder), isFalse);
   });
 
-  test('menu Apotik yang dicentang admin TAMPIL untuk role apotik', () {
+  test('menu Apotik yang dicentang admin TAMPIL untuk role apotik (Kasir Apotik di-hide kecuali Supervisor)', () {
     expect(bolehTampilMenu(MenuEBisnis.berandaApotik), isTrue);
-    expect(bolehTampilMenu(MenuEBisnis.kasirApotik), isTrue);
+    expect(bolehTampilMenu(MenuEBisnis.kasirApotik), isFalse,
+        reason: 'Kasir Apotik pada varian Mabda disembunyikan kecuali Supervisor');
     expect(bolehTampilMenu(MenuEBisnis.persediaanApotik), isTrue);
     expect(bolehTampilMenu(MenuEBisnis.laporanApotik), isTrue);
     // Menu Poskestren & Klinik Medis (emedik_* == true pada role apotik) juga tampil,
@@ -122,6 +123,15 @@ void main() {
     expect(bolehTampilMenu(MenuEBisnis.riwayatSinkron), isTrue);
     expect(bolehTampilMenu(MenuEBisnis.logError), isTrue);
     expect(bolehTampilMenu(MenuEBisnis.konfigurasi), isTrue);
+
+    // Bila login sebagai Supervisor Poskestren/Apotik (supervisorPedagang: true),
+    // menu Kasir Apotik tampil kembali.
+    Sesi.instance.terapkanKonfig({
+      'isAdmin': false,
+      'supervisorPedagang': true,
+      'aksesMenu': aksesMenuApotik(),
+    });
+    expect(bolehTampilMenu(MenuEBisnis.kasirApotik), isTrue);
   });
 
   test('peran Dapur & Catering melihat DapurCatering + PO tetapi tidak melihat Kasir/Apotik', () {

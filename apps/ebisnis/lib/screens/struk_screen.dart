@@ -63,6 +63,7 @@ class StrukScreen extends StatelessWidget {
   final bool tersinkron;
   final String? statusLabel;
   final String? pelanggan;
+  final String? kodeBordir;
   final double? uangDiterima;
   final double? kembalian;
   final double? saldo;
@@ -119,6 +120,7 @@ class StrukScreen extends StatelessWidget {
     this.tersinkron = true,
     this.statusLabel,
     this.pelanggan,
+    this.kodeBordir,
     this.uangDiterima,
     this.kembalian,
     this.saldo,
@@ -511,7 +513,7 @@ class StrukScreen extends StatelessWidget {
     return labelKasirStruk(
       cetakUlang: modeCetakUlang,
       kasirTransaksi: kasirTransaksi,
-      kasirAktif: Sesi.instance.userId,
+      kasirAktif: Sesi.instance.labelKasirAktif,
     );
   }
 
@@ -762,6 +764,11 @@ class StrukScreen extends StatelessWidget {
     info('Tanggal', waktu);
     info('Kasir', _labelKasir());
     info('Pelanggan', _labelPelanggan());
+    if (kodeBordir != null &&
+        kodeBordir!.trim().isNotEmpty &&
+        kodeBordir!.trim() != '-') {
+      info('Kode Bordir', kodeBordir!.trim());
+    }
     if (statusLabel != null && statusLabel!.trim().isNotEmpty) {
       info('Status', statusLabel!);
     }
@@ -1125,6 +1132,10 @@ class StrukScreen extends StatelessWidget {
         _infoPdf('Tanggal', waktu),
         _infoPdf('Kasir', _labelKasir()),
         _infoPdf('Pelanggan', _labelPelanggan()),
+        if (kodeBordir != null &&
+            kodeBordir!.trim().isNotEmpty &&
+            kodeBordir!.trim() != '-')
+          _infoPdf('Kode Bordir', kodeBordir!.trim()),
         if (statusLabel != null && statusLabel!.trim().isNotEmpty)
           _infoPdf('Status', statusLabel!.trim()),
         if (jenisKonsumsi != null &&
@@ -1391,6 +1402,7 @@ class StrukScreen extends StatelessWidget {
       tersinkron: tersinkron ?? this.tersinkron,
       statusLabel: statusLabel,
       pelanggan: pelanggan,
+      kodeBordir: kodeBordir,
       uangDiterima: uangDiterima ?? this.uangDiterima,
       kembalian: kembalian ?? this.kembalian,
       saldo: saldo ?? this.saldo,
@@ -1400,6 +1412,7 @@ class StrukScreen extends StatelessWidget {
       catatanPesanan: catatanPesanan,
       jenisKonsumsi: jenisKonsumsi,
       bukaLaciSaatCetak: bukaLaciSaatCetak,
+      kasirTransaksi: kasirTransaksi,
       totalDiskonOverride: totalDiskonOverride ?? this.totalDiskonOverride,
       catatanKoreksi: catatanKoreksi ?? this.catatanKoreksi,
       koreksiSudahDiterapkan:
@@ -1545,6 +1558,7 @@ class StrukScreen extends StatelessWidget {
                         jumlahItem: _jumlahItem,
                         kasir: _labelKasir(),
                         pelanggan: _labelPelanggan(),
+                        kodeBordir: kodeBordir,
                         uangDiterima: _uangDiterimaTampil,
                         kembalian: _kembalianTampil,
                         saldo: saldo,
@@ -1926,6 +1940,7 @@ class _StrukPreview extends StatelessWidget {
   final int jumlahItem;
   final String kasir;
   final String pelanggan;
+  final String? kodeBordir;
   final double? uangDiterima;
   final double? kembalian;
   final double? saldo;
@@ -1955,6 +1970,7 @@ class _StrukPreview extends StatelessWidget {
     required this.jumlahItem,
     required this.kasir,
     required this.pelanggan,
+    this.kodeBordir,
     required this.uangDiterima,
     required this.kembalian,
     required this.saldo,
@@ -2062,6 +2078,10 @@ class _StrukPreview extends StatelessWidget {
               _InfoStruk(label: 'Tanggal', value: waktu),
               _InfoStruk(label: 'Kasir', value: kasir),
               _InfoStruk(label: 'Pelanggan', value: pelanggan),
+              if (kodeBordir != null &&
+                  kodeBordir!.trim().isNotEmpty &&
+                  kodeBordir!.trim() != '-')
+                _InfoStruk(label: 'Kode Bordir', value: kodeBordir!.trim()),
               if (statusLabel != null && statusLabel!.trim().isNotEmpty)
                 _InfoStruk(label: 'Status', value: statusLabel!.trim()),
               if (jenisKonsumsi != null &&

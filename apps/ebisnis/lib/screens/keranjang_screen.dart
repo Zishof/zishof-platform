@@ -2525,6 +2525,11 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
       final detail = res['data'] is Map
           ? Map<String, dynamic>.from(res['data'] as Map)
           : const <String, dynamic>{};
+      final rawBordir =
+          '${res['nomorBordir'] ?? detail['nomorBordir'] ?? res['nis'] ?? _memberTerpilih?.kode ?? ''}'
+              .trim();
+      final kodeBordir =
+          (rawBordir.isEmpty || rawBordir == '-') ? null : rawBordir;
       final targetAmbil = '${detail['tanggalAmbilTarget'] ?? ''}'.trim();
       final itemStruk = widget.keranjang
           .map((i) => {
@@ -2562,6 +2567,7 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
           bukaLaciSaatCetak: false,
           tanpaHarga: true,
           pelanggan: pelangganLabel,
+          kodeBordir: kodeBordir,
           statusLabel: 'PENITIPAN (BELUM DIAMBIL)',
           jenisDokumen: 'NOTA PENITIPAN LAUNDRY',
           catatanPesanan: catatanGabung.isEmpty ? null : catatanGabung,

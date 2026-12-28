@@ -569,7 +569,9 @@ class _KasirApotikScreenState extends State<KasirApotikScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                          '${b.qty} x ${_rp.format(b.harga)} = ${_rp.format(b.subtotal)}',
+                          AppVariant.isMabda
+                              ? 'Jumlah: ${b.qty}'
+                              : '${b.qty} x ${_rp.format(b.harga)} = ${_rp.format(b.subtotal)}',
                           style: const TextStyle(fontSize: 11.5)),
                       if (b.batch.isNotEmpty)
                         Wrap(
@@ -631,54 +633,60 @@ class _KasirApotikScreenState extends State<KasirApotikScreen> {
                   isDense: true)),
         ],
         const Divider(),
-        DropdownButtonFormField<int>(
-          value: _caraBayarId,
-          decoration: const InputDecoration(
-              labelText: 'Metode pembayaran',
-              border: OutlineInputBorder(),
-              isDense: true),
-          items: _caraBayar
-              .map((c) => DropdownMenuItem<int>(
-                    value: (c['id'] as num).toInt(),
-                    child: Text('${c['nama']}'),
-                  ))
-              .toList(),
-          onChanged: _memproses
-              ? null
-              : (v) => setStateIfMounted(() {
-                    _caraBayarId = v;
-                    _uangDiterima.clear();
-                  }),
-        ),
-        if (_caraBayarAktif?['adaKembalian'] == true) ...[
-          const SizedBox(height: 6),
-          TextField(
-            controller: _uangDiterima,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        if (!AppVariant.isMabda) ...[
+          DropdownButtonFormField<int>(
+            value: _caraBayarId,
             decoration: const InputDecoration(
-                labelText: 'Uang diterima (opsional)',
+                labelText: 'Metode pembayaran',
                 border: OutlineInputBorder(),
                 isDense: true),
+            items: _caraBayar
+                .map((c) => DropdownMenuItem<int>(
+                      value: (c['id'] as num).toInt(),
+                      child: Text('${c['nama']}'),
+                    ))
+                .toList(),
+            onChanged: _memproses
+                ? null
+                : (v) => setStateIfMounted(() {
+                      _caraBayarId = v;
+                      _uangDiterima.clear();
+                    }),
           ),
+          if (_caraBayarAktif?['adaKembalian'] == true) ...[
+            const SizedBox(height: 6),
+            TextField(
+              controller: _uangDiterima,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                  labelText: 'Uang diterima (opsional)',
+                  border: OutlineInputBorder(),
+                  isDense: true),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Row(children: [
+            const Expanded(
+                child: Text('Total',
+                    style: TextStyle(fontWeight: FontWeight.w700))),
+            Text(_rp.format(total),
+                style:
+                    const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+          ]),
+          const SizedBox(height: 8),
         ],
-        const SizedBox(height: 8),
-        Row(children: [
-          const Expanded(
-              child:
-                  Text('Total', style: TextStyle(fontWeight: FontWeight.w700))),
-          Text(_rp.format(total),
-              style:
-                  const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
-        ]),
-        const SizedBox(height: 8),
-        const AppInfoBanner(
+        AppInfoBanner(
           icon: Icons.cloud_done_outlined,
           color: AppColors.info,
-          text: 'Pencarian, metode pembayaran, dan batch yang pernah dimuat '
-              'tetap dapat dibaca saat offline. Pembayaran apotek baru final '
-              'setelah server memvalidasi stok, kedaluwarsa, resep, dan obat '
-              'terkendali. Jika koneksi terputus, keranjang tetap tersimpan di '
-              'layar dan dapat dilanjutkan setelah tersambung.',
+          text: AppVariant.isMabda
+              ? 'Penyerahan obat Poskestren langsung memotong stok batch obat '
+                  '(FEFO) tanpa tagihan pembayaran kepada santri/pasien.'
+              : 'Pencarian, metode pembayaran, dan batch yang pernah dimuat '
+                  'tetap dapat dibaca saat offline. Pembayaran apotek baru final '
+                  'setelah server memvalidasi stok, kedaluwarsa, resep, dan obat '
+                  'terkendali. Jika koneksi terputus, keranjang tetap tersimpan di '
+                  'layar dan dapat dilanjutkan setelah tersambung.',
         ),
         const SizedBox(height: 8),
         ElevatedButton.icon(
@@ -688,10 +696,14 @@ class _KasirApotikScreenState extends State<KasirApotikScreen> {
                   width: 18,
                   height: 18,
                   child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.payments_outlined),
-          label: Text(_caraBayarAktif == null
-              ? 'Metode pembayaran belum tersedia'
-              : 'Bayar (${_caraBayarAktif!['nama']})'),
+              : Icon(AppVariant.isMabda
+                  ? Icons.medication_liquid_outlined
+                  : Icons.payments_outlined),
+          label: Text(AppVariant.isMabda
+              ? 'Serahkan Obat & Potong Stok'
+              : (_caraBayarAktif == null
+                  ? 'Metode pembayaran belum tersedia'
+                  : 'Bayar (${_caraBayarAktif!['nama']})')),
           style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.primary,
               foregroundColor: Colors.white,

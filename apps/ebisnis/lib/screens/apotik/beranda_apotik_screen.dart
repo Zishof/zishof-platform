@@ -56,12 +56,11 @@ class _BerandaApotikScreenState extends State<BerandaApotikScreen>
   ];
 
   static const _menuEmedik = <(String, String, IconData)>[
-    ('emedik_kasir', 'Kasir Layanan Medis', Icons.medical_services_outlined),
-    ('emedik_pendaftaran', 'Pendaftaran Pasien', Icons.how_to_reg_outlined),
-    ('emedik_tagihan', 'Tagihan Kunjungan', Icons.receipt_long_outlined),
-    ('emedik_deposit', 'Deposit Pasien', Icons.savings_outlined),
-    ('emedik_penjamin', 'Penjamin & Asuransi', Icons.verified_user_outlined),
-    ('emedik_laporan', 'Laporan Kasir Medis', Icons.summarize_outlined),
+    ('emedik_pendaftaran', 'Input & Data Pasien (No. RM)', Icons.how_to_reg_outlined),
+    ('emedik_kasir', 'Rekam Medis (EMR) & Surat', Icons.medical_information_outlined),
+    ('emedik_tagihan', 'Surat & Perpulangan Santri', Icons.receipt_long_outlined),
+    ('emedik_deposit', 'Pengingat Kontrol (H+3)', Icons.notifications_active_outlined),
+    ('emedik_laporan', 'Laporan Penyakit & Surveilans', Icons.summarize_outlined),
   ];
 
   @override
@@ -211,8 +210,26 @@ class _BerandaApotikScreenState extends State<BerandaApotikScreen>
                               '(Grup Pengguna). Menu apotek fail-closed: kunci yang belum '
                               'diaktifkan tidak pernah terbuka sendiri.',
                         ),
-                      _grupMenu(context, 'Operasional Apotik', _menuApotik),
-                      if (AppProductProfile.aktif.isEmedik) ...[
+                      if (AppProductProfile.aktif.isEmedik &&
+                          AppProductProfile.aktif.kode == 'mabda') ...[
+                        _grupMenu(context, 'Pelayanan Medis Poskestren', _menuEmedik),
+                        const SizedBox(height: 12),
+                      ],
+                      _grupMenu(
+                        context,
+                        'Operasional Apotik',
+                        (AppProductProfile.aktif.kode == 'mabda' &&
+                                !s.bolehKelola)
+                            ? _menuApotik
+                                .where((m) =>
+                                    m.$1 != 'apotik_kasir' &&
+                                    m.$1 != 'apotik_resep' &&
+                                    m.$1 != 'apotik_racikan')
+                                .toList()
+                            : _menuApotik,
+                      ),
+                      if (AppProductProfile.aktif.isEmedik &&
+                          AppProductProfile.aktif.kode != 'mabda') ...[
                         const SizedBox(height: 12),
                         _grupMenu(context, 'Layanan Medis', _menuEmedik),
                       ],

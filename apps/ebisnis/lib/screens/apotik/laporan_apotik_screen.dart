@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../api_client.dart';
+import '../../app_variant.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_components.dart';
 import '../../widgets/penanda_data_tersimpan.dart';
@@ -34,12 +35,16 @@ class LaporanApotikScreen extends StatefulWidget {
 class _LaporanApotikScreenState extends State<LaporanApotikScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tab;
+  bool get _sembunyikanPenjualan => AppVariant.isMabda;
 
   @override
   void initState() {
     super.initState();
+    final jmlTab = _sembunyikanPenjualan ? 2 : 3;
     _tab = TabController(
-        length: 3, vsync: this, initialIndex: widget.tabAwal.clamp(0, 2));
+        length: jmlTab,
+        vsync: this,
+        initialIndex: widget.tabAwal.clamp(0, jmlTab - 1));
     _tab.addListener(_ubahTab);
   }
 
@@ -56,15 +61,16 @@ class _LaporanApotikScreenState extends State<LaporanApotikScreen>
 
   @override
   Widget build(BuildContext context) {
-    final bantuan = const [
-      'apotik_laporan',
-      'apotik_narkotika',
-      'apotik_laporan'
-    ][_tab.index];
+    final daftarBantuan = _sembunyikanPenjualan
+        ? const ['apotik_narkotika', 'apotik_laporan']
+        : const ['apotik_laporan', 'apotik_narkotika', 'apotik_laporan'];
+    final bantuan = daftarBantuan[_tab.index];
     return AppShell(
       menuAktif: MenuEBisnis.laporanApotik,
       judul: 'Laporan Apotik',
-      subjudul: 'Penjualan, register obat terkendali, dan risiko kedaluwarsa',
+      subjudul: _sembunyikanPenjualan
+          ? 'Register obat terkendali dan pemantauan risiko kedaluwarsa'
+          : 'Penjualan, register obat terkendali, dan risiko kedaluwarsa',
       scrollable: false,
       actionsAppBar: [PosHelp.button(context, bantuan, compact: true)],
       aksiHeader: PosHelp.button(context, bantuan),
@@ -76,10 +82,10 @@ class _LaporanApotikScreenState extends State<LaporanApotikScreen>
             child: TabBar(
               controller: _tab,
               isScrollable: true,
-              tabs: const [
-                Tab(text: 'Penjualan'),
-                Tab(text: 'Obat Terkendali'),
-                Tab(text: 'Kedaluwarsa'),
+              tabs: [
+                if (!_sembunyikanPenjualan) const Tab(text: 'Penjualan'),
+                const Tab(text: 'Obat Terkendali'),
+                const Tab(text: 'Kedaluwarsa'),
               ],
             ),
           ),
@@ -87,10 +93,10 @@ class _LaporanApotikScreenState extends State<LaporanApotikScreen>
           Expanded(
             child: TabBarView(
               controller: _tab,
-              children: const [
-                _TabPenjualan(),
-                _TabTerkendali(),
-                _TabKedaluwarsa(),
+              children: [
+                if (!_sembunyikanPenjualan) const _TabPenjualan(),
+                const _TabTerkendali(),
+                const _TabKedaluwarsa(),
               ],
             ),
           ),

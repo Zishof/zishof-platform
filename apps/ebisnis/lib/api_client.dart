@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:core_auth/core_auth.dart';
 import 'package:core_db/core_db.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'models.dart';
 import 'sesi.dart';
@@ -51,6 +53,8 @@ class ApiClient {
     _token = sp.getString('token');
     Sesi.instance.userId =
         _token == null ? '' : (sp.getString('user_id') ?? '');
+    Sesi.instance.userNama =
+        _token == null ? '' : (sp.getString('user_nama') ?? '');
     final t = sp.getInt('tenant_id');
     _tenantId = (t != null && t > 0) ? t : null;
     if (_tenantId != null) {
@@ -116,11 +120,17 @@ class ApiClient {
     final sp = await SharedPreferences.getInstance();
     if (nilai.isEmpty) {
       await sp.remove('user_id');
+      await sp.remove('user_nama');
       Sesi.instance.userId = '';
+      Sesi.instance.userNama = '';
       return;
     }
     Sesi.instance.userId = nilai;
     await sp.setString('user_id', nilai);
+    final nama = Sesi.instance.userNama.trim();
+    if (nama.isNotEmpty) {
+      await sp.setString('user_nama', nama);
+    }
   }
 
   /// Buang sesi perangkat SELURUHNYA: token, catatan aktif, dan bukti kata
@@ -133,7 +143,9 @@ class ApiClient {
     final sp = await SharedPreferences.getInstance();
     await sp.remove('token');
     await sp.remove('user_id');
+    await sp.remove('user_nama');
     Sesi.instance.userId = '';
+    Sesi.instance.userNama = '';
     await PengaturanSesiLokal.instance.hapusCatatanAktif();
     await VerifikatorSandiLokal.instance.hapus();
     // Tenant aktif ikut dibuang: identitas yang tidak lagi dipakai di perangkat
@@ -516,6 +528,58 @@ class ApiClient {
   /// sekali, bukan pada setiap permintaan.
   static final Map<String, String> _endpointSetelahRedirect = {};
 
+  /// Klien HTTP persisten dengan Keep-Alive & batas waktu pembukaan koneksi TCP
+  /// singkat (7 detik) agar di jaringan Multi-WAN / Load-Balance 2 ISP yang salah
+  /// satu jalurnya sedang RTO (gejala Windows `errno = 121` 21 detik), koneksi
+  /// yang sudah berhasil tembus terus dipakai ulang (Keep-Alive), dan koneksi
+  /// baru yang terjebak jalur RTO cepat dialihkan ke socket baru.
+  static http.Client _sharedClient = _buatHttpClient();
+
+  static http.Client _buatHttpClient() {
+    final raw = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 7)
+      ..idleTimeout = const Duration(seconds: 35);
+    return IOClient(raw);
+  }
+
+  static void _resetHttpClient() {
+    try {
+      _sharedClient.close();
+    } catch (_) {}
+    _sharedClient = _buatHttpClient();
+  }
+
+  static Future<http.Response> _kirimPostDenganFailoverConnect(
+    Uri uri,
+    Map<String, String> headers,
+    String body,
+    Duration batasWaktu, {
+    required bool bolehUlangSaatGagalConnect,
+  }) async {
+    try {
+      return await _sharedClient
+          .post(uri, headers: headers, body: body)
+          .timeout(batasWaktu);
+    } on SocketException {
+      _resetHttpClient();
+      if (!bolehUlangSaatGagalConnect) rethrow;
+      return await _sharedClient
+          .post(uri, headers: headers, body: body)
+          .timeout(batasWaktu);
+    } on http.ClientException catch (e) {
+      final msg = e.message.toLowerCase();
+      final gagalConnect = msg.contains('semaphore timeout') ||
+          msg.contains('errno = 121') ||
+          msg.contains('connection timed out') ||
+          msg.contains('connection closed before full header');
+      _resetHttpClient();
+      if (!bolehUlangSaatGagalConnect || !gagalConnect) rethrow;
+      return await _sharedClient
+          .post(uri, headers: headers, body: body)
+          .timeout(batasWaktu);
+    }
+  }
+
   /// POST yang MENGIKUTI redirect 301/302/307/308.
   ///
   /// <b>Mengapa perlu.</b> Server produksi memasang pengalihan permanen dari
@@ -534,13 +598,18 @@ class ApiClient {
     String url,
     Map<String, String> headers,
     String body,
-    Duration batasWaktu,
-  ) async {
+    Duration batasWaktu, {
+    bool bolehUlangSaatGagalConnect = false,
+  }) async {
     var tujuan = _endpointSetelahRedirect[url] ?? url;
     for (var lompatan = 0; lompatan < 3; lompatan++) {
-      final resp = await http
-          .post(Uri.parse(tujuan), headers: headers, body: body)
-          .timeout(batasWaktu);
+      final resp = await _kirimPostDenganFailoverConnect(
+        Uri.parse(tujuan),
+        headers,
+        body,
+        batasWaktu,
+        bolehUlangSaatGagalConnect: bolehUlangSaatGagalConnect,
+      );
       final kode = resp.statusCode;
       final pindah = kode == 301 || kode == 302 || kode == 307 || kode == 308;
       final lokasi = resp.headers['location'];
@@ -560,9 +629,13 @@ class ApiClient {
       }
     }
     // Terlalu banyak lompatan; kembalikan percobaan terakhir apa adanya.
-    return await http
-        .post(Uri.parse(tujuan), headers: headers, body: body)
-        .timeout(batasWaktu);
+    return await _kirimPostDenganFailoverConnect(
+      Uri.parse(tujuan),
+      headers,
+      body,
+      batasWaktu,
+      bolehUlangSaatGagalConnect: bolehUlangSaatGagalConnect,
+    );
   }
 
   Future<Map<String, dynamic>> aksi(String namaAksi,
@@ -594,10 +667,27 @@ class ApiClient {
                     ? const Duration(seconds: 90)
                     : const Duration(seconds: 30);
 
+    final amanUlangConnect = namaAksi == 'login' ||
+        namaAksi == 'konfigurasi' ||
+        namaAksi == 'tenant_context' ||
+        namaAksi == 'tenant_list' ||
+        namaAksi == 'daftar_toko_saya' ||
+        namaAksi.endsWith('_list') ||
+        namaAksi.endsWith('_daftar') ||
+        namaAksi.endsWith('_cari') ||
+        namaAksi.endsWith('_detail') ||
+        namaAksi.endsWith('_opsi') ||
+        namaAksi.endsWith('_ringkasan');
+
     http.Response resp;
     try {
       resp = await _postIkutiRedirect(
-          baseUrl, headers, jsonEncode(payload), batasWaktu);
+        baseUrl,
+        headers,
+        jsonEncode(payload),
+        batasWaktu,
+        bolehUlangSaatGagalConnect: amanUlangConnect,
+      );
     } catch (e, stack) {
       final gagal = ApiException(
         'Aplikasi belum dapat menghubungi server.',
