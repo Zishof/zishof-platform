@@ -95,4 +95,41 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Notifikasi yang hanya berupa loading tidak menampilkan tombol Tanya / Bantuan',
+    (tester) async {
+      final navKey = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navKey,
+          builder: (ctx, child) => OperatorSistemScaffoldMessenger(
+            navigatorKey: navKey,
+            child: child ?? const SizedBox.shrink(),
+          ),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Sesi Ditemukan. Mengarahkan ke halaman utama...'),
+                    ),
+                  );
+                },
+                child: const Text('Picu Loading'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Picu Loading'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.byTooltip('Tanya / Bantuan (Operator Sistem)'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

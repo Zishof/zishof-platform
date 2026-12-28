@@ -1038,6 +1038,38 @@ class OperatorSistemScaffoldMessenger extends ScaffoldMessenger {
     return '';
   }
 
+  static bool mengandungIndikatorLoading(Widget widget) {
+    if (widget is ProgressIndicator) return true;
+    if (widget is SingleChildRenderObjectWidget && widget.child != null) {
+      return mengandungIndikatorLoading(widget.child!);
+    }
+    if (widget is ProxyWidget) {
+      return mengandungIndikatorLoading(widget.child);
+    }
+    if (widget is MultiChildRenderObjectWidget) {
+      for (final c in widget.children) {
+        if (mengandungIndikatorLoading(c)) return true;
+      }
+    }
+    return false;
+  }
+
+  static bool apakahNotifikasiLoadingSaja(Widget content, String teks) {
+    if (mengandungIndikatorLoading(content)) return true;
+    final bersih = teks.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (bersih.isEmpty) return true;
+    if (bersih.length > 160) return false;
+    final hasilAkhir = RegExp(
+      r'(gagal|error|kesalahan|ditolak|tidak valid|berhasil|sukses|tersimpan)',
+      caseSensitive: false,
+    );
+    if (hasilAkhir.hasMatch(bersih)) return false;
+    return RegExp(
+      r'(?:^|\b)(memuat(?:\s+data|\s+konten|\s+halaman|\.\.\.|…|$)|sedang\s+(?:memuat|memproses|menyiapkan|menyimpan|mengirim|mengarahkan|mengunduh|mengunggah|sinkronisasi)|mengarahkan\s+ke\s+|harap\s+tunggu|mohon\s+tunggu|loading(?:\b|\.\.\.|…)|please\s+wait|memproses(?:\s+di\s+latar|\s+data|\.\.\.|…|$)|menyiapkan\s+data|sesi\s+ditemukan\b)',
+      caseSensitive: false,
+    ).hasMatch(bersih);
+  }
+
   @override
   ScaffoldMessengerState createState() =>
       _OperatorSistemScaffoldMessengerState();
@@ -1052,7 +1084,10 @@ class _OperatorSistemScaffoldMessengerState extends ScaffoldMessengerState {
     if (snackBar.action == null) {
       final teks =
           OperatorSistemScaffoldMessenger.ekstrakTeksWidget(snackBar.content);
-      if (teks.isNotEmpty && teks != 'Jawaban berhasil disalin') {
+      if (teks.isNotEmpty &&
+          teks != 'Jawaban berhasil disalin' &&
+          !OperatorSistemScaffoldMessenger.apakahNotifikasiLoadingSaja(
+              snackBar.content, teks)) {
         final navKey =
             (widget as OperatorSistemScaffoldMessenger).navigatorKey;
         final durasi = snackBar.duration < const Duration(seconds: 4)
