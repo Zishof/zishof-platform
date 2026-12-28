@@ -1718,6 +1718,21 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
 
   Future<int?> _verifikasiPin(String kodeUnik) async {
     if (!mounted) return null;
+    // Member diwajibkan PIN tetapi PIN-nya belum pernah diatur: kasir perlu tahu
+    // bahwa PIN master siswa/pegawai masih dapat dipakai, atau admin harus
+    // mengatur PIN lewat Pelanggan > Kelola PIN. Tanpa petunjuk ini kasir hanya
+    // melihat "PIN salah" berulang tanpa tahu harus berbuat apa.
+    final member = _memberTerpilih;
+    if (member != null && member.wajibPin && !member.pinSudahDiatur) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'PIN member belum diatur. Gunakan PIN siswa/pegawai, atau minta '
+              'admin mengatur PIN di Pelanggan > Kelola PIN.'),
+          duration: Duration(seconds: 6),
+        ),
+      );
+    }
     final pin = await showDialog<String>(
       context: context,
       builder: (_) => const _DialogMasukkanPin(),
@@ -5709,7 +5724,9 @@ class _DialogMasukkanPinState extends State<_DialogMasukkanPin> {
   final _controller = TextEditingController();
 
   void _tekanAngka(String angka) {
-    if (_controller.text.length >= 12) return;
+    // Aturan PIN member 6-8 angka (sama dengan server). Dulu batasnya 12 sehingga
+    // kasir bisa mengetik PIN yang pasti ditolak server tanpa penjelasan.
+    if (_controller.text.length >= 8) return;
     setState(() => _controller.text += angka);
   }
 
@@ -5739,10 +5756,13 @@ class _DialogMasukkanPinState extends State<_DialogMasukkanPin> {
               autofocus: true,
               obscureText: true,
               keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(8),
+              ],
               decoration: const InputDecoration(
-                labelText: 'PIN numerik',
-                helperText: 'Gunakan keypad di bawah atau papan ketik angka.',
+                labelText: 'PIN numerik (6-8 angka)',
+                helperText: 'Masukkan 6 sampai 8 angka sesuai PIN member.',
                 border: OutlineInputBorder(),
               ),
               onChanged: (_) => setState(() {}),
