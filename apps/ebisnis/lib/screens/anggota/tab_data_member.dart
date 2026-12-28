@@ -436,7 +436,7 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
                   m['unit'] ?? '',
                   m['pinSudahDiatur'] == true ? 'YA' : 'BELUM',
                   '',
-                  'Isi PIN_BARU 4-8 angka. Untuk PIN berawalan 0, format sel sebagai Text.',
+                  'Isi PIN_BARU 6-8 angka. Untuk PIN berawalan 0, format sel sebagai Text.',
                 ])
             .toList(),
       );
@@ -506,9 +506,9 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
         if (id == null && kode.isEmpty) {
           throw FormatException('Baris ${i + 1}: identitas member kosong.');
         }
-        if (!RegExp(r'^[0-9]{4,8}$').hasMatch(pin)) {
+        if (!RegExp(r'^[0-9]{6,8}$').hasMatch(pin)) {
           throw FormatException(
-              'Baris ${i + 1}: PIN wajib terdiri dari 4 sampai 8 angka.');
+              'Baris ${i + 1}: PIN wajib terdiri dari 6 sampai 8 angka.');
         }
         baris.add({
           if (id != null) 'id': id,
