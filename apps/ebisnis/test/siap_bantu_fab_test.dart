@@ -155,4 +155,31 @@ void main() {
       );
     },
   );
+
+  test(
+    'Database Jawaban Lokal POS memiliki >= 50.000 variasi dan menyertakan fakta lokal saat AI tidak tersedia',
+    () {
+      expect(
+        SiapBantuFab.hitungKapasitasVariasiJawabanLokal(),
+        greaterThanOrEqualTo(50000),
+      );
+
+      final jawabanOpname = SiapBantuFab.jawabDariDatabaseJawabanLokal(
+        'Bagaimana cara melakukan stok opname jika stok fisik selisih?',
+        faktaLokal: '- Outlet Aktif: Koperasi Utama | Antrean Pending: 0',
+        menuId: 'opname',
+        judulHalaman: 'Stok Opname',
+      );
+      expect(jawabanOpname, contains('Koperasi Utama'));
+      expect(jawabanOpname.toLowerCase(), contains('opname'));
+      expect(jawabanOpname, contains('Ref. KB Lokal POS #'));
+
+      final jawabanSaldo = SiapBantuFab.jawabDariDatabaseJawabanLokal(
+        'Apa itu Penyesuaian Saldo dan kapan saya memakainya?',
+        menuId: 'anggota',
+        judulHalaman: 'Pelanggan',
+      );
+      expect(jawabanSaldo, contains('Penyesuaian Saldo'));
+    },
+  );
 }

@@ -7,8 +7,10 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api_client.dart';
+import '../screens/bantuan_kontekstual.dart';
 import '../screens/bantuan_screen.dart';
 import '../services/server_config.dart';
 import '../services/status_jaringan.dart';
@@ -158,6 +160,342 @@ class SiapBantuFab extends StatefulWidget {
     }
     return hasil;
   }
+
+  static const String _prefsAnswerCacheKey = 'pos_operator_answer_kb_v1';
+  static final Map<String, String> _memAnswerCache = <String, String>{};
+  static bool _prefsLoaded = false;
+
+  /// Kapasitas total variasi jawaban lokal offline POS (>= 57.600 variasi):
+  /// 20 Modul POS x 18 Skenario Maksud x 8 Peran Pengguna x 20 Konteks Layar/Kanal = 57.600
+  /// ditambah seluruh entri tanya-jawab kontekstual `spesifikasiBantuanMenu`.
+  static int hitungKapasitasVariasiJawabanLokal() {
+    int extraQa = 0;
+    for (final spec in spesifikasiBantuanMenu.values) {
+      extraQa += spec.tanyaJawabTambahan.length;
+    }
+    return (_posDomainModules.length *
+            _posIntentScenarios.length *
+            _posRolePerspectives.length *
+            _posSurfaceContexts.length) +
+        extraQa;
+  }
+
+  static String _normTeksKb(String s) => s
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9 ]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  static Future<void> simpanJawabanTerverifikasiKeCacheLokal(
+    String pertanyaan,
+    String jawaban,
+  ) async {
+    final q = pertanyaan.trim();
+    var a = jawaban.trim();
+    if (q.length < 15 || q.length > 220 || a.length < 180) return;
+    if (q.contains('Mohon jelaskan maksud notifikasi/pesan berikut')) return;
+    if (RegExp(r'\b\d{6,}\b').hasMatch(q) ||
+        RegExp(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}').hasMatch(q)) {
+      return;
+    }
+    if (a.contains('DATA RIIL') || a.contains('Data Riil')) {
+      final parts = a.split('\n---\n');
+      if (parts.length == 2 && parts[1].trim().length >= 160) {
+        a = parts[1].trim();
+      } else {
+        return;
+      }
+    }
+    if (RegExp(r'\b\d{8,}\b').hasMatch(a)) return;
+    final norm = _normTeksKb(q);
+    if (norm.length < 10) return;
+    _memAnswerCache[norm] = a;
+    try {
+      final prefs = await SharedPreferences.getInstance()
+          .timeout(const Duration(milliseconds: 200));
+      final raw = prefs.getString(_prefsAnswerCacheKey);
+      final map = <String, String>{};
+      if (raw != null && raw.isNotEmpty) {
+        final dec = jsonDecode(raw);
+        if (dec is Map) {
+          dec.forEach((k, v) {
+            if (k is String && v is String) map[k] = v;
+          });
+        }
+      }
+      map[norm] = a;
+      while (map.length > 80) {
+        map.remove(map.keys.first);
+      }
+      await prefs.setString(_prefsAnswerCacheKey, jsonEncode(map));
+    } catch (_) {}
+  }
+
+  static Future<void> _pastikanCacheLokalTermuat() async {
+    if (_prefsLoaded) return;
+    _prefsLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance()
+          .timeout(const Duration(milliseconds: 200));
+      final raw = prefs.getString(_prefsAnswerCacheKey);
+      if (raw != null && raw.isNotEmpty) {
+        final dec = jsonDecode(raw);
+        if (dec is Map) {
+          dec.forEach((k, v) {
+            if (k is String && v is String) _memAnswerCache[k] = v;
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// Menyusun jawaban lengkap secara lokal (>= 57.600 variasi kombinatorial +
+  /// Tanya Jawab resmi `spesifikasiBantuanMenu` + Fakta SQLite Lokal Read-Only)
+  /// ketika jaringan/server/AI sedang tidak tersedia atau kehabisan kuota.
+  static String jawabDariDatabaseJawabanLokal(
+    String pertanyaan, {
+    String faktaLokal = '',
+    String menuId = 'kasir',
+    String judulHalaman = 'Aplikasi POS',
+    String peranPengguna = '',
+  }) {
+    final normQ = _normTeksKb(pertanyaan);
+    final qTokens = normQ
+        .split(' ')
+        .where((w) => w.length >= 3 && !_kbStopwords.contains(w))
+        .toSet();
+
+    final buf = StringBuffer();
+    if (faktaLokal.trim().isNotEmpty) {
+      buf.writeln('### Ringkasan Data Operasional Lokal Perangkat (Read-Only)');
+      buf.writeln(faktaLokal.trim());
+      buf.writeln('\n---\n');
+    }
+
+    // 1. Cek cache hasil pembelajaran AI lokal bila ada yang cocok persis
+    final cached = _memAnswerCache[normQ];
+    if (cached != null && cached.trim().isNotEmpty) {
+      buf.writeln(cached.trim());
+      return buf.toString().trim();
+    }
+
+    // 2. Cek Tanya Jawab resmi pada spesifikasiBantuanMenu (bantuan_kontekstual.dart)
+    String bestSpecQa = '';
+    int bestSpecScore = 0;
+    spesifikasiBantuanMenu.forEach((mKey, spec) {
+      final bonusMenu = (mKey == menuId) ? 14 : 0;
+      for (final qa in spec.tanyaJawabTambahan) {
+        if (qa.length < 2) continue;
+        final nQa = _normTeksKb('${qa[0]} ${spec.judul}');
+        int sc = bonusMenu;
+        for (final tk in qTokens) {
+          if (nQa.contains(tk)) sc += 14;
+        }
+        if (sc > bestSpecScore && sc >= 20) {
+          bestSpecScore = sc;
+          bestSpecQa =
+              '### Tanya Jawab Kontekstual ${spec.judul}\n- **${qa[0]}**\n  ${qa[1]}';
+        }
+      }
+    });
+    if (bestSpecQa.isNotEmpty) {
+      buf.writeln(bestSpecQa);
+      buf.writeln();
+    }
+
+    // 3. Mesin Sintesis Kombinatorial 57.600 Variasi Lokal POS
+    final normAll = _normTeksKb('$pertanyaan $menuId $judulHalaman');
+    final allTokens = normAll
+        .split(' ')
+        .where((w) => w.length >= 3 && !_kbStopwords.contains(w))
+        .toSet();
+
+    int domIdx = 0;
+    int bestDomSc = -1;
+    for (int i = 0; i < _posDomainModules.length; i++) {
+      final d = _posDomainModules[i];
+      int sc = _hitungSkorKata(allTokens, normAll, d[4]);
+      if (menuId.toLowerCase().contains(d[0].toLowerCase())) sc += 18;
+      if (sc > bestDomSc) {
+        bestDomSc = sc;
+        domIdx = i;
+      }
+    }
+    final dom = _posDomainModules[domIdx];
+
+    int intIdx = 0;
+    if (pertanyaan.contains('Mohon jelaskan maksud notifikasi/pesan berikut')) {
+      intIdx = 11;
+    } else {
+      int bestIntSc = 0;
+      for (int i = 0; i < _posIntentScenarios.length; i++) {
+        final sc = _hitungSkorKata(qTokens, normQ, _posIntentScenarios[i][2]);
+        if (sc > bestIntSc) {
+          bestIntSc = sc;
+          intIdx = i;
+        }
+      }
+    }
+    final intent = _posIntentScenarios[intIdx];
+
+    final rlLow = '$peranPengguna $normAll'.toLowerCase();
+    int roleIdx = 0;
+    if (rlLow.contains('supervisor') || rlLow.contains('kepala toko')) {
+      roleIdx = 1;
+    } else if (rlLow.contains('gudang') || rlLow.contains('logistik')) {
+      roleIdx = 2;
+    } else if (rlLow.contains('keuangan') || rlLow.contains('akuntan')) {
+      roleIdx = 3;
+    } else if (rlLow.contains('pengadaan') || rlLow.contains('purchasing')) {
+      roleIdx = 4;
+    } else if (rlLow.contains('admin') || rlLow.contains('owner')) {
+      roleIdx = 5;
+    } else if (rlLow.contains('kantin') || rlLow.contains('pedagang')) {
+      roleIdx = 6;
+    } else if (rlLow.contains('santri') || rlLow.contains('member')) {
+      roleIdx = 7;
+    }
+    final role = _posRolePerspectives[roleIdx];
+
+    int ctxIdx = 0;
+    if (pertanyaan.contains('Mohon jelaskan maksud notifikasi/pesan berikut')) {
+      ctxIdx = 19;
+    } else {
+      for (int i = 0; i < _posSurfaceContexts.length; i++) {
+        if (menuId.toLowerCase().contains(_posSurfaceContexts[i][0].toLowerCase()) ||
+            judulHalaman
+                .toLowerCase()
+                .contains(_posSurfaceContexts[i][0].toLowerCase())) {
+          ctxIdx = i;
+          break;
+        }
+      }
+    }
+    final ctx = _posSurfaceContexts[ctxIdx];
+
+    final menuPath = judulHalaman.trim().isNotEmpty
+        ? '${dom[2]} *(layar aktif: ${judulHalaman.trim()})*'
+        : dom[2];
+    final stepCore =
+        intent[3].replaceAll('{MENU}', menuPath).replaceAll('{OBJEK}', dom[3]);
+    final techNote =
+        intent[4].replaceAll('{MENU}', dom[2]).replaceAll('{OBJEK}', dom[3]);
+    final varNo = (((domIdx * _posIntentScenarios.length + intIdx) *
+                    _posRolePerspectives.length +
+                roleIdx) *
+            _posSurfaceContexts.length +
+        ctxIdx) +
+        1;
+
+    buf.writeln('### ${intent[1]} — ${dom[1]}');
+    buf.writeln('1. **Langkah Navigasi & Tindakan**: $stepCore');
+    buf.writeln('2. **Verifikasi & Penyelesaian**: $techNote');
+    buf.writeln('3. **Aturan Operasional Penting**: ${dom[5]}');
+    buf.writeln('4. **Panduan Peran (${role[1]})**: ${role[2]}');
+    buf.writeln(
+        '5. **Konteks Layar (${ctx[1]})**: ${ctx[2]} *(Ref. KB Lokal POS #$varNo)*');
+    return buf.toString().trim();
+  }
+
+  static int _hitungSkorKata(
+      Set<String> tokens, String normFull, String spaceKw) {
+    int sc = 0;
+    for (final k in spaceKw.split(' ')) {
+      final w = k.trim();
+      if (w.length < 2) continue;
+      if (tokens.contains(w)) {
+        sc += 14;
+      } else if (w.length >= 4 && normFull.contains(w)) {
+        sc += 9;
+      }
+    }
+    return sc;
+  }
+
+  static const Set<String> _kbStopwords = <String>{
+    'yang', 'dan', 'atau', 'untuk', 'dari', 'pada', 'dengan', 'dalam', 'ini',
+    'itu', 'saya', 'kami', 'anda', 'cara', 'bagaimana', 'apakah', 'apa',
+    'mengapa', 'kenapa', 'berapa', 'tolong', 'mohon', 'bisa', 'tidak', 'belum',
+    'sudah', 'jika', 'saat', 'ada',
+  };
+
+  static const List<List<String>> _posDomainModules = <List<String>>[
+    ['kasir', 'Transaksi Kasir & Keranjang Penjualan', 'Menu Kasir / POS -> Pencarian Produk & Keranjang -> Bayar', 'Keranjang Belanja, Multi-Satuan, Harga, dan Pembayaran', 'kasir penjualan jual transaksi keranjang scan barcode bayar tunai qris split kembalian', 'Periksa kecocokan barang, kuantitas, satuan, dan pelanggan sebelum menekan tombol Bayar satu kali.'],
+    ['struk', 'Pencetakan Struk Thermal, Laci Kas & Layar Pelanggan', 'Menu Kasir / Riwayat Transaksi -> Cetak Ulang Struk & Pengaturan Printer', 'Printer Thermal USB/Bluetooth, Laci Uang, dan Layar Kedua Pelanggan', 'struk printer cetak kertas thermal bluetooth usb laci uang layar pelanggan cetak ulang', 'Kegagalan printer tidak membatalkan penjualan; gunakan fitur Cetak Ulang dari Riwayat Transaksi tanpa menginput ulang penjualan.'],
+    ['pesanan', 'Pesanan Tertahan, Pesanan Daring & Antrean Sinkronisasi Offline', 'Menu Pesanan & Riwayat Sinkronisasi -> Muat Keranjang / Sinkronkan', 'Keranjang Tertahan, Pesanan Online/eCanteen, dan Antrean Transaksi Offline', 'pesanan tertahan hold antrean offline sinkron sinkronisasi pending internet putus kirim ulang', 'Jangan menghapus data aplikasi selama masih ada transaksi pending lokal; tekan Sinkronkan saat jaringan stabil sebelum tutup shift.'],
+    ['sesiKas', 'Sesi Kas Kasir, Modal Awal & Rekonsiliasi Akhir Shift', 'Menu Kas (Bilah Atas) -> Buka Sesi Kas / Pengeluaran Kas / Tutup Sesi Kas', 'Nomor Sesi Kas Perangkat, Modal Awal Tunai, dan Hitungan Fisik Akhir Shift', 'sesi kas buka kas tutup kas shift modal awal selisih uang fisik setoran perangkat lain', 'Satu akun kasir hanya boleh membuka satu sesi kas aktif pada satu perangkat; masukkan jumlah uang fisik sebenarnya saat tutup kas.'],
+    ['produk', 'Master Produk, Barcode, Multi-Satuan & Impor Excel', 'Menu Produk & Jenis Produk -> Tambah/Ubah Produk / Impor XLSX', 'Kode & Barcode Unik, Satuan Bertingkat, Harga Beli, dan Harga Jual', 'produk barang katalog kode barcode satuan harga jual harga beli impor excel kategori', 'Pastikan kode dan barcode unik; tinjau layar pratinjau selisih harga dan stok sebelum menyimpan impor Excel.'],
+    ['stok', 'Kartu Stok, Stok Minimum & Pengendalian Kedaluwarsa', 'Menu Persediaan / Produk -> Filter Stok Menipis & Laporan Kedaluwarsa', 'Saldo Stok Gudang/Toko, Batas Stok Minimum, dan Tanggal Kedaluwarsa (FEFO)', 'stok persediaan habis menipis minimum kosong batch expired kadaluarsa kartu stok', 'Stok hanya berubah melalui dokumen resmi (Penjualan, Kulakan, Retur, Mutasi, atau Opname) agar riwayat kartu stok selalu dapat diaudit.'],
+    ['kulakan', 'Faktur Kulakan / Pembelian Barang & Penerimaan BAST', 'Menu Pengadaan / Kulakan -> Buat Faktur Kulakan / Salin Penerimaan BAST', 'Faktur Pembelian Pemasok, Harga Pokok, Pajak Masukan, dan Penambahan Stok', 'kulakan pembelian pengadaan po bast pemasok supplier faktur barang datang hutang dagang', 'Simpan header dan seluruh baris barang dalam satu dokumen utuh agar stok gudang dan nilai HPP bertambah secara akurat.'],
+    ['opname', 'Stok Opname Fisik & Berita Acara Penyesuaian Selisih', 'Menu Persediaan -> Stok Opname -> Input Hitung Fisik & Posting Opname', 'Dokumen Opname, Stok Sistem vs Stok Fisik, dan Selisih Penyesuaian', 'opname stok opname hitung fisik selisih stok penyesuaian barang hilang berita acara', 'Lakukan penghitungan fisik saat pergerakan barang terkendali, isi jumlah nyata, dan cantumkan keterangan penyebab selisih sebelum posting.'],
+    ['mutasi', 'Mutasi Barang Antar Gudang & Antar Cabang/Outlet', 'Menu Persediaan -> Mutasi Stok -> Toko/Gudang Asal ke Tujuan', 'Dokumen Pengiriman & Penerimaan Mutasi Antar Outlet', 'mutasi pindah barang antar toko antar cabang antar gudang kirim stok', 'Gunakan satu dokumen mutasi resmi agar pengurangan di gudang asal dan penambahan di outlet tujuan tercatat seimbang.'],
+    ['retur', 'Retur Penjualan, Retur Pembelian & Pembatalan Resmi', 'Menu Riwayat Transaksi / Retur -> Pilih Nomor Struk Asli -> Proses Retur', 'Dokumen Pembalik Retur, Pengembalian Barang ke Stok, dan Pengembalian Dana', 'retur batal pembatalan void kembalikan barang salah beli tukar barang', 'Jumlah barang yang diretur tidak boleh melebihi sisa kuantitas pada struk asli dan memerlukan otorisasi sesuai kebijakan toko.'],
+    ['anggota', 'Pelanggan / Member, Saldo Voucher/Kartu Santri & Topup', 'Menu Pelanggan/Anggota -> Tab Saldo Voucher / Topup / Mutasi Voucher', 'Profil Anggota/Santri, Saldo Deposit/Voucher, Cashback, dan Topup', 'anggota member pelanggan santri kartu saldo voucher deposit cashback topup mutasi', 'Gunakan Topup saat anggota menyetor dana baru, dan periksa tab Mutasi Voucher sebelum melakukan koreksi saldo.'],
+    ['penyesuaianSaldo', 'Opname / Penyesuaian Saldo Member & Audit Voucher', 'Menu Pelanggan -> Tab Saldo Voucher -> Tombol Penyesuaian Saldo', 'Saldo Menurut Sistem, Saldo Seharusnya, Baris Mutasi Selisih, dan Bukti Alasan', 'penyesuaian saldo opname voucher koreksi saldo salah topup selisih saldo', 'Penyesuaian tidak menimpa mutasi lama melainkan menambah satu baris mutasi koreksi disertai alasan bukti yang wajib diisi.'],
+    ['piutang', 'Piutang Pelanggan, Kasbon, Limit Kredit & Pelunasan', 'Menu Pelanggan / Piutang -> Tipe Member (Limit Utang) & Pembayaran Piutang', 'Batas Maksimal Piutang Member, Tagihan Kasbon, dan Bukti Pelunasan Cicilan', 'piutang hutang pelanggan kasbon kredit limit batas hutang cicilan jatuh tempo tipe member', 'Jika pembayaran kasbon/saldo ditolak, periksa pengaturan Cara Bayar yang Diizinkan dan Maksimal Boleh Utang pada Tipe Member.'],
+    ['diskon', 'Diskon Produk, Promosi Grup, Kuota & Pengendalian Margin', 'Menu Diskon & Promosi -> Aturan Periode, Produk Sasaran & Syarat Minimal', 'Skema Potongan Persen/Nominal, Cashback, Periode Aktif, dan Kuota Promo', 'diskon promo promosi potongan harga grosir bertingkat kuota margin voucher belanja', 'Jika potongan belum otomatis teraplikasi di keranjang, periksa periode tanggal/jam, cakupan outlet, minimal belanja, dan tipe pelanggan.'],
+    ['toko', 'Manajemen Multi-Toko / Outlet, Gudang & Perangkat', 'Bilah Pemilih Toko Atas & Menu Konfigurasi Toko / Outlet', 'Daftar Outlet Aktif, Cakupan Hak Akses Multi-Toko, dan Konfigurasi Lokal', 'toko outlet cabang gudang pindah toko multi toko alamat server konfigurasi', 'Pastikan outlet yang terpilih di bilah atas sudah sesuai lokasi fisik kasir sebelum membuka sesi kas dan memindai barang.'],
+    ['hakAkses', 'Login Akun POS, Grup Pengguna (Role) & Otorisasi Supervisor', 'Halaman Login POS & Menu Pengguna / Hak Akses Grup', 'Kredensial Kasir/Supervisor, Kewenangan Menu/Tombol, dan Log Kesalahan', 'login masuk password kata sandi akun hak akses role izin supervisor tombol hilang ditolak', 'Tombol aksi sensitif (hapus/batal/penyesuaian saldo) hanya tampil bagi peran yang diberi hak; gunakan akun masing-masing demi ketepatan audit.'],
+    ['jurnalAkuntansi', 'Jurnal Umum, Posting Penjualan/HPP & Bagan Akun (COA)', 'Menu Akuntansi -> Kode Akun (COA) / Posting Penjualan & HPP / Jurnal Umum', 'Bagan Akun, Jurnal Otomatis Penjualan/HPP, dan Jurnal Koreksi', 'akuntansi jurnal coa kode akun grup akun posting hpp debet kredit buku besar', 'Pastikan pemetaan akun kas/bank, pendapatan, persediaan, dan HPP sudah lengkap sebelum menjalankan posting periodik.'],
+    ['pajakVendor', 'Pembayaran Vendor, Transitori & Setoran Pajak (PPN/PPh/NTPN)', 'Menu Pengadaan -> Pembayaran Vendor & Menu Bayar Pajak (Terutang/Riwayat)', 'Tagihan Termin Vendor, Potongan PPh, PPN Masukan, dan Bukti Setor NTPN', 'pajak ppn pph ntpn dpp bayar vendor transitori setoran pajak bukti setor', 'Pajak menjadi terutang setelah pembayaran vendor disetujui; catat nomor NTPN dan tanggal setor resmi untuk pelunasan pajak.'],
+    ['laporan', 'Laporan Operasional, Grafik Dashboard, Ekspor XLSX & PDF', 'Menu Dashboard & Laporan-Laporan -> Pilih Filter Periode/Toko -> Ekspor', 'Kartu KPI Omzet, Laporan Mutasi Barang, Buku Piutang, dan Laporan Keuangan', 'laporan dashboard grafik omzet laba rugi neraca ekspor xlsx pdf rekap harian', 'Samakan filter tanggal, outlet, dan status dokumen saat membandingkan angka antar laporan atau mengekspor berkas XLSX/PDF.'],
+    ['apotikKantin', 'Layanan Khusus Unit Usaha Kantin, Koperasi & Apotik/Klinik', 'Menu Kasir Unit Usaha / Pesanan Meja / Resep & Racikan', 'Pesanan Meja/Bawa Pulang, Saldo Kartu Santri/Pegawai, dan Katalog Layanan', 'kantin ecanteen meja bawa pulang koperasi apotik resep obat klinik', 'Pastikan sinkronisasi katalog dan saldo kartu anggota aktif agar pelayanan antrean jam istirahat tetap cepat dan akurat.'],
+  ];
+
+  static const List<List<String>> _posIntentScenarios = <List<String>>[
+    ['CARA_PAKAI', 'Panduan Langkah Operasional', 'bagaimana cara langkah panduan alur prosedur memakai', 'Buka **{MENU}**, pastikan outlet aktif di bilah atas sudah benar, lalu kelola **{OBJEK}** sesuai urutan kerja standar.', 'Tekan tombol simpan/proses satu kali, tunggu indikator selesai, dan periksa pembaruan status pada daftar utama.'],
+    ['CEK_RINGKASAN', 'Pemeriksaan Data & Ringkasan Angka', 'cek lihat tampilkan berapa rincian status daftar rekap', 'Buka **{MENU}**, atur saringan tanggal dan outlet, lalu baca kartu ringkasan serta tabel rincian **{OBJEK}**.', 'Perhatikan indikator halaman tabel (paging) agar seluruh baris data terbaca secara menyeluruh.'],
+    ['INPUT_BARU', 'Pembuatan Transaksi / Data Baru', 'tambah buat input baru entri rekam catat', 'Pada **{MENU}**, cari terlebih dahulu agar tidak terjadi data ganda, lalu tekan **Tambah / Baru** untuk mencatat **{OBJEK}**.', 'Lengkapi seluruh kolom wajib dengan bukti fisik yang sah sebelum menyimpan dokumen.'],
+    ['KOREKSI_UBAH', 'Perubahan & Koreksi Data secara Audit-Safe', 'ubah edit ganti koreksi perbaiki salah input', 'Pilih baris **{OBJEK}** pada **{MENU}**, buka rinciannya, lalu gunakan tombol **Ubah** atau mekanisme dokumen koreksi resmi.', 'Dokumen yang sudah diposting tidak ditimpa diam-diam; gunakan retur/penyesuaian disertai alasan yang merujuk nomor bukti.'],
+    ['BATAL_RETUR', 'Pembatalan, Void & Retur Resmi', 'hapus batal batalkan void retur kembalikan', 'Telusuri dokumen asli **{OBJEK}** pada **{MENU}**, pilih tindakan **Retur / Batalkan**, dan isi alasan pembatalan.', 'Tinjau ringkasan dampak pada stok, kas, dan saldo anggota sebelum mengonfirmasi pembatalan.'],
+    ['DITOLAK_SYARAT', 'Mengatasi Penolakan Validasi / Limit / Syarat', 'ditolak terkunci tidak diizinkan limit kurang gagal syarat blokir', 'Periksa syarat penguncian **{OBJEK}** pada **{MENU}** (seperti status sesi kas, batas limit piutang, stok, atau metode bayar tipe member).', 'Selesaikan prasyarat yang tertahan atau minta otorisasi Supervisor/Admin sesuai aturan unit usaha.'],
+    ['HAK_AKSES', 'Mengatasi Tombol/Menu Tidak Tampil (Hak Akses)', 'tidak muncul hilang akses ditolak role izin kewenangan', 'Periksa peran grup pengguna akun yang sedang login saat mengakses **{MENU}** untuk tindakan pada **{OBJEK}**.', 'Minta Admin mengaktifkan hak spesifik pada Grup Pengguna lalu muat ulang sesi login aplikasi POS.'],
+    ['CETAK_STRUK_PDF', 'Pencetakan Struk Thermal & Dokumen PDF', 'cetak print struk pdf kertas printer pratinjau', 'Buka **{MENU}**, pilih dokumen **{OBJEK}**, lalu gunakan tombol **Cetak / Pratinjau PDF / Cetak Ulang**.', 'Periksa sambungan daya/kabel/Bluetooth printer serta ukuran kertas sebelum mencetak; jangan mengulang transaksi bayar hanya untuk cetak struk.'],
+    ['EKSPOR_IMPOR', 'Ekspor Laporan XLSX & Impor Template Excel', 'excel xlsx ekspor export impor import unduh template', 'Gunakan fasilitas **Ekspor XLSX** atau **Unduh Template -> Impor XLSX** pada toolbar **{MENU}** untuk data **{OBJEK}**.', 'Pastikan struktur kolom XLSX tetap asli dan periksa hasil pratinjau baris valid/selisih sebelum komit penyimpanan.'],
+    ['PERSETUJUAN', 'Persetujuan & Otorisasi Supervisor/Keuangan', 'setujui persetujuan otorisasi verifikasi supervisor sahkan', 'Pejabat berwenang meninjau draf **{OBJEK}** pada **{MENU}**, mencocokkan bukti pendukung, lalu menekan **Setujui**.', 'Dokumen yang telah disetujui otomatis memperbarui saldo stok, kewajiban pajak/vendor, atau buku akuntansi terkait.'],
+    ['FILTER_KOSONG', 'Mengatasi Data Kosong atau Tidak Ditemukan', 'kosong tidak ditemukan hilang filter cari pencarian', 'Pada **{MENU}**, periksa pilihan **Toko/Outlet**, rentang **Tanggal**, dan kata kunci pencarian **{OBJEK}**.', 'Bersihkan saringan satu per satu lalu tekan **Muat Ulang** sebelum menyimpulkan data belum tercatat.'],
+    ['NOTIFIKASI_ERROR', 'Penjelasan Pesan Notifikasi / Alert & Solusinya', 'notifikasi pesan peringatan alert error gagal maksud arti', 'Cermati pesan peringatan yang tampil saat memproses **{OBJEK}** pada **{MENU}** untuk menemukan validasi yang belum terpenuhi.', 'Perbaiki kolom/syarat yang disebutkan, periksa riwayat agar tidak terjadi entri ganda, atau salin Informasi Teknis bila perlu dilaporkan.'],
+    ['OFFLINE_SYNC', 'Penanganan Mode Offline & Sinkronisasi Server', 'offline sinyal internet putus sinkron antrean pending lambat', 'Amati lencana status jaringan dan antrean lokal **{OBJEK}** pada **{MENU}**, lalu jalankan **Sinkronkan** saat koneksi kembali.', 'Sistem menyimpan kode unik transaksi secara lokal sehingga pengiriman ulang bersifat idempoten (tidak menggandakan transaksi).'],
+    ['BARCODE_PERANGKAT', 'Pemindaian Barcode & Perangkat Keras Kasir', 'scanner scan barcode kamera bluetooth timbangan', 'Arahkan fokus kursor ke kotak pencarian **{MENU}** sebelum memindai barcode **{OBJEK}** menggunakan scanner atau kamera.', 'Jika label barcode rusak, cari menggunakan kode produk atau sebagian nama barang dan periksa satuan yang terpilih.'],
+    ['AUDIT_JEJAK', 'Penelusuran Riwayat Mutasi & Jejak Audit', 'riwayat histori mutasi audit siapa kapan selisih lacak', 'Buka tab **Riwayat / Mutasi / Audit** pada **{MENU}** untuk menelusuri kronologi perubahan **{OBJEK}**.', 'Setiap baris menampilkan waktu, pelaku, nilai sebelum/sesudah, serta alasan koreksi sebagai dasar rekonsiliasi yang adil.'],
+    ['TUTUP_REKONSILIASI', 'Rekonsiliasi Harian & Penutupan Shift', 'rekonsiliasi cocokkan tutup shift harian laporan kasir', 'Sebelum menutup shift pada **{MENU}**, pastikan seluruh antrean **{OBJEK}** telah tersinkron dan keranjang tertahan telah ditindaklanjuti.', 'Cocokkan rekap tunai dengan uang fisik laci serta rekap QRIS/transfer/saldo dengan mutasi sistem masing-masing.'],
+    ['MULTI_PLATFORM', 'Operasional Lintas Desktop, Android & Web JSP', 'desktop windows android tablet hp browser jsp layar', 'Data **{OBJEK}** pada **{MENU}** tersinkron lintas POS Desktop, POS Android, dan Web AIS dalam satu server basis data.', 'Pada Desktop manfaatkan pintasan tombol fungsi (F1–F9), sedangkan pada Android tutup papan ketik virtual setelah mengetik agar tombol aksi terlihat jelas.'],
+    ['KEAMANAN_SESI', 'Keamanan Akun, Perangkat Bersama & Pencegahan Salah Klik', 'aman keamanan logout keluar akun pin perangkat bersama', 'Gunakan akun pribadi saat mengelola **{OBJEK}** di **{MENU}** dan jangan meninggalkan perangkat terbuka tanpa pengawasan.', 'Selalu lakukan **Logout** seusai tutup sesi kas agar transaksi shift berikutnya tercatat pada kasir yang benar.'],
+  ];
+
+  static const List<List<String>> _posRolePerspectives = <List<String>>[
+    ['KASIR', 'Kasir Operasional', 'Fokuskan ketelitian pada outlet aktif, sesi kas terbuka, pemindaian item keranjang, konfirmasi metode bayar, dan penyerahan struk.'],
+    ['SUPERVISOR', 'Supervisor / Kepala Toko', 'Pastikan verifikasi bukti fisik sebelum menyetujui retur, pembatalan, penutupan sesi kas menggantung, atau penyesuaian selisih.'],
+    ['PETUGAS_STOK', 'Petugas Gudang & Persediaan', 'Jaga ketepatan dokumen penerimaan kulakan, mutasi antar cabang, pemeriksaan tanggal kedaluwarsa, dan pelaksanaan stok opname terjadwal.'],
+    ['KEUANGAN_AKUNTANSI', 'Bagian Keuangan & Akuntansi', 'Awasi rekonsiliasi setoran kas/non-tunai harian, pelunasan vendor & pajak NTPN, opname saldo deposit anggota, serta keseimbangan jurnal.'],
+    ['PENGADAAN', 'Bagian Pengadaan (Purchasing)', 'Pantau daftar barang di bawah stok minimum, tindak lanjuti pesanan PO yang belum datang (BAST), dan pastikan harga beli terkini.'],
+    ['ADMIN_OWNER', 'Administrator / Pemilik Unit Usaha', 'Kelola pengaturan multi-outlet, kewenangan grup pengguna, skema tipe member, promosi margin sehat, serta evaluasi KPI dashboard.'],
+    ['OPERATOR_KANTIN', 'Operator Kantin / Koperasi', 'Optimalkan pelayanan cepat berbasis scan kartu/QR anggota dan pantau pesanan daring yang masuk pada antrean aktif.'],
+    ['MEMBER_SANTRI', 'Pelanggan / Member / Santri', 'Periksa kecukupan saldo voucher/deposit, batas belanja harian kartu, serta riwayat mutasi pembayaran non-tunai secara berkala.'],
+  ];
+
+  static const List<List<String>> _posSurfaceContexts = <List<String>>[
+    ['kasir', 'Layar Kasir POS Utama', 'Mendukung pemindaian cepat barcode, pintasan keyboard Desktop, keranjang tertahan, dan multi-metode pembayaran.'],
+    ['ringkasan', 'Layar Dashboard & KPI Bisnis', 'Menampilkan kartu indikator omzet, grafik tren penjualan, peringkat produk, serta peringatan operasional.'],
+    ['pesanan', 'Layar Antrean Pesanan & Sinkronisasi', 'Memantau pesanan daring masuk, keranjang tertahan, serta status pengiriman antrean transaksi offline.'],
+    ['produk', 'Layar Katalog & Master Produk', 'Mengelola atribut barang, foto, multi-satuan, harga bertingkat, dan pratinjau impor massal XLSX.'],
+    ['jenisProduk', 'Layar Kategori / Jenis Produk', 'Menata pengelompokan katalog agar pencarian kasir dan pengelompokan laporan lebih terstruktur.'],
+    ['kulakan', 'Layar Faktur Kulakan & Pembelian', 'Mencatat penerimaan barang pemasok untuk memperbarui stok gudang dan harga pokok secara serentak.'],
+    ['opname', 'Layar Stok Opname Persediaan', 'Membandingkan stok tercatat sistem dengan hasil hitung fisik beserta pencetakan berita acara selisih.'],
+    ['mutasi', 'Layar Mutasi Stok Antar Outlet', 'Mengendalikan perpindahan persediaan dari gudang/toko asal ke cabang tujuan dalam satu referensi dokumen.'],
+    ['anggota', 'Layar Pelanggan, Member & Saldo Voucher', 'Mengelola profil anggota, topup saldo, mutasi voucher, penyesuaian saldo ber-audit, dan limit piutang.'],
+    ['diskon', 'Layar Diskon & Promosi Terjadwal', 'Mengatur potongan otomatis maupun manual beserta masa berlaku, kuota, dan cakupan produk/outlet.'],
+    ['sesiKas', 'Dialog Sesi Kas & Rekonsiliasi Shift', 'Mengikat sesi kerja kasir per perangkat dari pencatatan modal awal hingga pencocokan kas fisik akhir shift.'],
+    ['jurnalUmum', 'Layar Jurnal & Posting Akuntansi', 'Menghubungkan transaksi operasional POS ke bagan akun (COA), posting HPP/penjualan, dan jurnal koreksi.'],
+    ['laporanKeuangan', 'Layar Laporan Operasional & Keuangan', 'Menyediakan saringan periode/toko dengan dukungan pratinjau cetak PDF dan ekspor Excel XLSX utuh.'],
+    ['pengadaanBdp', 'Layar Pengadaan & Barang Dalam Proses', 'Memantau penerimaan BAST yang sudah/belum disalin ke kulakan serta pesanan vendor yang belum tiba.'],
+    ['pengadaanPajak', 'Layar Setoran Pajak Vendor (PPN/PPh)', 'Mencatat pelunasan pajak terutang berdasarkan persetujuan bayar vendor lengkap dengan nomor NTPN.'],
+    ['toko', 'Pengaturan Multi-Outlet & Server', 'Menentukan outlet aktif, parameter printer perangkat, serta sambungan alamat server sinkronisasi.'],
+    ['pengguna', 'Pengaturan Pengguna & Hak Akses Grup', 'Mengatur kewenangan tampil/tambah/ubah/hapus/setujui per peran demi pengendalian internal toko.'],
+    ['androidPos', 'Antarmuka POS Mobile / Tablet Android', 'Tata letak sentuh ramah layar bergerak dengan dukungan pemindai kamera/Bluetooth dan printer portabel.'],
+    ['desktopPos', 'Antarmuka POS Desktop Windows', 'Tata letak layar lebar dua panel dengan dukungan pintasan F1–F9, laci kas RJ11, dan layar pelanggan kedua.'],
+    ['notifikasi', 'Popup Bantuan Kontekstual Notifikasi POS', 'Menjelaskan arti pesan peringatan/galat yang baru muncul beserta langkah aman penanganannya.'],
+  ];
 
   /// Membuka popup "Operator Sistem" dengan isi notifikasi/alert/error.
   /// Bila panel FAB utama pada [AppShell] sedang aktif di rute paling atas
@@ -383,7 +721,9 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
       ' | Status Jaringan=${StatusJaringan.instance.terakhir.status.name}',
     );
     try {
-      final sesiKas = await CoreDb.instance.sesiKasAktif();
+      final sesiKas = await CoreDb.instance
+          .sesiKasAktif()
+          .timeout(const Duration(milliseconds: 250));
       if (sesiKas != null) {
         baris.add(
           '- Sesi Kas Lokal Aktif (SQLite): Kode=${sesiKas['kode'] ?? "-"}'
@@ -396,7 +736,9 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
       }
     } catch (_) {}
     try {
-      final pending = await CoreDb.instance.ringkasanStatusTransaksiPending();
+      final pending = await CoreDb.instance
+          .ringkasanStatusTransaksiPending()
+          .timeout(const Duration(milliseconds: 250));
       if (pending.isNotEmpty) {
         final entri =
             pending.entries.map((e) => '${e.key}=${e.value}').join(', ');
@@ -404,16 +746,19 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
       }
     } catch (_) {}
     try {
-      final jmlProduk =
-          await CoreDb.instance.jumlahProdukCache(tokoId: idToko);
+      final jmlProduk = await CoreDb.instance
+          .jumlahProdukCache(tokoId: idToko)
+          .timeout(const Duration(milliseconds: 250));
       baris.add('- Jumlah Produk di Cache Lokal POS: $jmlProduk produk');
       final kataKunci = _ekstrakKataKunciProduk(pesan);
       if (kataKunci.isNotEmpty) {
-        final cocok = await CoreDb.instance.produkCache(
-          keyword: kataKunci,
-          tokoId: idToko,
-          limit: 8,
-        );
+        final cocok = await CoreDb.instance
+            .produkCache(
+              keyword: kataKunci,
+              tokoId: idToko,
+              limit: 8,
+            )
+            .timeout(const Duration(milliseconds: 250));
         if (cocok.isNotEmpty) {
           baris.add(
               "- Produk Cache Lokal POS yang cocok dengan '$kataKunci':");
@@ -489,11 +834,29 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
       setState(() {
         _kontrol.text = bersih;
         _pesan.add(_SbPesan(dariBot: false, teks: bersih));
-        _pesan.add(const _SbPesan(
+      });
+      _gulirKeBawah();
+      await SiapBantuFab._pastikanCacheLokalTermuat();
+      final faktaLokal = await _kumpulkanFaktaLokalReadOnly(bersih);
+      final jawabanLokal = SiapBantuFab.jawabDariDatabaseJawabanLokal(
+        bersih,
+        faktaLokal: faktaLokal,
+        menuId: widget.menuId,
+        judulHalaman: widget.judul,
+        peranPengguna: Sesi.instance.isAdmin
+            ? 'admin'
+            : (Sesi.instance.supervisorPedagang ? 'supervisor' : 'kasir'),
+      );
+      if (!mounted) return;
+      setState(() {
+        _followUps = SiapBantuFab.susunPertanyaanLanjutanTerkaitMinLima(
+          bersih,
+          balasanAi: jawabanLokal,
+        );
+        _pesan.add(_SbPesan(
           dariBot: true,
-          teks: 'Pertanyaan notifikasi sudah dimuat ke *Operator Sistem*. '
-              'Pastikan alamat server sudah tersambung pada Pengaturan Server '
-              'untuk menerima jawaban berbasis Data Riil Database.',
+          teks: jawabanLokal,
+          liveDb: faktaLokal.isNotEmpty,
         ));
       });
       _gulirKeBawah();
@@ -564,10 +927,38 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
   }
 
   Future<void> _kirim(String teks) async {
+    await SiapBantuFab._pastikanCacheLokalTermuat();
     final pesan = teks.trim();
     if ((pesan.isEmpty && _gambarBase64.isEmpty) || _mengirim) return;
     final uri = _uriAsisten();
-    if (uri == null) return;
+    if (uri == null) {
+      final faktaLokal = await _kumpulkanFaktaLokalReadOnly(pesan);
+      final jawabanLokal = SiapBantuFab.jawabDariDatabaseJawabanLokal(
+        pesan,
+        faktaLokal: faktaLokal,
+        menuId: widget.menuId,
+        judulHalaman: widget.judul,
+        peranPengguna: Sesi.instance.isAdmin
+            ? 'admin'
+            : (Sesi.instance.supervisorPedagang ? 'supervisor' : 'kasir'),
+      );
+      if (!mounted) return;
+      setState(() {
+        _kontrol.clear();
+        _pesan.add(_SbPesan(dariBot: false, teks: pesan));
+        _followUps = SiapBantuFab.susunPertanyaanLanjutanTerkaitMinLima(
+          pesan,
+          balasanAi: jawabanLokal,
+        );
+        _pesan.add(_SbPesan(
+          dariBot: true,
+          teks: jawabanLokal,
+          liveDb: faktaLokal.isNotEmpty,
+        ));
+      });
+      _gulirKeBawah();
+      return;
+    }
 
     final kirimGambar = _gambarBase64;
     final labelUser = pesan.isNotEmpty
@@ -641,9 +1032,25 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
           }
         }
       }
-      if (balasan == null || balasan.isEmpty) {
-        balasan = 'Maaf, saya belum bisa menjawab pertanyaan itu. '
-            'Silakan buka menu Bantuan untuk panduan lengkap.';
+      final balasanValid = balasan != null &&
+          balasan.isNotEmpty &&
+          !balasan.toLowerCase().contains(
+              'segera menindaklanjuti langsung pada jendela percakapan ini') &&
+          !balasan.toLowerCase().contains('belum bisa menjawab pertanyaan itu');
+      if (balasanValid) {
+        unawaited(SiapBantuFab.simpanJawabanTerverifikasiKeCacheLokal(
+            pesan, balasan));
+      } else {
+        liveDb = faktaLokal.isNotEmpty;
+        balasan = SiapBantuFab.jawabDariDatabaseJawabanLokal(
+          pesan,
+          faktaLokal: faktaLokal,
+          menuId: widget.menuId,
+          judulHalaman: widget.judul,
+          peranPengguna: Sesi.instance.isAdmin
+            ? 'admin'
+            : (Sesi.instance.supervisorPedagang ? 'supervisor' : 'kasir'),
+        );
       }
       if (!mounted) return;
       setState(() {
@@ -657,13 +1064,30 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
       });
       _gulirKeBawah();
     } catch (_) {
+      String faktaFallback = '';
+      try {
+        faktaFallback = await _kumpulkanFaktaLokalReadOnly(pesan);
+      } catch (_) {}
+      final jawabanLokal = SiapBantuFab.jawabDariDatabaseJawabanLokal(
+        pesan,
+        faktaLokal: faktaFallback,
+        menuId: widget.menuId,
+        judulHalaman: widget.judul,
+        peranPengguna: Sesi.instance.isAdmin
+            ? 'admin'
+            : (Sesi.instance.supervisorPedagang ? 'supervisor' : 'kasir'),
+      );
       if (!mounted) return;
       setState(() {
         _mengirim = false;
-        _pesan.add(const _SbPesan(
+        _followUps = SiapBantuFab.susunPertanyaanLanjutanTerkaitMinLima(
+          pesan,
+          balasanAi: jawabanLokal,
+        );
+        _pesan.add(_SbPesan(
           dariBot: true,
-          teks: 'Maaf, jaringan sedang sibuk atau server belum bisa dihubungi. '
-              'Silakan coba kirim ulang beberapa saat lagi.',
+          teks: jawabanLokal,
+          liveDb: faktaFallback.isNotEmpty,
         ));
       });
       _gulirKeBawah();

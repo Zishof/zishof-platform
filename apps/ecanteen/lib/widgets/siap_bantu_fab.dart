@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/keranjang.dart';
 import '../services/server_config.dart';
@@ -45,6 +46,234 @@ class SiapBantuFab extends StatefulWidget {
     return 'Mohon jelaskan maksud notifikasi/pesan berikut pada aplikasi kantin ini dan langkah yang harus saya lakukan:\n'
         '${j.isNotEmpty ? "[$j] " : ""}$p';
   }
+
+  static const String _prefsCacheKey = 'ecanteen_operator_answer_kb_v1';
+  static final Map<String, String> _memCache = <String, String>{};
+  static bool _prefsLoaded = false;
+
+  /// Kapasitas total variasi jawaban lokal offline eCanteen (>= 57.600 variasi):
+  /// 16 Modul Kantin/POS x 18 Skenario Maksud x 10 Peran Pengguna x 20 Konteks Layar = 57.600.
+  static int hitungKapasitasVariasiJawabanLokal() =>
+      _kantinModules.length *
+      _kantinIntents.length *
+      _kantinRoles.length *
+      _kantinContexts.length;
+
+  static String _normKb(String s) => s
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-z0-9 ]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  static Future<void> _pastikanCacheTermuat() async {
+    if (_prefsLoaded) return;
+    _prefsLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance()
+          .timeout(const Duration(milliseconds: 200));
+      final raw = prefs.getString(_prefsCacheKey);
+      if (raw != null && raw.isNotEmpty) {
+        final dec = jsonDecode(raw);
+        if (dec is Map) {
+          dec.forEach((k, v) {
+            if (k is String && v is String) _memCache[k] = v;
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> _simpanKeCacheLokal(String tanya, String jawab) async {
+    final q = tanya.trim();
+    var a = jawab.trim();
+    if (q.length < 15 || q.length > 220 || a.length < 160) return;
+    if (q.contains('Mohon jelaskan maksud notifikasi/pesan berikut')) return;
+    if (RegExp(r'\b\d{6,}\b').hasMatch(q)) return;
+    if (a.contains('DATA RIIL') || a.contains('Data Riil')) {
+      final parts = a.split('\n---\n');
+      if (parts.length == 2 && parts[1].trim().length >= 140) {
+        a = parts[1].trim();
+      } else {
+        return;
+      }
+    }
+    if (RegExp(r'\b\d{8,}\b').hasMatch(a)) return;
+    final n = _normKb(q);
+    if (n.length < 10) return;
+    _memCache[n] = a;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final map = Map<String, String>.from(_memCache);
+      while (map.length > 80) {
+        map.remove(map.keys.first);
+      }
+      await prefs.setString(_prefsCacheKey, jsonEncode(map));
+    } catch (_) {}
+  }
+
+  static String jawabDariDatabaseJawabanLokal(
+    String pertanyaan, {
+    String faktaLokal = '',
+    String judulHalaman = 'eCanteen',
+  }) {
+    final normQ = _normKb(pertanyaan);
+    final buf = StringBuffer();
+    if (faktaLokal.trim().isNotEmpty) {
+      buf.writeln('### Ringkasan Data Akun & Keranjang eCanteen (Read-Only)');
+      buf.writeln(faktaLokal.trim());
+      buf.writeln('\n---\n');
+    }
+    final cached = _memCache[normQ];
+    if (cached != null && cached.trim().isNotEmpty) {
+      buf.writeln(cached.trim());
+      return buf.toString().trim();
+    }
+
+    final normAll = _normKb('$pertanyaan $judulHalaman');
+    final tokens = normAll.split(' ').where((w) => w.length >= 3).toSet();
+
+    int mIdx = 0;
+    int bestM = -1;
+    for (int i = 0; i < _kantinModules.length; i++) {
+      int sc = 0;
+      for (final kw in _kantinModules[i][3].split(' ')) {
+        if (tokens.contains(kw)) sc += 14;
+      }
+      if (sc > bestM) {
+        bestM = sc;
+        mIdx = i;
+      }
+    }
+    final mod = _kantinModules[mIdx];
+
+    int iIdx = 0;
+    if (pertanyaan.contains('Mohon jelaskan maksud notifikasi/pesan berikut')) {
+      iIdx = 11;
+    } else {
+      int bestI = 0;
+      for (int i = 0; i < _kantinIntents.length; i++) {
+        int sc = 0;
+        for (final kw in _kantinIntents[i][2].split(' ')) {
+          if (tokens.contains(kw)) sc += 14;
+        }
+        if (sc > bestI) {
+          bestI = sc;
+          iIdx = i;
+        }
+      }
+    }
+    final intent = _kantinIntents[iIdx];
+
+    int rIdx = 0;
+    for (int i = 0; i < _kantinRoles.length; i++) {
+      if (normAll.contains(_kantinRoles[i][0].toLowerCase())) {
+        rIdx = i;
+        break;
+      }
+    }
+    final role = _kantinRoles[rIdx];
+
+    int cIdx = pertanyaan.contains('Mohon jelaskan maksud notifikasi') ? 19 : 0;
+    for (int i = 0; i < _kantinContexts.length && cIdx == 0; i++) {
+      if (judulHalaman
+          .toLowerCase()
+          .contains(_kantinContexts[i][0].toLowerCase())) {
+        cIdx = i;
+      }
+    }
+    final ctx = _kantinContexts[cIdx];
+
+    final varNo = (((mIdx * _kantinIntents.length + iIdx) *
+                    _kantinRoles.length +
+                rIdx) *
+            _kantinContexts.length +
+        cIdx) +
+        1;
+
+    buf.writeln('### ${intent[1]} — ${mod[1]}');
+    buf.writeln('1. **Langkah di Aplikasi**: ${intent[3]} pada **${mod[2]}**.');
+    buf.writeln('2. **Ketentuan Layanan**: ${mod[4]}');
+    buf.writeln('3. **Panduan Pengguna (${role[1]})**: ${role[2]}');
+    buf.writeln(
+        '4. **Konteks Layar (${ctx[1]})**: ${ctx[2]} *(Ref. KB Lokal eCanteen #$varNo)*');
+    return buf.toString().trim();
+  }
+
+  static const List<List<String>> _kantinModules = <List<String>>[
+    ['SALDO', 'Saldo Kartu Member / Santri & Cashback', 'Beranda / Dompet Saldo eCanteen', 'saldo kartu uang saku cashback mengendap minimal', 'Pastikan sisa saldo efektif di atas batas minimal mengendap sebelum melakukan pembayaran pesanan.'],
+    ['TOPUP', 'Topup Saldo via Virtual Account & QRIS', 'Menu Topup Saldo -> Pilih Nominal & Kanal VA/QRIS', 'topup isi saldo virtual account va qris transfer biaya admin', 'Bayar tagihan Topup dengan nominal persis sesuai kode VA/QRIS agar saldo bertambah otomatis dalam hitungan detik.'],
+    ['PESAN_MENU', 'Pemesanan Makanan, Minuman & Stok Gerai', 'Katalog Menu Gerai -> Pilih Item -> Tambah ke Keranjang', 'menu makanan minuman gerai warung stok habis pilih', 'Pilih gerai/kantin aktif dan periksa ketersediaan porsi serta catatan khusus sebelum mengirim pesanan.'],
+    ['KERANJANG', 'Keranjang Belanja, Nomor Meja & Bawa Pulang', 'Layar Keranjang -> Pilih Makan di Tempat (Meja) / Bawa Pulang', 'keranjang meja makan tempat bawa pulang bungkus kuantitas', 'Periksa kembali jumlah porsi, pilihan nomor meja atau bawa pulang, serta grand total sebelum konfirmasi bayar.'],
+    ['BAYAR_QR', 'Pembayaran QR / Potong Saldo & PIN Transaksi', 'Checkout Keranjang / Scan QR Bayar -> Konfirmasi PIN', 'bayar qr scan pin potong saldo konfirmasi gagal bayar', 'Gunakan PIN transaksi pribadi Anda dan tekan tombol Bayar satu kali untuk menghindari pendebitan ganda.'],
+    ['STATUS_PESANAN', 'Pelacakan Status Pesanan Aktif & Pengambilan', 'Menu Pesanan Saya -> Status Menunggu / Diproses / Siap Diambil', 'pesanan status antrean dimasak diproses siap diambil selesai', 'Pantau perubahan status pesanan dari gerai hingga muncul tanda Siap Diambil sebelum menuju loket pengambilan.'],
+    ['BATAL_PESANAN', 'Pembatalan Pesanan & Pengembalian Saldo', 'Menu Pesanan Saya -> Detail Pesanan -> Batalkan Pesanan', 'batal batalkan refund kembali saldo salah pesan', 'Pesanan yang masih berstatus Menunggu/Belum Diproses pedagang dapat dibatalkan dan saldo otomatis kembali ke akun.'],
+    ['RIWAYAT_MUTASI', 'Riwayat Transaksi Belanja & Buku Mutasi Saldo', 'Menu Riwayat & Mutasi Saldo -> Filter Tanggal', 'riwayat histori mutasi belanja pengeluaran pemasukan struk', 'Seluruh penambahan Topup, pemakaian belanja, cashback, maupun penyesuaian tercatat transparan per tanggal dan jam.'],
+    ['LIMIT_HARIAN', 'Batas Maksimal Belanja Harian Kartu Santri', 'Profil Akun / Pengaturan Limit Belanja Harian', 'limit batas maksimal harian jajan santri tertahan', 'Apabila transaksi melebihi batas jajan harian yang ditetapkan orang tua/pondok, transaksi otomatis ditahan demi pengendalian uang saku.'],
+    ['PROMO_VOUCHER', 'Voucher Diskon, Harga Paket & Cashback Member', 'Keranjang Belanja -> Pilih Promo / Voucher Aktif', 'promo diskon voucher potongan hemat paket', 'Periksa masa berlaku, minimal pembelian, dan gerai sasaran agar potongan voucher teraplikasi otomatis pada total akhir.'],
+    ['LOGIN_AKUN', 'Login Aplikasi, Kata Sandi & Keamanan Akun', 'Halaman Masuk eCanteen -> Username/Kode Member & Sandi', 'login masuk logout keluar password kata sandi akun terkunci', 'Pastikan alamat server institusi sudah benar dan jangan membagikan kata sandi atau PIN kartu kepada orang lain.'],
+    ['PIN_KARTU', 'Pengaturan PIN Pembayaran & Pemblokiran Kartu Hilang', 'Menu Profil -> Keamanan PIN / Lapor Kartu Hilang', 'pin ganti pin lupa pin kartu hilang blokir rfid', 'Segera ubah PIN atau minta admin koperasi/pondok memblokir sementara kartu fisik bila kartu santri/member hilang.'],
+    ['ORANG_TUA', 'Pemantauan Saldo & Jajan Anak oleh Orang Tua', 'Portal / Mobile Orang Tua -> Menu Kantin & Uang Saku', 'orang tua wali pantau anak santri siswa jajan kiriman', 'Orang tua dapat melakukan Topup dari jarak jauh sekaligus memantau rincian menu yang dibeli putra-putrinya setiap hari.'],
+    ['GERAI_PEDAGANG', 'Daftar Gerai Kantin, Jam Buka & Koperasi', 'Daftar Gerai / Toko Aktif pada Beranda eCanteen', 'gerai toko kantin koperasi jam buka tutup istirahat', 'Pemesanan daring hanya tersedia pada gerai yang sedang berstatus Buka pada jam operasional aktif.'],
+    ['KONEKSI_SERVER', 'Pengaturan Alamat Server & Sinkronisasi Jaringan', 'Ikon Pengaturan Server -> Host/URL Server Institusi', 'server koneksi jaringan lambat offline sinyal gagal muat', 'Jika daftar menu belum termuat karena sinyal lemah, tarik layar untuk menyegarkan dan periksa riwayat pesanan sebelum mengulang bayar.'],
+    ['STRUK_BUKTI', 'Bukti Pembayaran Digital & Konfirmasi Kasir', 'Detail Transaksi -> Tampilkan Struk Digital & Kode Nota', 'struk nota bukti bayar kode transaksi kasir', 'Tunjukkan nomor nota digital pada detail pesanan kepada petugas gerai saat mengambil pesanan.'],
+  ];
+
+  static const List<List<String>> _kantinIntents = <List<String>>[
+    ['CARA', 'Panduan Penggunaan Layanan', 'bagaimana cara langkah panduan memakai', 'Buka fitur terkait dan ikuti petunjuk layar secara berurutan'],
+    ['CEK', 'Pemeriksaan Saldo & Status Terkini', 'cek lihat berapa sisa status tampilkan', 'Periksa angka ringkasan terbaru dan tarik layar untuk menyegarkan data'],
+    ['PESAN', 'Pembuatan Pesanan / Pengajuan Baru', 'pesan buat tambah beli topup isi', 'Pilih item atau nominal yang sesuai lalu konfirmasi satu kali'],
+    ['UBAH', 'Perubahan Pilihan atau Pengaturan', 'ubah ganti atur perbarui edit', 'Sesuaikan pilihan sebelum pesanan dikunci atau melalui menu pengaturan profil'],
+    ['BATAL', 'Pembatalan & Pengembalian Saldo', 'batal batalkan hapus refund kembali', 'Gunakan tombol Batalkan selama pesanan belum diproses oleh gerai'],
+    ['DITOLAK', 'Mengatasi Pembayaran / Transaksi Tertahan', 'ditolak gagal kurang limit terkunci blokir', 'Periksa kecukupan saldo efektif, batas belanja harian, serta status aktif kartu'],
+    ['AKSES', 'Mengatasi Kendala Login & Hak Akses', 'login password lupa pin akses keluar', 'Pastikan kredensial benar atau hubungi admin unit usaha untuk reset PIN/sandi'],
+    ['BUKTI', 'Pemeriksaan Nota & Bukti Transaksi', 'struk nota bukti kwitansi cetak', 'Buka rincian transaksi pada menu Riwayat untuk menampilkan bukti digital resmi'],
+    ['REKAP', 'Rekapitulasi Pengeluaran Mingguan/Bulanan', 'rekap total pengeluaran riwayat bulan minggu', 'Saring daftar mutasi berdasarkan rentang tanggal untuk melihat total belanja'],
+    ['VERIFIKASI', 'Verifikasi Pembayaran Topup Otomatis', 'verifikasi belum masuk tunggu proses callback', 'Pastikan nominal transfer persis sesuai tagihan VA/QRIS lalu segarkan halaman saldo'],
+    ['KOSONG', 'Mengatasi Menu Kosong atau Gerai Tutup', 'kosong tidak tampil tutup habis cari', 'Lepaskan filter kategori atau pilih gerai kantin lain yang sedang buka'],
+    ['NOTIFIKASI', 'Penjelasan Pesan Notifikasi & Tindak Lanjut', 'notifikasi pesan peringatan alert error maksud', 'Perhatikan informasi pada pesan peringatan dan perbaiki syarat yang diminta'],
+    ['JARINGAN', 'Penanganan Jaringan Lambat & Pencegahan Bayar Ganda', 'lambat sinyal putus offline ulang pending', 'Jangan menekan Bayar berulang; cek menu Pesanan/Riwayat lebih dulu saat sinyal pulih'],
+    ['SCAN_QR', 'Pemindaian Kode QR Meja / Kasir', 'scan qr kamera kode meja barcode', 'Izinkan akses kamera dan arahkan tepat ke kode QR gerai atau nomor meja'],
+    ['AUDIT', 'Penelusuran Selisih Mutasi Saldo', 'selisih mutasi potong kenapa berkurang lacak', 'Telusuri baris demi baris pada Buku Mutasi Saldo lengkap dengan kode referensinya'],
+    ['JAM_LAYANAN', 'Ketentuan Jam Operasional & Pre-Order', 'jam buka tutup istirahat batas waktu', 'Pesan pada jam layanan aktif gerai agar pesanan langsung masuk ke antrean dapur'],
+    ['PERANGKAT', 'Penggunaan di Ponsel & Kiosk Kantin', 'hp android ios kiosk tablet layar', 'Gunakan versi aplikasi terbaru dan jaga kerahasiaan sesi akun pada perangkat bersama'],
+    ['KEAMANAN', 'Keamanan Saldo, PIN & Kartu Fisik', 'aman keamanan rahasia hilang curi pin', 'Aktifkan PIN transaksi dan segera laporkan bila kartu fisik anggota hilang'],
+  ];
+
+  static const List<List<String>> _kantinRoles = <List<String>>[
+    ['santri', 'Santri Pondok', 'Perhatikan batas belanja harian kartu santri dan pastikan pesanan diambil tepat pada jam istirahat.'],
+    ['siswa', 'Siswa Sekolah', 'Gunakan saldo non-tunai kartu pelajar untuk mempercepat antrean kantin tanpa uang kembalian.'],
+    ['mahasiswa', 'Mahasiswa', 'Manfaatkan pemesanan menu melalui aplikasi agar tidak perlu mengantre panjang di loket gerai.'],
+    ['orang', 'Orang Tua / Wali', 'Pantau riwayat gizi/belanja harian anak dan lakukan Topup VA/QRIS kapan saja secara instan.'],
+    ['pegawai', 'Dosen / Guru / Pegawai', 'Nikmati kemudahan transaksi non-tunai dan rekap pengeluaran kantin/koperasi yang rapi.'],
+    ['pedagang', 'Mitra Pedagang Gerai', 'Perbarui status ketersediaan stok menu dan segera proses antrean pesanan yang masuk.'],
+    ['kasir', 'Kasir Kantin / Koperasi', 'Cocokkan kode nota digital pelanggan atau pindai kartu anggota dengan teliti.'],
+    ['supervisor', 'Pengelola Koperasi / Unit Usaha', 'Pantau kelancaran rekonsiliasi saldo deposit anggota dan penyelesaian hak bagi hasil gerai.'],
+    ['bendahara', 'Bendahara / Keuangan', 'Pastikan kecocokan mutasi Topup payment gateway dengan buku besar titipan saldo anggota.'],
+    ['tamu', 'Pengunjung / Member Umum', 'Pastikan akun member Anda aktif dan saldo mencukupi sebelum memesan di gerai non-tunai.'],
+  ];
+
+  static const List<List<String>> _kantinContexts = <List<String>>[
+    ['beranda', 'Beranda eCanteen', 'Menampilkan ringkasan saldo aktif, promo, dan daftar gerai kantin yang sedang buka.'],
+    ['menu', 'Katalog Menu Makanan & Minuman', 'Menyajikan pilihan menu per gerai beserta harga, foto, dan ketersediaan porsi.'],
+    ['keranjang', 'Keranjang Belanja Aktif', 'Mengatur jumlah item, catatan pesanan, pilihan nomor meja, atau bungkus bawa pulang.'],
+    ['pesanan', 'Daftar Pesanan Aktif', 'Memantau progres penyiapan makanan dari gerai secara waktu nyata.'],
+    ['saldo', 'Dompet Saldo & Cashback', 'Menampilkan saldo efektif, minimal saldo mengendap, serta poin/cashback member.'],
+    ['topup', 'Halaman Topup Saldo Online', 'Menerbitkan nomor Virtual Account dan kode QRIS resmi untuk pengisian saldo otomatis.'],
+    ['riwayat', 'Riwayat Belanja & Nota Digital', 'Menyimpan seluruh arsip struk pembelanjaan yang telah selesai.'],
+    ['mutasi', 'Buku Mutasi Deposit/Voucher', 'Menampilkan rincian arus masuk Topup dan arus keluar pemakaian saldo secara kronologis.'],
+    ['qr', 'Pemindai QR Pembayaran & Meja', 'Memindai QR meja makan di tempat atau QR pembayaran langsung di kasir gerai.'],
+    ['profil', 'Profil Member & Keamanan PIN', 'Mengelola informasi akun, penggantian kata sandi/PIN, dan pengaturan keluar akun.'],
+    ['gerai', 'Halaman Detail Gerai Kantin', 'Menampilkan jam operasional, kategori sajian, dan menu unggulan masing-masing gerai.'],
+    ['promo', 'Halaman Voucher & Diskon', 'Menampilkan daftar potongan harga dan syarat minimal belanja yang sedang berlaku.'],
+    ['meja', 'Pemilihan Meja Makan di Tempat', 'Memastikan pengantaran atau penyiapan pesanan tercatat tepat pada nomor meja Anda.'],
+    ['bawaPulang', 'Mode Pesanan Bawa Pulang', 'Menandai pesanan agar dikemas praktis untuk dibawa pulang oleh pemesan.'],
+    ['koperasi', 'Katalog Toko & Koperasi', 'Melayani pembelian perlengkapan belajar/kebutuhan harian selain makanan siap saji.'],
+    ['limit', 'Informasi Limit Belanja Harian', 'Menampilkan sisa kuota pemakaian saldo harian sesuai pengaturan kartu santri/siswa.'],
+    ['bantuan', 'Panel Operator Sistem Siap Bantu', 'Menjawab pertanyaan operasional kantin disertai ringkasan data saldo dan keranjang aktif.'],
+    ['server', 'Pengaturan Koneksi Server', 'Menghubungkan aplikasi eCanteen ke alamat server resmi sekolah/kampus/pesantren.'],
+    ['login', 'Halaman Masuk eCanteen', 'Gerbang autentikasi anggota kantin menggunakan akun resmi institusi.'],
+    ['notifikasi', 'Popup Bantuan Notifikasi eCanteen', 'Menjelaskan arti pesan peringatan transaksi kantin beserta langkah solusinya.'],
+  ];
 
   static void tanyaNotifikasi(
     BuildContext? context, {
@@ -243,15 +472,25 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
       setState(() {
         _kontrol.text = bersih;
         _pesan.add(_SbPesan(dariBot: false, teks: bersih));
-        _pesan.add(const _SbPesan(
-          dariBot: true,
-          teks: 'Pertanyaan notifikasi sudah dimuat ke *Operator Sistem*. '
-              'Pastikan alamat server sudah diatur untuk menerima jawaban berbasis Data Riil Database.',
-        ));
+      });
+      _gulirKeBawah();
+      await SiapBantuFab._pastikanCacheTermuat();
+      final fakta = _bangunFaktaLokalKantinReadOnly();
+      final jawabLokal = SiapBantuFab.jawabDariDatabaseJawabanLokal(
+        bersih,
+        faktaLokal: fakta,
+        judulHalaman: widget.judul,
+      );
+      if (!mounted) return;
+      setState(() {
+        _followUps = _lengkapiPertanyaanLanjutanMinLima(
+            bersih, const <String>[], jawabLokal);
+        _pesan.add(_SbPesan(dariBot: true, teks: jawabLokal, liveDb: true));
       });
       _gulirKeBawah();
       return;
     }
+    await SiapBantuFab._pastikanCacheTermuat();
     await _kirim(bersih);
   }
 
@@ -313,10 +552,27 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
   }
 
   Future<void> _kirim(String teks) async {
+    await SiapBantuFab._pastikanCacheTermuat();
     final pesan = teks.trim();
     if (pesan.isEmpty || _mengirim) return;
     final uri = _uriAsisten();
-    if (uri == null) return;
+    if (uri == null) {
+      final fakta = _bangunFaktaLokalKantinReadOnly();
+      final jawabLokal = SiapBantuFab.jawabDariDatabaseJawabanLokal(
+        pesan,
+        faktaLokal: fakta,
+        judulHalaman: widget.judul,
+      );
+      setState(() {
+        _kontrol.clear();
+        _pesan.add(_SbPesan(dariBot: false, teks: pesan));
+        _followUps = _lengkapiPertanyaanLanjutanMinLima(
+            pesan, const <String>[], jawabLokal);
+        _pesan.add(_SbPesan(dariBot: true, teks: jawabLokal, liveDb: true));
+      });
+      _gulirKeBawah();
+      return;
+    }
 
     setState(() {
       _mengirim = true;
@@ -379,9 +635,20 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
           }
         }
       }
-      if (balasan == null || balasan.isEmpty) {
-        balasan = 'Maaf, saya belum bisa menjawab pertanyaan itu. '
-            'Silakan coba dengan kalimat lain.';
+      final balasanValid = balasan != null &&
+          balasan.isNotEmpty &&
+          !balasan.toLowerCase().contains(
+              'segera menindaklanjuti langsung pada jendela percakapan ini') &&
+          !balasan.toLowerCase().contains('belum bisa menjawab pertanyaan itu');
+      if (balasanValid) {
+        unawaited(SiapBantuFab._simpanKeCacheLokal(pesan, balasan));
+      } else {
+        liveDb = faktaLokal.isNotEmpty;
+        balasan = SiapBantuFab.jawabDariDatabaseJawabanLokal(
+          pesan,
+          faktaLokal: faktaLokal,
+          judulHalaman: widget.judul,
+        );
       }
       if (!mounted) return;
       setState(() {
@@ -395,13 +662,21 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
       });
       _gulirKeBawah();
     } catch (_) {
+      final fakta = _bangunFaktaLokalKantinReadOnly();
+      final jawabLokal = SiapBantuFab.jawabDariDatabaseJawabanLokal(
+        pesan,
+        faktaLokal: fakta,
+        judulHalaman: widget.judul,
+      );
       if (!mounted) return;
       setState(() {
         _mengirim = false;
-        _pesan.add(const _SbPesan(
+        _followUps = _lengkapiPertanyaanLanjutanMinLima(
+            pesan, const <String>[], jawabLokal);
+        _pesan.add(_SbPesan(
           dariBot: true,
-          teks: 'Maaf, jaringan sedang sibuk atau server belum bisa dihubungi. '
-              'Silakan coba kirim ulang beberapa saat lagi.',
+          teks: jawabLokal,
+          liveDb: fakta.isNotEmpty,
         ));
       });
       _gulirKeBawah();
