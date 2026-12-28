@@ -386,9 +386,11 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
       if (!mounted) return;
       setState(() {
         _mengirim = false;
-        if (nextFollowUps.isNotEmpty) {
-          _followUps = nextFollowUps;
-        }
+        _followUps = _lengkapiPertanyaanLanjutanMinLima(
+          pesan,
+          nextFollowUps,
+          balasan ?? '',
+        );
         _pesan.add(_SbPesan(dariBot: true, teks: balasan!, liveDb: liveDb));
       });
       _gulirKeBawah();
@@ -404,6 +406,58 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
       });
       _gulirKeBawah();
     }
+  }
+
+  List<String> _lengkapiPertanyaanLanjutanMinLima(
+    String tanya,
+    List<String> dariServer,
+    String balasan,
+  ) {
+    final hasil = <String>[];
+    final seen = <String>{tanya.trim().toLowerCase()};
+    void tambah(Iterable<String> list) {
+      for (final item in list) {
+        if (hasil.length >= 6) return;
+        final t = item.trim();
+        final low = t.toLowerCase();
+        if (t.length < 12 || seen.contains(low)) continue;
+        hasil.add(t);
+        seen.add(low);
+      }
+    }
+
+    tambah(dariServer);
+    final hay = '${tanya.toLowerCase()} ${balasan.toLowerCase()}';
+    if (RegExp(r'\b(topup|saldo|va|virtual\s+account|qris|bayar|tagihan)\b')
+        .hasMatch(hay)) {
+      tambah(const [
+        'Berapa sisa saldo kartu eCanteen saya saat ini beserta riwayat pemakaiannya?',
+        'Bagaimana langkah Topup saldo eCanteen melalui Virtual Account atau QRIS?',
+        'Sudah transfer pembayaran Topup tetapi saldo belum bertambah, apa yang harus dilakukan?',
+        'Berapa batas maksimal belanja harian pada kartu eCanteen saya?',
+        'Bagaimana cara melihat rincian potongan biaya admin saat membuat tagihan Topup?',
+        'Bagaimana cara memantau riwayat seluruh transaksi belanja kantin minggu ini?',
+      ]);
+    } else if (RegExp(r'\b(login|password|kata\s+sandi|akun|pin)\b')
+        .hasMatch(hay)) {
+      tambah(const [
+        'Bagaimana solusi jika lupa password atau gagal login ke aplikasi eCanteen?',
+        'Bagaimana cara mengubah PIN pembayaran atau kata sandi akun eCanteen saya?',
+        'Siapa petugas admin yang dapat mereset akun eCanteen siswa/santri?',
+        'Bagaimana cara orang tua memantau saldo dan riwayat jajan anak di eCanteen?',
+        'Mengapa kartu santri/siswa saya terblokir sementara saat transaksi di kantin?',
+      ]);
+    } else {
+      tambah(const [
+        'Bagaimana status pesanan makanan/minuman saya yang sedang aktif di eCanteen?',
+        'Bagaimana cara membatalkan pesanan eCanteen yang belum diproses pedagang?',
+        'Berapa sisa saldo eCanteen saya saat ini dari database?',
+        'Bagaimana langkah melakukan Topup saldo eCanteen via Virtual Account / QRIS?',
+        'Menu kantin apa saja yang sedang tersedia dan siap dipesan hari ini?',
+        'Bagaimana cara melihat riwayat belanja dan mutasi saldo saya bulan ini?',
+      ]);
+    }
+    return hasil;
   }
 
   void _gulirKeBawah() {
@@ -917,13 +971,14 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
                 ),
                 const SizedBox(height: 4),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 116),
+                  constraints: const BoxConstraints(maxHeight: 154),
                   child: SingleChildScrollView(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        for (final s
-                            in (_followUps.isNotEmpty ? _followUps : _saran))
+                        for (final s in (_followUps.isNotEmpty
+                            ? _followUps.take(6)
+                            : _saran))
                           InkWell(
                             onTap: () => _kirim(s),
                             child: Padding(

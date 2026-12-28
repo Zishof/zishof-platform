@@ -132,4 +132,27 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test(
+    'susunPertanyaanLanjutanTerkaitMinLima selalu menghasilkan minimal 5 pertanyaan terkait sesuai topik sebelumnya',
+    () {
+      final terkaitStok = SiapBantuFab.susunPertanyaanLanjutanTerkaitMinLima(
+        'Mengapa stok barang di gudang selisih saat stok opname?',
+      );
+      expect(terkaitStok.length, greaterThanOrEqualTo(5));
+      expect(
+        terkaitStok.any((q) => q.toLowerCase().contains('stok')),
+        isTrue,
+      );
+
+      final terkaitLogin = SiapBantuFab.susunPertanyaanLanjutanTerkaitMinLima(
+        'Saya lupa password akun kasir saat login.',
+      );
+      expect(terkaitLogin.length, greaterThanOrEqualTo(5));
+      expect(
+        terkaitLogin.any((q) => q.toLowerCase().contains('password')),
+        isTrue,
+      );
+    },
+  );
 }

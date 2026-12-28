@@ -72,6 +72,93 @@ class SiapBantuFab extends StatefulWidget {
         '${j.isNotEmpty ? "[$j] " : ""}$p';
   }
 
+  /// Menjamin minimal 5 pertanyaan lanjutan yang 100% terkait dengan topik
+  /// pertanyaan sebelumnya pada aplikasi POS (menggabungkan balasan server
+  /// dengan kandidat kontekstual lokal tanpa duplikasi).
+  static List<String> susunPertanyaanLanjutanTerkaitMinLima(
+    String pertanyaanSebelumnya, {
+    List<String> dariServer = const <String>[],
+    String balasanAi = '',
+  }) {
+    final hasil = <String>[];
+    final sudahNorm = <String>{};
+    String norm(String s) => s
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9 ]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+
+    final normTanya = norm(pertanyaanSebelumnya);
+    if (normTanya.isNotEmpty) sudahNorm.add(normTanya);
+
+    void tambahUnik(Iterable<String> kandidat) {
+      for (final raw in kandidat) {
+        if (hasil.length >= 6) return;
+        final t = raw.trim();
+        final n = norm(t);
+        if (t.length < 12 || n.isEmpty || sudahNorm.contains(n)) continue;
+        hasil.add(t);
+        sudahNorm.add(n);
+      }
+    }
+
+    tambahUnik(dariServer);
+
+    final gabung =
+        '${pertanyaanSebelumnya.toLowerCase()} ${balasanAi.toLowerCase()}';
+    if (RegExp(r'\b(stok|opname|habis|menipis|gudang|mutasi|expired|kadaluarsa|kulakan)\b')
+        .hasMatch(gabung)) {
+      tambahUnik(const [
+        'Daftar produk apa saja yang stoknya habis atau di bawah stok minimum saat ini?',
+        'Bagaimana langkah membuat dokumen Stok Opname dan mencetak berita acara selisih stok?',
+        'Bagaimana alur input Faktur Kulakan / Pembelian barang hingga stok otomatis bertambah?',
+        'Bagaimana cara melakukan mutasi stok antar gudang atau antar cabang/outlet?',
+        'Apakah ada produk yang mendekati tanggal kedaluwarsa (expired) di gudang saat ini?',
+        'Berapa total omzet penjualan hari ini pada produk-produk utama di toko aktif?',
+      ]);
+    } else if (RegExp(r'\b(sesi\s+kas|buka\s+kas|tutup\s+kas|setoran|selisih\s+kas|laci)\b')
+        .hasMatch(gabung)) {
+      tambahUnik(const [
+        'Siapa kasir yang sedang membuka sesi kas aktif saat ini beserta modal awalnya?',
+        'Bagaimana cara menutup sesi kas akhir shift dan mencocokkan selisih uang fisik laci?',
+        'Mengapa muncul peringatan sesi kas masih terbuka di perangkat lain dan bagaimana solusinya?',
+        'Bagaimana cara mencatat pengeluaran kas kecil operasional langsung dari layar kasir?',
+        'Berapa ringkasan penerimaan tunai vs non-tunai pada sesi kas hari ini?',
+        'Bagaimana prosedur supervisor mengoreksi atau menutup paksa sesi kas yang menggantung?',
+      ]);
+    } else if (RegExp(r'\b(member|pelanggan|piutang|hutang|kasbon|saldo|topup|voucher)\b')
+        .hasMatch(gabung)) {
+      tambahUnik(const [
+        'Bagaimana cara mengecek sisa saldo deposit, cashback, dan limit piutang member/santri?',
+        'Mengapa metode pembayaran Kasbon / Potong Saldo ditolak untuk tipe member tertentu?',
+        'Bagaimana langkah melakukan Topup saldo kartu member/santri dan konfirmasi pembayarannya?',
+        'Bagaimana cara mencatat pelunasan piutang/cicilan pelanggan di modul POS?',
+        'Bagaimana cara mengatur batas maksimal transaksi harian pada kartu santri/member?',
+        'Tampilkan riwayat transaksi terbaru pelanggan/member pada sesi kas hari ini.',
+      ]);
+    } else if (RegExp(r'\b(login|masuk|password|kata\s+sandi|akun|hak\s+akses|toko\s+aktif)\b')
+        .hasMatch(gabung)) {
+      tambahUnik(const [
+        'Bagaimana solusi jika lupa password atau belum dapat masuk ke aplikasi POS?',
+        'Mengapa daftar toko/outlet tidak muncul pada akun kasir saya dan cara mengaturnya?',
+        'Mengapa aksi tertentu ditolak karena akun belum memiliki kewenangan grup pengguna?',
+        'Bagaimana cara memastikan pengaturan alamat server POS sudah tersambung dengan benar?',
+        'Apakah kasir tetap dapat mencatat transaksi saat koneksi internet terputus (offline)?',
+        'Bagaimana cara mengganti kata sandi akun kasir/supervisor dengan aman?',
+      ]);
+    } else {
+      tambahUnik(const [
+        'Berapa rincian omzet penjualan hari ini per metode pembayaran (Tunai, QRIS, Transfer, Saldo)?',
+        'Apa saja 10 produk terlaris hari ini beserta sisa stoknya di outlet aktif?',
+        'Apakah ada transaksi pending lokal atau pesanan tertahan yang belum diselesaikan?',
+        'Bagaimana status sesi kas kasir yang sedang buka dan total uang kas saat ini?',
+        'Produk apa saja yang stoknya habis atau berada di bawah batas stok minimum?',
+        'Bagaimana cara membatalkan/retur transaksi penjualan atau mencetak ulang struk kasir?',
+      ]);
+    }
+    return hasil;
+  }
+
   /// Membuka popup "Operator Sistem" dengan isi notifikasi/alert/error.
   /// Bila panel FAB utama pada [AppShell] sedang aktif di rute paling atas
   /// (tidak tertutup dialog modal), langsung membuka panel FAB tersebut.
@@ -561,9 +648,11 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
       if (!mounted) return;
       setState(() {
         _mengirim = false;
-        if (nextFollowUps.isNotEmpty) {
-          _followUps = nextFollowUps;
-        }
+        _followUps = SiapBantuFab.susunPertanyaanLanjutanTerkaitMinLima(
+          pesan,
+          dariServer: nextFollowUps,
+          balasanAi: balasan ?? '',
+        );
         _pesan.add(_SbPesan(dariBot: true, teks: balasan!, liveDb: liveDb));
       });
       _gulirKeBawah();
@@ -1113,13 +1202,14 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
                 ),
                 const SizedBox(height: 4),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 116),
+                  constraints: const BoxConstraints(maxHeight: 154),
                   child: SingleChildScrollView(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        for (final s
-                            in (_followUps.isNotEmpty ? _followUps : _saran))
+                        for (final s in (_followUps.isNotEmpty
+                            ? _followUps.take(6)
+                            : _saran))
                           InkWell(
                             onTap: () => _kirim(s),
                             child: Padding(
