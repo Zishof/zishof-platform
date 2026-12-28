@@ -801,6 +801,22 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
                   ),
                 ),
                 const SizedBox(width: 8),
+                // Tombol Upload dibuat TERLIHAT, bukan hanya di dalam dropdown
+                // "Kelola PIN". Keluhan UAT 28-12-2026 (Ust. Fikri): setelah
+                // mengunduh template dan mengisi PIN, beliau tidak menemukan
+                // tombol untuk mengunggah kembali karena aksi ini tersembunyi
+                // di menu turun.
+                OutlinedButton.icon(
+                  onPressed: _memprosesPin ? null : _uploadPin,
+                  icon: _memprosesPin
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.upload_file_outlined, size: 18),
+                  label: const Text('Upload PIN'),
+                ),
+                const SizedBox(width: 8),
                 ElevatedButton.icon(
                   onPressed: () => _bukaFormAnggota(),
                   icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
