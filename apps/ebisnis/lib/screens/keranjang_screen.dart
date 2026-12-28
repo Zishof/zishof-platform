@@ -1244,14 +1244,17 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
           .map((slot) => slot.caraBayar)
           .toList();
       if (pembayaranMemerlukanPin(aktif)) return true;
-      return member.wajibPin &&
-          aktif.any((c) => c.memotongDepositEfektif || c.masukSebagaiHutang);
+      // Server (BiometricApi.validateRequiredPosVerification) mewajibkan PIN untuk
+      // SEMUA pembelian member ketika Jenis/Tipe Member ber-wajibPin, tanpa melihat
+      // apakah metode memotong saldo. Sebelumnya klien hanya meminta PIN bila metode
+      // memotong saldo/menjadi hutang, sehingga transaksi tunai lolos di layar kasir
+      // TANPA PIN lalu DITOLAK server dan menggantung sebagai transaksi pending.
+      return member.wajibPin;
     }
     final cara = _caraBayarTerpilih;
     if (cara == null) return false;
     if (pembayaranMemerlukanPin([cara])) return true;
-    return member.wajibPin &&
-        (cara.memotongDepositEfektif || cara.masukSebagaiHutang);
+    return member.wajibPin;
   }
 
   /// Batas nominal belanja otomatis bila kasir memilih Mode Transaksi Santri:
