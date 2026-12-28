@@ -658,14 +658,16 @@ class ApiClient {
     final laporanBerat = namaAksi == 'laporan_jalankan' ||
         namaAksi == 'laporan_drilldown' ||
         namaAksi == 'laporan_ekspor';
-    final batasWaktu =
-        namaAksi == 'produk_impor_excel_preview' || pemetaanKantinMassal
-            ? const Duration(minutes: 5)
-            : namaAksi == 'produk_impor_excel_komit'
-                ? const Duration(minutes: 3)
-                : laporanBerat
-                    ? const Duration(seconds: 90)
-                    : const Duration(seconds: 30);
+    final operasiMassalBerat = namaAksi == 'produk_impor_excel_preview' ||
+        namaAksi == 'anggota_pin_simpan_massal' ||
+        pemetaanKantinMassal;
+    final batasWaktu = operasiMassalBerat
+        ? const Duration(minutes: 5)
+        : namaAksi == 'produk_impor_excel_komit'
+            ? const Duration(minutes: 3)
+            : laporanBerat
+                ? const Duration(seconds: 90)
+                : const Duration(seconds: 30);
 
     final amanUlangConnect = namaAksi == 'login' ||
         namaAksi == 'konfigurasi' ||

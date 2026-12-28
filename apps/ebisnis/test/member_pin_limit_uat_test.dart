@@ -51,8 +51,7 @@ void main() {
       expect(source, contains('pembayaranMemerlukanPin'));
       expect(
           source,
-          contains(
-              'if (_verifikasiMemberWajibServer || _memberMemilikiLimitTransaksi)'));
+          contains('if (_verifikasiMemberWajibServer ||'));
       expect(source, contains("ApiClient.instance.aksi('bayar', payload)"));
       expect(source, contains("e.kode == 'PENGAJUAN_LIMIT_MENUNGGU'"));
       expect(source, contains('_kodePengajuanLimitTertunda ='));

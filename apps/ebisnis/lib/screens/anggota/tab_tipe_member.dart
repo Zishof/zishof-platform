@@ -295,28 +295,23 @@ class _AnggotaTabTipeMemberState extends State<AnggotaTabTipeMember>
                     ),
                   ),
                   AppTableCell.text(
-                    [
-                      if (wajibHpDariTipe(t)) 'No. HP',
-                      if (wajibEmailDariTipe(t)) 'Email',
-                      if (t['wajibPin'] == true) 'PIN',
-                      if (t['wajibBiometricWajah'] == true) 'Wajah',
-                      if (t['wajibBiometricFingerprint'] == true) 'Fingerprint',
-                      if (t['tidakDapatDiskon'] == true ||
-                          t['tidak_dapat_diskon'] == true)
-                        'Tanpa Diskon',
-                    ].join(' + ').isEmpty
-                        ? '-'
-                        : [
-                            if (wajibHpDariTipe(t)) 'No. HP',
-                            if (wajibEmailDariTipe(t)) 'Email',
-                            if (t['wajibPin'] == true) 'PIN',
-                            if (t['wajibBiometricWajah'] == true) 'Wajah',
-                            if (t['wajibBiometricFingerprint'] == true)
-                              'Fingerprint',
-                            if (t['tidakDapatDiskon'] == true ||
-                                t['tidak_dapat_diskon'] == true)
-                              'Tanpa Diskon',
-                          ].join(' + '),
+                    () {
+                      final biometrikPin = <String>[
+                        if (t['wajibPin'] == true) 'PIN',
+                        if (t['wajibBiometricFingerprint'] == true)
+                          'Fingerprint',
+                        if (t['wajibBiometricWajah'] == true) 'Wajah',
+                      ];
+                      final bagian = <String>[
+                        if (wajibHpDariTipe(t)) 'No. HP',
+                        if (wajibEmailDariTipe(t)) 'Email',
+                        if (biometrikPin.isNotEmpty) biometrikPin.join(' / '),
+                        if (t['tidakDapatDiskon'] == true ||
+                            t['tidak_dapat_diskon'] == true)
+                          'Tanpa Diskon',
+                      ];
+                      return bagian.isEmpty ? '-' : bagian.join(' + ');
+                    }(),
                     flex: 2,
                     align: TextAlign.center,
                     style: TextStyle(

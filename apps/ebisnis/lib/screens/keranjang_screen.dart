@@ -1236,14 +1236,22 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
   bool get _saldoAkanDipotong => _nominalDepositTerpakai() > 0.0001;
 
   bool get _pinWajibUntukMetodeTerpilih {
-    if (_memberTerpilih == null) return false;
+    final member = _memberTerpilih;
+    if (member == null) return false;
     if (_splitAktif) {
-      return pembayaranMemerlukanPin(_splitBayar
+      final aktif = _splitBayar
           .where((slot) => slot.nominal > 0)
-          .map((slot) => slot.caraBayar));
+          .map((slot) => slot.caraBayar)
+          .toList();
+      if (pembayaranMemerlukanPin(aktif)) return true;
+      return member.wajibPin &&
+          aktif.any((c) => c.memotongDepositEfektif || c.masukSebagaiHutang);
     }
     final cara = _caraBayarTerpilih;
-    return cara != null && pembayaranMemerlukanPin([cara]);
+    if (cara == null) return false;
+    if (pembayaranMemerlukanPin([cara])) return true;
+    return member.wajibPin &&
+        (cara.memotongDepositEfektif || cara.masukSebagaiHutang);
   }
 
   /// Batas nominal belanja otomatis bila kasir memilih Mode Transaksi Santri:
@@ -1723,8 +1731,10 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
       });
       final ok = hasil['ok'] == true;
       if (!ok && mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('PIN salah.')));
+        final pesan = '${hasil['message'] ?? ''}'.trim();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(pesan.isEmpty ? 'PIN salah.' : pesan)),
+        );
       }
       if (!ok) return null;
       return (hasil['pinVerificationEventId'] as num?)?.toInt();
@@ -1758,120 +1768,100 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
     );
     if (!mounted) return null;
 
-    if (_biometrikWajibUntukSaldo) {
-      final kurang = <String>[];
-      if (member.wajibBiometricWajah && !readiness.verificationReady('FACE')) {
-        kurang.add(readiness.reason('FACE', enrollment: false));
+    final fpSiap = readiness.verificationReady('FINGERPRINT');
+    final faceSiap = readiness.verificationReady('FACE');
+    final bolehPilihPin =
+        _pinWajibUntukMetodeTerpilih || member.wajibPin || member.pinSudahDiatur;
+    final opsiTersedia = <String>[
+      if (fpSiap && (member.wajibBiometricFingerprint || _pinWajibUntukMetodeTerpilih))
+        'FINGERPRINT',
+      if (faceSiap && (member.wajibBiometricWajah || _pinWajibUntukMetodeTerpilih))
+        'FACE',
+      if (bolehPilihPin) 'PIN',
+    ];
+
+    if (opsiTersedia.isEmpty) {
+      final kurang = <String>[
+        if (member.wajibBiometricWajah && !faceSiap)
+          readiness.reason('FACE', enrollment: false),
+        if (member.wajibBiometricFingerprint && !fpSiap)
+          readiness.reason('FINGERPRINT', enrollment: false),
+      ];
+      if (mounted && kurang.isNotEmpty) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Perangkat biometrik belum siap'),
+            content: Text(
+                'Pembayaran dihentikan karena verifikasi wajib belum siap:\n\n'
+                '• ${kurang.join('\n• ')}\n\n'
+                'Atur PIN member sebagai alternatif atau lengkapi perangkat/konfigurasi server.'),
+            actions: [
+              FilledButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Mengerti')),
+            ],
+          ),
+        );
       }
-      if (member.wajibBiometricFingerprint &&
-          !readiness.verificationReady('FINGERPRINT')) {
-        kurang.add(readiness.reason('FINGERPRINT', enrollment: false));
-      }
-      if (kurang.isNotEmpty) {
-        if (mounted) {
-          await showDialog<void>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('Perangkat biometrik belum siap'),
-              content: Text(
-                  'Pembayaran dihentikan karena verifikasi wajib belum siap:\n\n'
-                  '• ${kurang.join('\n• ')}\n\n'
-                  'Pilih metode lain atau lengkapi perangkat/konfigurasi server.'),
-              actions: [
-                FilledButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Mengerti')),
-              ],
-            ),
-          );
-        }
-        return null;
-      }
-      final bukti = <String, int>{};
-      if (member.wajibBiometricWajah) {
-        final id = await _verifikasiBiometrik(bridge, 'FACE', kodeUnik);
-        if (id == null) return null;
-        bukti['biometric_face_event_id'] = id;
-      }
-      if (member.wajibBiometricFingerprint) {
-        final id = await _verifikasiBiometrik(bridge, 'FINGERPRINT', kodeUnik);
-        if (id == null) return null;
-        bukti['biometric_fingerprint_event_id'] = id;
-      }
-      if (_pinWajibUntukMetodeTerpilih) {
-        final id = await _verifikasiPin(kodeUnik);
-        if (id == null) return null;
-        bukti['pin_verification_event_id'] = id;
-      }
-      return bukti;
+      return null;
     }
 
-    if (!_pinWajibUntukMetodeTerpilih) return <String, int>{};
-    final pilihan = await showDialog<String>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Verifikasi member'),
-        children: [
-          if (readiness.verificationReady('FINGERPRINT'))
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, 'FINGERPRINT'),
-              child: const ListTile(
-                leading: Icon(Icons.fingerprint),
-                title: Text('Sidik jari'),
-                subtitle: Text('Verifikasi melalui scanner institusi'),
+    String? pilihan;
+    if (opsiTersedia.length == 1) {
+      pilihan = opsiTersedia.single;
+    } else {
+      pilihan = await showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('Pilih Verifikasi Pembayaran'),
+          children: [
+            if (opsiTersedia.contains('FINGERPRINT'))
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'FINGERPRINT'),
+                child: ListTile(
+                  leading: const Icon(Icons.fingerprint),
+                  title: const Text('Sidik jari (Fingerprint)'),
+                  subtitle: Text(readiness.sdkVerificationReady('FINGERPRINT')
+                      ? 'Verifikasi melalui scanner USB'
+                      : 'Scan jari pada mesin fingerprint kasir'),
+                ),
               ),
-            ),
-          if (readiness.verificationReady('FACE'))
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, 'FACE'),
-              child: const ListTile(
-                leading: Icon(Icons.face),
-                title: Text('Pengenalan wajah'),
-                subtitle: Text('Memerlukan pemeriksaan liveness'),
+            if (opsiTersedia.contains('FACE'))
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'FACE'),
+                child: const ListTile(
+                  leading: Icon(Icons.face),
+                  title: Text('Pengenalan wajah'),
+                  subtitle: Text('Memerlukan pemeriksaan liveness'),
+                ),
               ),
-            ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, 'PIN'),
-            child: const ListTile(
-              leading: Icon(Icons.pin),
-              title: Text('PIN member'),
-              subtitle: Text(
-                  'Metode cadangan saat perangkat biometrik tidak tersedia'),
-            ),
-          ),
-        ],
-      ),
-    );
+            if (opsiTersedia.contains('PIN'))
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, 'PIN'),
+                child: const ListTile(
+                  leading: Icon(Icons.pin),
+                  title: Text('PIN member'),
+                  subtitle: Text('Masukkan 6-8 angka PIN transaksi member'),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
     if (pilihan == null) return null;
     final bukti = <String, int>{};
-    if (pilihan != 'PIN') {
-      final id = await _verifikasiBiometrik(bridge, pilihan, kodeUnik);
-      if (id == null) return null;
-      bukti[pilihan == 'FACE'
-          ? 'biometric_face_event_id'
-          : 'biometric_fingerprint_event_id'] = id;
+    if (pilihan == 'PIN') {
+      final pinEventId = await _verifikasiPin(kodeUnik);
+      if (pinEventId == null) return null;
+      bukti['pin_verification_event_id'] = pinEventId;
+      return bukti;
     }
-    // PIN tetap diminta, dan itu BUKAN kelebihan langkah.
-    //
-    // Cabang ini hanya tercapai ketika _pinWajibUntukMetodeTerpilih bernilai
-    // true, yang mencerminkan daftarCaraPembayaranWajibPin di server. Server
-    // memeriksa pin_verification_event_id dengan modality "PIN" secara terpisah
-    // (BiometricApi.validPosVerification, yang langsung mengembalikan false bila
-    // eventId null) -- verifikasi wajah/sidik jari TIDAK menggantikannya.
-    //
-    // Sebelum perbaikan ini, memilih sidik jari/wajah mengembalikan map KOSONG:
-    // idnya dibuang, payload berangkat tanpa bukti apa pun, dan server menolak
-    // dengan "Verifikasi PIN wajib dilakukan kembali untuk cara pembayaran yang
-    // dipilih" -- kepada orang yang baru saja berhasil memindai sidik jarinya.
-    // Dialognya lalu menawarkan sidik jari lagi, sehingga jalur itu tidak pernah
-    // dapat selesai; hanya PIN yang bisa.
-    //
-    // Idnya kini tetap dikirim (server sudah membaca kedua kunci itu untuk
-    // gerbang wajah/sidik jarinya sendiri), sehingga bila kelak diputuskan
-    // biometrik boleh menggantikan PIN, buktinya sudah mengalir.
-    final pinEventId = await _verifikasiPin(kodeUnik);
-    if (pinEventId == null) return null;
-    bukti['pin_verification_event_id'] = pinEventId;
+    final id = await _verifikasiBiometrik(bridge, pilihan, kodeUnik);
+    if (id == null) return null;
+    bukti[pilihan == 'FACE'
+        ? 'biometric_face_event_id'
+        : 'biometric_fingerprint_event_id'] = id;
     return bukti;
   }
 
@@ -3254,11 +3244,16 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
                           'Saldo: ${_saldoMember == null ? "..." : _formatRupiah.format(_saldoMember)}',
                           if (_saldoAkanDipotong)
                             'Diperiksa ulang sebelum transaksi dibuat',
-                          if (_memberTerpilih!.wajibPin) 'Wajib PIN',
+                          if (_memberTerpilih!.wajibPin &&
+                              _memberTerpilih!.wajibBiometricFingerprint)
+                            'PIN / Fingerprint'
+                          else ...[
+                            if (_memberTerpilih!.wajibPin) 'Wajib PIN',
+                            if (_memberTerpilih!.wajibBiometricFingerprint)
+                              'Wajib Fingerprint',
+                          ],
                           if (_memberTerpilih!.wajibBiometricWajah)
                             'Wajib Wajah',
-                          if (_memberTerpilih!.wajibBiometricFingerprint)
-                            'Wajib Fingerprint',
                           if (_memberTerpilih!.tidakDapatDiskon ||
                               _memberTerpilih!.tipeTidakDapatDiskon)
                             'Tanpa Diskon Otomatis',

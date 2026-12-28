@@ -511,6 +511,7 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
               'Baris ${i + 1}: PIN wajib terdiri dari 6 sampai 8 angka.');
         }
         baris.add({
+          'baris': i + 1,
           if (id != null) 'id': id,
           if (kode.isNotEmpty) 'kode': kode,
           'pin': pin
@@ -546,7 +547,8 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
       _infoPin('${hasil['description'] ?? '${baris.length} PIN diperbarui.'}');
       await _muatSemua();
     } catch (e) {
-      _infoPin('Upload PIN gagal: $e');
+      final pesan = e is FormatException ? e.message : '$e';
+      _infoPin('Upload PIN gagal: $pesan');
     } finally {
       if (mounted) setStateIfMounted(() => _memprosesPin = false);
     }
@@ -576,7 +578,7 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
                   keyboardType: TextInputType.number,
                   maxLength: 8,
                   decoration: const InputDecoration(
-                      labelText: 'PIN baru (4-8 angka)',
+                      labelText: 'PIN baru (6-8 angka)',
                       border: OutlineInputBorder()),
                 ),
                 const SizedBox(height: 8),
@@ -603,9 +605,9 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
             FilledButton(
               onPressed: () {
                 final nilai = pin.text.trim();
-                if (!RegExp(r'^[0-9]{4,8}$').hasMatch(nilai)) {
+                if (!RegExp(r'^[0-9]{6,8}$').hasMatch(nilai)) {
                   setDialogState(
-                      () => galat = 'PIN wajib terdiri dari 4 sampai 8 angka.');
+                      () => galat = 'PIN wajib terdiri dari 6 sampai 8 angka.');
                 } else if (nilai != ulang.text.trim()) {
                   setDialogState(() => galat = 'Konfirmasi PIN tidak sama.');
                 } else {
