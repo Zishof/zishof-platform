@@ -346,11 +346,17 @@ class _BerandaApotikScreenState extends State<BerandaApotikScreen>
       case 'emedik_kasir':
         return const PelayananEmrPoskestrenScreen();
       case 'emedik_tagihan':
-        return const KasirMedisPoskestrenScreen(tabAwal: 0);
+        return AppProductProfile.aktif.kode == 'mabda'
+            ? const PelayananEmrPoskestrenScreen(tabAwal: 2)
+            : const KasirMedisPoskestrenScreen(tabAwal: 0);
       case 'emedik_deposit':
-        return const KasirMedisPoskestrenScreen(tabAwal: 1);
+        return AppProductProfile.aktif.kode == 'mabda'
+            ? const PelayananEmrPoskestrenScreen(tabAwal: 3)
+            : const KasirMedisPoskestrenScreen(tabAwal: 1);
       case 'emedik_penjamin':
-        return const KasirMedisPoskestrenScreen(tabAwal: 2);
+        return AppProductProfile.aktif.kode == 'mabda'
+            ? const KasirMedisPoskestrenScreen()
+            : const KasirMedisPoskestrenScreen(tabAwal: 2);
       case 'emedik_laporan':
         return const KasirMedisPoskestrenScreen(tabAwal: 3);
     }

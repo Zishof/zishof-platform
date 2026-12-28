@@ -408,9 +408,17 @@ const _kunciMenuIs = <MenuEBisnis, String>{
 class _ItemMenuShell {
   final MenuEBisnis kunci;
   final IconData icon;
-  final String label;
+  final String _label;
   final WidgetBuilder? builder;
-  const _ItemMenuShell(this.kunci, this.icon, this.label, {this.builder});
+  const _ItemMenuShell(this.kunci, this.icon, this._label, {this.builder});
+
+  String get label {
+    if (kunci == MenuEBisnis.kasirMedisPoskestren &&
+        AppProductProfile.aktif.kode == 'mabda') {
+      return 'Laporan Penyakit (ICD-10)';
+    }
+    return _label;
+  }
 }
 
 class _GrupMenuShell {
@@ -2332,7 +2340,9 @@ String _labelDrawer(MenuEBisnis kunci) {
     case MenuEBisnis.pelayananEmrPoskestren:
       return 'Rekam Medis (EMR) & Surat';
     case MenuEBisnis.kasirMedisPoskestren:
-      return 'Kasir Medis & Laporan ICD-10';
+      return AppProductProfile.aktif.kode == 'mabda'
+          ? 'Laporan Penyakit (ICD-10)'
+          : 'Kasir Medis & Laporan ICD-10';
     case MenuEBisnis.dapurCatering:
       return 'Dapur & Catering Pondok';
     case MenuEBisnis.berandaMitraInap:
@@ -2564,6 +2574,7 @@ MenuEBisnis? _menuDariLabel(String label) {
     case 'Rekam Medis (EMR) & Surat':
       return MenuEBisnis.pelayananEmrPoskestren;
     case 'Kasir Medis & Laporan ICD-10':
+    case 'Laporan Penyakit (ICD-10)':
       return MenuEBisnis.kasirMedisPoskestren;
     case 'Dapur & Catering Pondok':
       return MenuEBisnis.dapurCatering;

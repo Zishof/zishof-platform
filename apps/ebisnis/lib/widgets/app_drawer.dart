@@ -282,16 +282,27 @@ class AppDrawer extends StatelessWidget {
                                   .bolehMenuVarianBaru('emedik_penjamin') ||
                               Sesi.instance
                                   .bolehMenuVarianBaru('emedik_laporan')))
-                        _ItemMenu(
-                          icon: Icons.medical_services_outlined,
-                          label: 'Kasir Medis & Laporan ICD-10',
-                          aktif: menuAktif == 'Kasir Medis & Laporan ICD-10',
-                          onTap: () => _pindahMenu(
-                            context,
-                            label: 'Kasir Medis & Laporan ICD-10',
-                            builder: (_) =>
-                                const KasirMedisPoskestrenScreen(),
-                          ),
+                        Builder(
+                          builder: (context) {
+                            final labelLaporanMedis =
+                                AppProductProfile.aktif.kode == 'mabda'
+                                    ? 'Laporan Penyakit (ICD-10)'
+                                    : 'Kasir Medis & Laporan ICD-10';
+                            return _ItemMenu(
+                              icon: AppProductProfile.aktif.kode == 'mabda'
+                                  ? Icons.summarize_outlined
+                                  : Icons.medical_services_outlined,
+                              label: labelLaporanMedis,
+                              aktif: menuAktif == labelLaporanMedis ||
+                                  menuAktif == 'Kasir Medis & Laporan ICD-10',
+                              onTap: () => _pindahMenu(
+                                context,
+                                label: labelLaporanMedis,
+                                builder: (_) =>
+                                    const KasirMedisPoskestrenScreen(),
+                              ),
+                            );
+                          },
                         ),
                       if (AppProductProfile.aktif.isDapur &&
                           (Sesi.instance.isAdmin ||

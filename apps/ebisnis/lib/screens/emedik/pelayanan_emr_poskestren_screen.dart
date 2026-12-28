@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:core_db/core_db.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -90,6 +91,39 @@ class _PelayananEmrPoskestrenScreenState
   String _kunciCache(String nama) =>
       'master:emedik_$nama:${AppVariant.storageNamespace}:'
       'tenant-${Sesi.instance.tenantId ?? 0}';
+
+  static const _opsiRencanaRawat = <String>[
+    'Rawat Jalan',
+    'Istirahat di Poskestren',
+    'Istirahat di Rumah',
+    'Rujuk Rumah Sakit',
+  ];
+
+  /// Menormalisasi nilai `rencanaRawat` (termasuk arsip lama seperti
+  /// `RAWAT JALAN`, `OBSERVASI POSKESTREN`, `ISTIRAHAT GHURFAH`,
+  /// `PERPULANGAN SAKIT`, `RUJUK RUMAH SAKIT`) ke 4 pilihan resmi Poskestren.
+  static String _normalisasiRencanaRawat(Object? raw) {
+    final s = '${raw ?? ''}'.trim();
+    final up = s.toUpperCase();
+    if (up.isEmpty || up == 'RAWAT JALAN' || up == 'RAWAT_JALAN') {
+      return 'Rawat Jalan';
+    }
+    if (up.contains('POSKESTREN') ||
+        up.contains('GHURFAH') ||
+        up.contains('GURFAH') ||
+        up.contains('OBSERVASI')) {
+      return 'Istirahat di Poskestren';
+    }
+    if (up.contains('RUMAH SAKIT') || up.contains('RUJUK')) {
+      return 'Rujuk Rumah Sakit';
+    }
+    if (up.contains('ISTIRAHAT DI RUMAH') ||
+        up.contains('PERPULANGAN') ||
+        up.contains('PULANG')) {
+      return 'Istirahat di Rumah';
+    }
+    return _opsiRencanaRawat.contains(s) ? s : 'Rawat Jalan';
+  }
 
   @override
   void initState() {
@@ -265,7 +299,7 @@ class _PelayananEmrPoskestrenScreenState
     List<Map<String, dynamic>> hasilIcd =
         await _cariDiagnosaKemenkes('');
     final terapiCtrl = TextEditingController();
-    String rencanaRawat = 'RAWAT JALAN';
+    String rencanaRawat = 'Rawat Jalan';
     bool perluPulang = false;
     final hariIstirahatCtrl = TextEditingController(text: '3');
 
@@ -633,33 +667,22 @@ class _PelayananEmrPoskestrenScreenState
                       const SizedBox(width: 12),
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          value: rencanaRawat,
+                          value: _normalisasiRencanaRawat(rencanaRawat),
                           decoration: const InputDecoration(
                             labelText: 'Rencana Rawat',
                             border: OutlineInputBorder(),
                           ),
-                          items: const [
-                            DropdownMenuItem(
-                                value: 'RAWAT JALAN',
-                                child: Text('RAWAT JALAN')),
-                            DropdownMenuItem(
-                                value: 'OBSERVASI POSKESTREN',
-                                child: Text('OBSERVASI POSKESTREN')),
-                            DropdownMenuItem(
-                                value: 'ISTIRAHAT GHURFAH',
-                                child: Text('ISTIRAHAT GHURFAH')),
-                            DropdownMenuItem(
-                                value: 'PERPULANGAN SAKIT',
-                                child: Text('PERPULANGAN SAKIT')),
-                            DropdownMenuItem(
-                                value: 'RUJUK RUMAH SAKIT',
-                                child: Text('RUJUK RUMAH SAKIT')),
-                          ],
+                          items: _opsiRencanaRawat
+                              .map((opsi) => DropdownMenuItem<String>(
+                                    value: opsi,
+                                    child: Text(opsi),
+                                  ))
+                              .toList(),
                           onChanged: (v) {
                             if (v != null) {
                               setModal(() {
                                 rencanaRawat = v;
-                                if (v == 'PERPULANGAN SAKIT') {
+                                if (v == 'Istirahat di Rumah') {
                                   perluPulang = true;
                                 }
                               });
@@ -1621,7 +1644,7 @@ class _PelayananEmrPoskestrenScreenState
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  'Dokter: ${k['dokterPemeriksa'] ?? '-'}  |  Waktu: ${k['waktuPeriksa'] ?? '-'}  |  ${k['rencanaRawat'] ?? 'RAWAT JALAN'}',
+                                  'Dokter: ${k['dokterPemeriksa'] ?? '-'}  |  Waktu: ${k['waktuPeriksa'] ?? '-'}  |  ${_normalisasiRencanaRawat(k['rencanaRawat'])}',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     color: AppColors.textSecondaryOf(context),
@@ -1632,6 +1655,7 @@ class _PelayananEmrPoskestrenScreenState
                           ),
                           Wrap(
                             spacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               FilledButton.tonalIcon(
                                 onPressed: () {
@@ -1651,6 +1675,12 @@ class _PelayananEmrPoskestrenScreenState
                                 icon: const Icon(Icons.description_outlined,
                                     size: 17),
                                 label: const Text('Surat'),
+                              ),
+                              IconButton(
+                                tooltip: 'Hapus Kunjungan',
+                                icon: const Icon(Icons.delete_outline,
+                                    color: Colors.red),
+                                onPressed: () => _konfirmasiHapusKunjungan(k),
                               ),
                             ],
                           ),
@@ -2019,6 +2049,15 @@ class _PelayananEmrPoskestrenScreenState
                               const Icon(Icons.table_chart_outlined, size: 16),
                           label: const Text('Export Excel Kartu'),
                         ),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFDC2626),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () => _konfirmasiHapusKunjungan(k),
+                          icon: const Icon(Icons.delete_outline, size: 16),
+                          label: const Text('Hapus Kunjungan'),
+                        ),
                       ],
                     ),
                   ],
@@ -2078,7 +2117,7 @@ class _PelayananEmrPoskestrenScreenState
                           ),
                           const SizedBox(height: 6),
                           _chipBadge(
-                            '${k['rencanaRawat'] ?? 'RAWAT JALAN'}',
+                            _normalisasiRencanaRawat(k['rencanaRawat']),
                             const Color(0xFF047857),
                           ),
                         ],
@@ -2237,6 +2276,109 @@ class _PelayananEmrPoskestrenScreenState
         ),
       ],
     );
+  }
+
+  Future<void> _konfirmasiHapusKunjungan(Map<String, dynamic> k) async {
+    final nama = '${k['namaPasien'] ?? '-'}';
+    final noRm = '${k['noRm'] ?? '-'}';
+    final diag = '${k['diagnosaDisplay'] ?? k['diagnosaNama'] ?? '-'}';
+    final setuju = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Daftar Kunjungan?'),
+        content: Text(
+          'Yakin ingin menghapus data kunjungan pemeriksaan ini?\n\n'
+          'Pasien: $nama ($noRm)\n'
+          'Diagnosa: $diag',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.delete_outline, size: 18),
+            label: const Text('Ya, Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (setuju != true || !mounted) return;
+
+    final rawId = k['id'];
+    final int? idInt =
+        rawId is int ? rawId : int.tryParse('${rawId ?? ''}'.trim());
+    final kodeKunjungan = '${k['kodeKunjungan'] ?? ''}'.trim();
+    final kunciOutbox = 'emedik_kunjungan:${idInt ?? rawId ?? kodeKunjungan}';
+
+    // Optimistic UI: langsung keluarkan dari daftar di layar agar respons instan 0 ms
+    setStateIfMounted(() {
+      _daftarKunjungan.removeWhere((item) => '${item['id']}' == '$rawId');
+      if ('${_kunjunganTerpilih?['id']}' == '$rawId') {
+        _kunjunganTerpilih =
+            _daftarKunjungan.isNotEmpty ? _daftarKunjungan.first : null;
+      }
+    });
+
+    try {
+      // Bila kunjungan masih berupa draf lokal (id < 0) yang belum pernah sukses masuk ke server,
+      // bersihkan juga antrean PENDING/GAGAL di outbox_master supaya badge awan merah ikut hilang bersih.
+      if (idInt != null && idInt < 0) {
+        final serverMapped = await CoreDb.instance.idSementaraCari(idInt);
+        if (serverMapped == null) {
+          final antreanLama = await CoreDb.instance.outboxMasterAktif(
+            aksi: 'emedik_kunjungan_simpan',
+            awalanKunci: 'emedik_kunjungan:$idInt',
+          );
+          for (final r in antreanLama) {
+            final oid = (r['id'] as num?)?.toInt();
+            if (oid != null) {
+              await CoreDb.instance.outboxMasterHapus(oid);
+            }
+          }
+          await MasterOffline.terapkanLokal(
+            _kunciCache('kunjungan'),
+            k,
+            hapus: true,
+            kunci: kunciOutbox,
+          );
+          await _muatSemua();
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+                content: Text('Daftar kunjungan berhasil dihapus.')),
+          );
+          return;
+        }
+      }
+      if (!mounted) return;
+
+      await prosesSimpanMaster(
+        context,
+        aksi: 'emedik_kunjungan_hapus',
+        body: {
+          if (idInt != null) 'id': idInt else if (rawId != null) 'id': rawId,
+          if (kodeKunjungan.isNotEmpty) 'kode_kunjungan': kodeKunjungan,
+        },
+        kunci: kunciOutbox,
+        cacheKey: _kunciCache('kunjungan'),
+        rowLokal: k,
+        hapusLokal: true,
+      );
+      await _muatSemua();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Daftar kunjungan berhasil dihapus.')),
+      );
+    } catch (e) {
+      await _muatSemua();
+      if (!mounted) return;
+      snackbarGalat(context, e);
+    }
   }
 
   Future<void> _revisiRmDariEmr(Map<String, dynamic> k) async {
@@ -2469,7 +2611,9 @@ class _PelayananEmrPoskestrenScreenState
     final perpulangan = _daftarKunjungan
         .where((k) =>
             k['perluPerpulangan'] == true ||
-            '${k['rencanaRawat'] ?? ''}'.contains('PERPULANGAN'))
+            _normalisasiRencanaRawat(k['rencanaRawat']) ==
+                'Istirahat di Rumah' ||
+            '${k['rencanaRawat'] ?? ''}'.toUpperCase().contains('PERPULANGAN'))
         .toList();
     final pengingat = _daftarKunjungan
         .where((k) => '${k['statusPengingat'] ?? 'BELUM'}' != 'SELESAI')

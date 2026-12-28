@@ -458,6 +458,41 @@ class _KasirMedisPoskestrenScreenState extends State<KasirMedisPoskestrenScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isMabda = AppVariant.isMabda;
+    if (isMabda) {
+      return AppShell(
+        menuAktif: MenuEBisnis.kasirMedisPoskestren,
+        judul: 'Laporan Penyakit & Surveilans Kesehatan Poskestren (ICD-10)',
+        subjudul:
+            'Rekapitulasi 15 Besar Penyakit Standar Kemenkes RI (ICD-10) & Radar Surveilans Kesehatan Asrama / Ghurfah',
+        scrollable: false,
+        actionsAppBar: [
+          const IndikatorSinkronMaster(),
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Muat Ulang',
+            onPressed: _muat,
+          ),
+        ],
+        aksiHeader: Wrap(
+          spacing: 8,
+          children: [
+            const IndikatorSinkronMaster(),
+            OutlinedButton.icon(
+              onPressed: _muat,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Segarkan Laporan'),
+            ),
+          ],
+        ),
+        body: _memuat
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null && _kunjungan.isEmpty
+                ? Center(child: Text(_error!))
+                : _tabLaporan(),
+      );
+    }
+
     return AppShell(
       menuAktif: MenuEBisnis.kasirMedisPoskestren,
       judul: 'Kasir Layanan Medis, Penjamin & Laporan Poskestren',
