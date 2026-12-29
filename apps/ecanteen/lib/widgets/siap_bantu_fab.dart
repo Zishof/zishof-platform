@@ -883,7 +883,7 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
     String teks, {
     required Color warna,
     FontWeight baseWeight = FontWeight.w400,
-    double fontSize = 13,
+    double fontSize = 13.5,
   }) {
     final spans = <InlineSpan>[];
     final pola = RegExp(r'\*\*(.+?)\*\*|`([^`]+)`');
@@ -916,7 +916,7 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
         style: TextStyle(
           fontSize: fontSize,
           fontWeight: baseWeight,
-          height: 1.42,
+          height: 1.54,
           color: warna,
           fontFamily: 'Roboto',
         ),
@@ -927,15 +927,25 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
 
   @override
   Widget build(BuildContext context) {
+    final Size sz = MediaQuery.sizeOf(context);
+    final bool isNarrow = sz.width < 600;
+    final double panelW = isNarrow
+        ? (sz.width - 24).clamp(296.0, 460.0)
+        : (sz.width - 36).clamp(360.0, 488.0);
+    final double panelMaxH = isNarrow
+        ? (sz.height * 0.78).clamp(380.0, 690.0)
+        : (sz.height - 110).clamp(440.0, 720.0);
     if (widget.embedDialogMode) {
       return Material(
-        elevation: 16,
-        borderRadius: BorderRadius.circular(16),
+        elevation: 20,
+        shadowColor: const Color(0x520F172A),
+        borderRadius: BorderRadius.circular(22),
         color: Colors.white,
         clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400, maxHeight: 540),
-          child: SizedBox(width: 360, child: _panelObrolan()),
+          constraints:
+              BoxConstraints(maxWidth: panelW, maxHeight: panelMaxH),
+          child: SizedBox(width: panelW, child: _panelObrolan()),
         ),
       );
     }
@@ -947,13 +957,15 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Material(
-              elevation: 14,
-              borderRadius: BorderRadius.circular(16),
+              elevation: 18,
+              shadowColor: const Color(0x470F172A),
+              borderRadius: BorderRadius.circular(22),
               color: Colors.white,
               clipBehavior: Clip.antiAlias,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 380, maxHeight: 520),
-                child: SizedBox(width: 340, child: _panelObrolan()),
+                constraints:
+                    BoxConstraints(maxWidth: panelW, maxHeight: panelMaxH),
+                child: SizedBox(width: panelW, child: _panelObrolan()),
               ),
             ),
           ),
@@ -1230,7 +1242,7 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
               color: Color(0xFFF1F5F9),
               border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
             ),
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1239,31 +1251,46 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
                       ? 'Pertanyaan Lanjutan Terkait:'
                       : 'Pertanyaan Terpopuler:',
                   style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF475569),
+                    fontSize: 11.2,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF1E3A8A),
                   ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 154),
+                  constraints: const BoxConstraints(maxHeight: 142),
                   child: SingleChildScrollView(
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         for (final s in (_followUps.isNotEmpty
                             ? _followUps.take(6)
                             : _saran))
-                          InkWell(
-                            onTap: () => _kirim(s),
-                            child: Padding(
-                              padding: const EdgeInsets.only(bottom: 6),
-                              child: Text(
-                                '→ $s',
-                                style: const TextStyle(
-                                  fontSize: 11.8,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF1E3A8A),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Material(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(10),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(10),
+                                onTap: () => _kirim(s),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10, vertical: 7),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                        color: const Color(0xFFBFDBFE)),
+                                  ),
+                                  child: Text(
+                                    '→ $s',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      height: 1.36,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF1E3A8A),
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
