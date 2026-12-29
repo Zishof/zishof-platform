@@ -450,11 +450,27 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
                     items: const [
                       DropdownMenuItem(
                         value: 'DITITIPKAN',
-                        child: Text('Belum Diambil'),
+                        child: Text('Belum Diambil (Semua Aktif)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'ANTRIAN',
+                        child: Text('1. Antrean'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'PROSES_CUCI',
+                        child: Text('2. Proses Cuci'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'PROSES_SETRIKA',
+                        child: Text('3. Proses Setrika'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'SIAP_DIAMBIL',
+                        child: Text('4. Siap Diambil'),
                       ),
                       DropdownMenuItem(
                         value: 'SUDAH_DIAMBIL',
-                        child: Text('Sudah Diambil'),
+                        child: Text('5. Selesai (Sudah Diambil)'),
                       ),
                       DropdownMenuItem(
                         value: 'SEMUA',
@@ -502,11 +518,32 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
                                   final row = _daftar[idx];
                                   final id = (row['id'] as num?)?.toInt();
                                   final status =
-                                      '${row['status'] ?? 'DITITIPKAN'}'
+                                      '${row['status'] ?? 'ANTRIAN'}'
                                           .toUpperCase();
                                   final sudahDiambil =
                                       status == 'SUDAH_DIAMBIL' ||
-                                          status == 'DIAMBIL';
+                                          status == 'DIAMBIL' ||
+                                          status == 'SELESAI';
+                                  final Color warnaBadge = sudahDiambil
+                                      ? AppColors.success
+                                      : status == 'SIAP_DIAMBIL' ||
+                                              status == 'SIAP_AMBIL'
+                                          ? const Color(0xFF10B981)
+                                          : status == 'PROSES_SETRIKA'
+                                              ? const Color(0xFF8B5CF6)
+                                              : status == 'PROSES_CUCI'
+                                                  ? const Color(0xFF0EA5E9)
+                                                  : AppColors.warning;
+                                  final String teksBadge = sudahDiambil
+                                      ? 'SELESAI'
+                                      : status == 'SIAP_DIAMBIL' ||
+                                              status == 'SIAP_AMBIL'
+                                          ? 'SIAP DIAMBIL'
+                                          : status == 'PROSES_SETRIKA'
+                                              ? 'PROSES SETRIKA'
+                                              : status == 'PROSES_CUCI'
+                                                  ? 'PROSES CUCI'
+                                                  : 'ANTREAN';
                                   final terlambatSla =
                                       !sudahDiambil && row['terlambatSla'] == true;
                                   final hariTertahan =
@@ -554,11 +591,7 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
                                                         horizontal: 8,
                                                         vertical: 2),
                                                     decoration: BoxDecoration(
-                                                      color: (sudahDiambil
-                                                              ? AppColors
-                                                                  .success
-                                                              : AppColors
-                                                                  .warning)
+                                                      color: warnaBadge
                                                           .withValues(
                                                               alpha: 0.14),
                                                       borderRadius:
@@ -566,16 +599,12 @@ class _LaundryPengambilanDialogState extends State<LaundryPengambilanDialog> {
                                                               12),
                                                     ),
                                                     child: Text(
-                                                      sudahDiambil
-                                                          ? 'SUDAH DIAMBIL'
-                                                          : 'BELUM DIAMBIL',
+                                                      teksBadge,
                                                       style: TextStyle(
                                                         fontSize: 10.5,
                                                         fontWeight:
                                                             FontWeight.w800,
-                                                        color: sudahDiambil
-                                                            ? AppColors.success
-                                                            : AppColors.warning,
+                                                        color: warnaBadge,
                                                       ),
                                                     ),
                                                   ),

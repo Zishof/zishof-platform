@@ -76,6 +76,7 @@ import '../screens/emedik/member_pasien_poskestren_screen.dart';
 import '../screens/emedik/pelayanan_emr_poskestren_screen.dart';
 import '../screens/emedik/kasir_medis_poskestren_screen.dart';
 import '../screens/dapur/dapur_catering_screen.dart';
+import '../screens/laundry/dashboard_laundry_screen.dart';
 import '../screens/mitrainap/beranda_mitrainap_screen.dart';
 import '../screens/mitrainap/properti_hotel_screen.dart';
 import '../screens/mitrainap/kamar_hotel_screen.dart';
@@ -316,6 +317,17 @@ class AppDrawer extends StatelessWidget {
                             context,
                             label: 'Dapur & Catering Pondok',
                             builder: (_) => const DapurCateringScreen(),
+                          ),
+                        ),
+                      if (bolehTampilMenu(MenuEBisnis.dashboardLaundry))
+                        _ItemMenu(
+                          icon: Icons.local_laundry_service_outlined,
+                          label: 'Dashboard & Transaksi Laundry',
+                          aktif: menuAktif == 'Dashboard & Transaksi Laundry',
+                          onTap: () => _pindahMenu(
+                            context,
+                            label: 'Dashboard & Transaksi Laundry',
+                            builder: (_) => const DashboardLaundryScreen(),
                           ),
                         ),
                       if (AppProductProfile.aktif.isMitraInap)

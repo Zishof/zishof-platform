@@ -102,6 +102,7 @@ import '../screens/emedik/member_pasien_poskestren_screen.dart';
 import '../screens/emedik/pelayanan_emr_poskestren_screen.dart';
 import '../screens/emedik/kasir_medis_poskestren_screen.dart';
 import '../screens/dapur/dapur_catering_screen.dart';
+import '../screens/laundry/dashboard_laundry_screen.dart';
 import '../screens/mitrainap/beranda_mitrainap_screen.dart';
 import '../screens/mitrainap/properti_hotel_screen.dart';
 import '../screens/mitrainap/kamar_hotel_screen.dart';
@@ -324,6 +325,7 @@ enum MenuEBisnis {
   pelayananEmrPoskestren,
   kasirMedisPoskestren,
   dapurCatering,
+  dashboardLaundry,
   berandaMitraInap,
   propertiHotel,
   kamarHotel,
@@ -349,6 +351,10 @@ const _menuKhususEmedik = <MenuEBisnis>{
 
 const _menuKhususDapur = <MenuEBisnis>{
   MenuEBisnis.dapurCatering,
+};
+
+const _menuKhususLaundry = <MenuEBisnis>{
+  MenuEBisnis.dashboardLaundry,
 };
 
 /// Seluruh kunci menu farmasi (POS Apotik) + layanan medis (POS eMedik) yang
@@ -671,6 +677,15 @@ bool bolehTampilMenu(MenuEBisnis kunci) {
   }
   if (_menuKhususDapur.contains(kunci) && !AppProductProfile.aktif.isDapur) {
     return false;
+  }
+  if (_menuKhususLaundry.contains(kunci)) {
+    final s = Sesi.instance;
+    final bolehVarianLaundry = AppProductProfile.aktif.kode == 'mabda' ||
+        s.unitLaundry ||
+        s.modeLaundryTanpaHarga;
+    if (!bolehVarianLaundry) return false;
+    if (s.isAdmin || s.unitLaundry || s.modeLaundryTanpaHarga) return true;
+    return s.bolehKelola && s.bolehMenu('kasir');
   }
   if (_menuKhususMitraInap.contains(kunci) &&
       !AppProductProfile.aktif.isMitraInap) {
@@ -1021,6 +1036,9 @@ const _daftarMenu = <_ItemMenuShell>[
   _ItemMenuShell(MenuEBisnis.dapurCatering, Icons.soup_kitchen_outlined,
       'Dapur & Catering Pondok',
       builder: _bangunDapurCatering),
+  _ItemMenuShell(MenuEBisnis.dashboardLaundry, Icons.local_laundry_service_outlined,
+      'Dashboard & Transaksi Laundry',
+      builder: _bangunDashboardLaundry),
   _ItemMenuShell(MenuEBisnis.berandaMitraInap, Icons.night_shelter_outlined,
       'Dashboard MitraInap',
       builder: _bangunBerandaMitraInap),
@@ -1367,6 +1385,9 @@ const _grupMenu = <_GrupMenuShell>[
   ]),
   _GrupMenuShell('Dapur & Catering', [
     MenuEBisnis.dapurCatering,
+  ]),
+  _GrupMenuShell(terbukaBawaan: true, 'Laundry Pondok', [
+    MenuEBisnis.dashboardLaundry,
   ]),
   _GrupMenuShell('MitraInap', [
     MenuEBisnis.berandaMitraInap,
@@ -1787,6 +1808,8 @@ Widget _bangunPelayananEmrPoskestren(BuildContext c) =>
 Widget _bangunKasirMedisPoskestren(BuildContext c) =>
     const KasirMedisPoskestrenScreen();
 Widget _bangunDapurCatering(BuildContext c) => const DapurCateringScreen();
+Widget _bangunDashboardLaundry(BuildContext c) =>
+    const DashboardLaundryScreen();
 Widget _bangunBerandaMitraInap(BuildContext c) =>
     const BerandaMitraInapScreen();
 Widget _bangunPropertiHotel(BuildContext c) => _halamanMitraInap(
@@ -2345,6 +2368,8 @@ String _labelDrawer(MenuEBisnis kunci) {
           : 'Kasir Medis & Laporan ICD-10';
     case MenuEBisnis.dapurCatering:
       return 'Dapur & Catering Pondok';
+    case MenuEBisnis.dashboardLaundry:
+      return 'Dashboard & Transaksi Laundry';
     case MenuEBisnis.berandaMitraInap:
       return 'Dashboard MitraInap';
     case MenuEBisnis.propertiHotel:
@@ -2578,6 +2603,8 @@ MenuEBisnis? _menuDariLabel(String label) {
       return MenuEBisnis.kasirMedisPoskestren;
     case 'Dapur & Catering Pondok':
       return MenuEBisnis.dapurCatering;
+    case 'Dashboard & Transaksi Laundry':
+      return MenuEBisnis.dashboardLaundry;
     case 'Dashboard MitraInap':
       return MenuEBisnis.berandaMitraInap;
     case 'Properti Hotel':

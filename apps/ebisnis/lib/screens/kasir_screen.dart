@@ -3016,7 +3016,21 @@ class _KasirScreenState extends State<KasirScreen> {
                 ),
               ),
             ),
-          if (Sesi.instance.modeLaundryTanpaHarga)
+          if (Sesi.instance.modeLaundryTanpaHarga || Sesi.instance.unitLaundry) ...[
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: FilledButton.icon(
+                onPressed: () =>
+                    bukaMenuEBisnis(context, MenuEBisnis.dashboardLaundry),
+                icon: const Icon(Icons.local_laundry_service_outlined, size: 16),
+                label: const Text('Dashboard Laundry',
+                    style: TextStyle(fontSize: 12)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF0284C7),
+                  foregroundColor: Colors.white,
+                ),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: FilledButton.icon(
@@ -3032,6 +3046,7 @@ class _KasirScreenState extends State<KasirScreen> {
                 ),
               ),
             ),
+          ],
           if (Sesi.instance.multiToko)
             _tombolToolbar(
                 icon: const Icon(Icons.storefront_outlined, size: 18),
