@@ -41,6 +41,7 @@ Source: "vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Icons]
 Name: "{group}\TokoQu & KantinQu Mabda"; Filename: "{app}\ebisnis_mabda.exe"
+Name: "{group}\TokoQu & KantinQu Mabda (Mode Kompatibilitas Grafis)"; Filename: "{app}\ebisnis_mabda.exe"; Parameters: "--warp"
 Name: "{group}\Uninstall TokoQu & KantinQu Mabda"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\TokoQu & KantinQu Mabda"; Filename: "{app}\ebisnis_mabda.exe"; Tasks: desktopicon
 
