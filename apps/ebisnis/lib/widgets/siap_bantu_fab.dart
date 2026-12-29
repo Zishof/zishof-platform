@@ -168,16 +168,19 @@ class SiapBantuFab extends StatefulWidget {
   static final Map<String, String> _memAnswerCache = <String, String>{};
   static bool _prefsLoaded = false;
 
-  /// Kapasitas matriks sintesis murni yang 100% unik per kombinasi di POS:
-  /// 20 Modul POS x 18 Skenario Maksud x 8 Peran Pengguna x 20 Konteks Layar x 3 Tahap Diagnostik = 172.800 variasi unik.
+  /// Kapasitas matriks sintesis 7-dimensi murni yang 100% unik per kombinasi di POS:
+  /// 20 Modul POS x 18 Skenario Maksud x 8 Peran Pengguna x 20 Konteks Layar x 3 Tahap Diagnostik
+  /// x 10 Kondisi Gerbang Operasional x 6 Pola Frasa Pertanyaan = 10.368.000 pasangan pertanyaan-jawaban unik.
   static int hitungKapasitasMatriksUnikMurni() =>
       _posDomainModules.length *
       _posIntentScenarios.length *
       _posRolePerspectives.length *
       _posSurfaceContexts.length *
-      _posDiagnosticStages.length;
+      _posDiagnosticStages.length *
+      _posOperationalConditions.length *
+      _posQuestionPhrasings.length;
 
-  /// Kapasitas total variasi jawaban lokal offline POS (>= 172.800+ variasi unik).
+  /// Kapasitas total variasi pertanyaan & jawaban lokal offline POS (>= 10.368.000+ variasi unik).
   static int hitungKapasitasVariasiJawabanLokal() {
     int extraQa = 0;
     for (final spec in spesifikasiBantuanMenu.values) {
@@ -186,27 +189,57 @@ class SiapBantuFab extends StatefulWidget {
     return hitungKapasitasMatriksUnikMurni() + extraQa;
   }
 
-  /// Merender variasi jawaban lokal ke-[index] (0 .. 172.799) secara bijektif 1-ke-1
-  /// sehingga seluruh 172.800 variasi dijamin 100% berbeda dan unik.
+  /// Merender pertanyaan kanonik unik ke-[index] (0 .. 10.367.999) secara bijektif 1-ke-1.
+  static String renderPertanyaanKanonikUnikBerdasarkanIndeks(int index) {
+    final c = _dekodeKoordinatPos(index);
+    final dom = _posDomainModules[c[0]];
+    final intent = _posIntentScenarios[c[1]];
+    final role = _posRolePerspectives[c[2]];
+    final ctx = _posSurfaceContexts[c[3]];
+    final stage = _posDiagnosticStages[c[4]];
+    final cond = _posOperationalConditions[c[5]];
+    final phrase = _posQuestionPhrasings[c[6]];
+    return phrase[2]
+        .replaceAll('{MAKSUD}', intent[1])
+        .replaceAll('{OBJEK}', dom[3])
+        .replaceAll('{MENU}', dom[2])
+        .replaceAll('{KONTEKS}', ctx[1])
+        .replaceAll('{PERAN}', role[1])
+        .replaceAll('{KONDISI}', '${cond[1]} — ${stage[1]}');
+  }
+
+  /// Merender variasi jawaban lokal ke-[index] (0 .. 10.367.999) secara bijektif 1-ke-1
+  /// sehingga seluruh 10.368.000 variasi dijamin 100% berbeda dan unik.
   static String renderVariasiUnikBerdasarkanIndeks(int index) {
+    final c = _dekodeKoordinatPos(index);
+    return _susunVariasiKombinatorialPos(
+      domIdx: c[0],
+      intIdx: c[1],
+      roleIdx: c[2],
+      ctxIdx: c[3],
+      stageIdx: c[4],
+      condIdx: c[5],
+      phraseIdx: c[6],
+      judulHalaman: '',
+    );
+  }
+
+  static List<int> _dekodeKoordinatPos(int index) {
     final int total = hitungKapasitasMatriksUnikMurni();
     final int idx = ((index % total) + total) % total;
-    final int stIdx = idx % _posDiagnosticStages.length;
-    int rem = idx ~/ _posDiagnosticStages.length;
+    final int phraseIdx = idx % _posQuestionPhrasings.length;
+    int rem = idx ~/ _posQuestionPhrasings.length;
+    final int condIdx = rem % _posOperationalConditions.length;
+    rem = rem ~/ _posOperationalConditions.length;
+    final int stIdx = rem % _posDiagnosticStages.length;
+    rem = rem ~/ _posDiagnosticStages.length;
     final int ctxIdx = rem % _posSurfaceContexts.length;
     rem = rem ~/ _posSurfaceContexts.length;
     final int roleIdx = rem % _posRolePerspectives.length;
     rem = rem ~/ _posRolePerspectives.length;
     final int intIdx = rem % _posIntentScenarios.length;
     final int domIdx = rem ~/ _posIntentScenarios.length;
-    return _susunVariasiKombinatorialPos(
-      domIdx: domIdx,
-      intIdx: intIdx,
-      roleIdx: roleIdx,
-      ctxIdx: ctxIdx,
-      stageIdx: stIdx,
-      judulHalaman: '',
-    );
+    return <int>[domIdx, intIdx, roleIdx, ctxIdx, stIdx, condIdx, phraseIdx];
   }
 
   static String _normTeksKb(String s) => s
@@ -412,12 +445,43 @@ class SiapBantuFab extends StatefulWidget {
       }
     }
 
+    int condIdx = 0;
+    int bestCondSc = 0;
+    for (int i = 1; i < _posOperationalConditions.length; i++) {
+      final sc = _hitungSkorKata(allTokens, normAll, _posOperationalConditions[i][2]);
+      if (sc > bestCondSc) {
+        bestCondSc = sc;
+        condIdx = i;
+      }
+    }
+    if (bestCondSc == 0 &&
+        pertanyaan.contains('Mohon jelaskan maksud notifikasi/pesan berikut')) {
+      condIdx = 8;
+    }
+
+    int phraseIdx = 0;
+    if (pertanyaan.contains('Mohon jelaskan maksud notifikasi/pesan berikut')) {
+      phraseIdx = 5;
+    } else if (RegExp(r'\b(mengapa|kenapa|gagal|error|solusi)\b').hasMatch(normQ) ||
+        normQ.contains('tidak bisa')) {
+      phraseIdx = 2;
+    } else if (RegExp(r'\b(syarat|ketentuan|aturan|kebijakan|boleh)\b').hasMatch(normQ)) {
+      phraseIdx = 4;
+    } else if (RegExp(r'\b(dimana|cek|pastikan|berapa|status)\b').hasMatch(normQ) ||
+        normQ.contains('di mana')) {
+      phraseIdx = 3;
+    } else if (normQ.contains('gimana') || normQ.contains('cepat') || normQ.length < 36) {
+      phraseIdx = 1;
+    }
+
     buf.writeln(_susunVariasiKombinatorialPos(
       domIdx: domIdx,
       intIdx: intIdx,
       roleIdx: roleIdx,
       ctxIdx: ctxIdx,
       stageIdx: stageIdx,
+      condIdx: condIdx,
+      phraseIdx: phraseIdx,
       judulHalaman: judulHalaman,
     ));
     return buf.toString().trim();
@@ -429,6 +493,8 @@ class SiapBantuFab extends StatefulWidget {
     required int roleIdx,
     required int ctxIdx,
     required int stageIdx,
+    required int condIdx,
+    required int phraseIdx,
     required String judulHalaman,
   }) {
     final dom = _posDomainModules[domIdx];
@@ -436,10 +502,16 @@ class SiapBantuFab extends StatefulWidget {
     final role = _posRolePerspectives[roleIdx];
     final ctx = _posSurfaceContexts[ctxIdx];
     final stage = _posDiagnosticStages[stageIdx];
+    final cond = _posOperationalConditions[condIdx];
+    final phrase = _posQuestionPhrasings[phraseIdx];
 
     final menuPath = judulHalaman.trim().isNotEmpty
         ? '${dom[2]} *(layar aktif: ${judulHalaman.trim()})*'
         : dom[2];
+    final leadIntro = phrase[3]
+        .replaceAll('{PERAN}', role[1])
+        .replaceAll('{KONTEKS}', ctx[1])
+        .replaceAll('{OBJEK}', dom[3]);
     final stepCore =
         intent[3].replaceAll('{MENU}', menuPath).replaceAll('{OBJEK}', dom[3]);
     final techNote =
@@ -449,24 +521,33 @@ class SiapBantuFab extends StatefulWidget {
         .replaceAll('{OBJEK}', dom[3])
         .replaceAll('{PERAN}', role[1])
         .replaceAll('{KONTEKS}', ctx[1]);
-    final varNo = ((((domIdx * _posIntentScenarios.length + intIdx) *
-                        _posRolePerspectives.length +
-                    roleIdx) *
-                _posSurfaceContexts.length +
-            ctxIdx) *
-            _posDiagnosticStages.length +
-        stageIdx) +
+    final condNote = cond[3]
+        .replaceAll('{OBJEK}', dom[3])
+        .replaceAll('{PERAN}', role[1]);
+    final varNo = ((((((domIdx * _posIntentScenarios.length + intIdx) *
+                                _posRolePerspectives.length +
+                            roleIdx) *
+                        _posSurfaceContexts.length +
+                    ctxIdx) *
+                    _posDiagnosticStages.length +
+                stageIdx) *
+                _posOperationalConditions.length +
+            condIdx) *
+            _posQuestionPhrasings.length +
+        phraseIdx) +
         1;
 
     final out = StringBuffer();
     out.writeln('### ${intent[1]} — ${dom[1]} (${stage[1]})');
+    out.writeln(leadIntro);
     out.writeln('1. **Langkah Navigasi & Tindakan**: $stepCore');
     out.writeln('2. **Verifikasi & Penyelesaian**: $techNote');
     out.writeln('3. **Fokus Tahap (${stage[1]})**: $stageNote');
-    out.writeln('4. **Aturan Operasional Penting**: ${dom[5]}');
-    out.writeln('5. **Panduan Peran (${role[1]})**: ${role[2]}');
+    out.writeln('4. **Kondisi Operasional (${cond[1]})**: $condNote');
+    out.writeln('5. **Aturan Operasional Penting**: ${dom[5]}');
+    out.writeln('6. **Panduan Peran (${role[1]})**: ${role[2]}');
     out.write(
-        '6. **Konteks Layar (${ctx[1]})**: ${ctx[2]} *(Ref. KB Lokal POS #$varNo)*');
+        '7. **Konteks Layar (${ctx[1]})**: ${ctx[2]} *(Ref. KB Lokal POS #$varNo)*');
     return out.toString();
   }
 
@@ -574,6 +655,28 @@ class SiapBantuFab extends StatefulWidget {
     ['PRA_OPERASI', 'Pemeriksaan Kesiapan & Prasyarat Awal', 'sebelum persiapan syarat awal mulai buka pastikan cek dulu', 'Sebelum memproses **{OBJEK}** pada **{MENU}**, pastikan outlet aktif, sesi kas perangkat, dan hak akses peran **{PERAN}** telah sesuai serta siap digunakan.'],
     ['EKSEKUSI_TRANSAKSI', 'Eksekusi Langsung & Verifikasi Pencatatan', 'proses simpan kirim bayar cetak ekspor jalankan sekarang konfirmasi', 'Saat mengeksekusi **{OBJEK}** di **{MENU}** pada **{KONTEKS}**, tekan tombol proses satu kali, amati pembaruan daftar/saldo, dan pastikan bukti transaksi tercatat utuh.'],
     ['REKONSILIASI_DIAGNOSTIK', 'Diagnostik Kendala & Rekonsiliasi Ber-Audit', 'masih gagal tetap error selisih berulang pending macet solusi lacak', 'Apabila kendala pada **{OBJEK}** di **{MENU}** berulang, periksa antrean sinkronisasi lokal & tab **Riwayat / Audit** pada **{KONTEKS}**, lalu koordinasikan bukti nomor dokumen ke Supervisor/Admin.'],
+  ];
+
+  static const List<List<String>> _posOperationalConditions = <List<String>>[
+    ['ONLINE_NORMAL', 'Mode Online Normal & Sesi Aktif', 'online normal aktif lancar berjalan standar', 'Pada mode online normal, setiap penyimpanan **{OBJEK}** langsung disinkronkan ke server pusat dan memperbarui laporan secara waktu nyata.'],
+    ['OFFLINE_OUTBOX', 'Mode Offline / Antrean Outbox SQLite Lokal', 'offline putus internet sinyal hilang antrean outbox pending lokal', 'Dalam mode offline, data **{OBJEK}** disimpan aman ke SQLite perangkat lokal; pastikan antrean disinkronkan begitu jaringan pulih sebelum tutup shift.'],
+    ['SESI_KAS_TERKUNCI', 'Validasi Ikatan Sesi Kas & Perangkat', 'sesi kas belum buka menggantung perangkat lain modal awal tutup shift', 'Pastikan sesi kas pada perangkat ini berstatus BUKA untuk peran **{PERAN}**; sesi menggantung di perangkat lain dapat diselesaikan oleh Supervisor.'],
+    ['STOK_BATCH_FEFO', 'Validasi Kecukupan Stok, Minimum & Kedaluwarsa', 'stok kurang habis menipis minimum kadaluarsa expired batch negatif', 'Periksa saldo stok fisik vs kartu stok serta tanggal kedaluwarsa (FEFO) sebelum mengonfirmasi pengeluaran **{OBJEK}**.'],
+    ['LIMIT_SALDO_PIUTANG', 'Validasi Saldo Kartu Member, Limit Harian & Piutang', 'saldo kurang limit harian piutang kasbon batas hutang tipe member', 'Jika pembayaran member tertahan pada **{OBJEK}**, periksa sisa saldo efektif, batas belanja harian kartu santri, atau plafon piutang Tipe Member.'],
+    ['OTORISASI_SUPERVISOR', 'Otorisasi Hak Akses Grup & Persetujuan Supervisor', 'hak akses izin role ditolak supervisor otorisasi tombol hilang', 'Tindakan sensitif pada **{OBJEK}** dikendalikan oleh matriks Grup Pengguna; minta otorisasi Supervisor/Admin bila peran **{PERAN}** dibatasi.'],
+    ['MULTI_OUTLET_GUDANG', 'Cakupan Filter Multi-Outlet & Gudang Cabang', 'multi toko pindah toko cabang outlet gudang salah toko filter', 'Pastikan pemilih Toko/Outlet di bilah atas sesuai dengan lokasi operasional **{OBJEK}** agar stok dan kas tidak tercatat di cabang yang keliru.'],
+    ['PRINTER_SCANNER_HW', 'Kesiapan Printer Thermal, Laci Kas & Scanner Barcode', 'printer thermal bluetooth usb kertas habis scanner barcode laci kas', 'Periksa koneksi USB/Bluetooth printer dan fokus kursor scanner; gangguan cetak tidak membatalkan **{OBJEK}** yang sudah tersimpan (gunakan Cetak Ulang).'],
+    ['FORMAT_IMPOR_VALIDASI', 'Validasi Kolom Wajib, Kode Unik & Template XLSX', 'kolom wajib duplikat kode barcode format excel xlsx gagal validasi', 'Pastikan tidak ada kode/barcode ganda dan gunakan template resmi tanpa mengubah urutan kolom saat memproses **{OBJEK}**.'],
+    ['POSTING_AUDIT_JURNAL', 'Dokumen Terposting, Retur Koreksi & Keseimbangan Jurnal', 'posting dikunci jurnal coa retur pembalik koreksi audit histori', 'Dokumen **{OBJEK}** yang sudah diposting tidak ditimpa langsung; gunakan dokumen retur/penyesuaian resmi agar jurnal akuntansi dan jejak audit tetap seimbang.'],
+  ];
+
+  static const List<List<String>> _posQuestionPhrasings = <List<String>>[
+    ['PROSEDUR_STANDAR', 'Pertanyaan Prosedur Standar SOP', 'Bagaimana SOP resmi {MAKSUD} untuk {OBJEK} pada {KONTEKS} bagi {PERAN} ({KONDISI})?', 'Berikut panduan SOP terstruktur bagi **{PERAN}** pada **{KONTEKS}** terkait **{OBJEK}**:'],
+    ['PRAKTIS_KASIR', 'Pertanyaan Praktis Cepat di Meja Kasir', 'Cara cepat {MAKSUD} {OBJEK} lewat {MENU} di {KONTEKS} untuk {PERAN} saat {KONDISI}?', 'Berikut langkah cepat di lapangan yang dapat langsung dijalankan **{PERAN}** pada **{KONTEKS}**:'],
+    ['TROUBLESHOOT_POS', 'Pertanyaan Solusi Kendala Operasional', 'Mengapa terjadi kendala dan apa solusi {MAKSUD} {OBJEK} di {KONTEKS} oleh {PERAN} ({KONDISI})?', 'Berikut diagnosis penyebab dan solusi aman **{OBJEK}** bagi **{PERAN}** pada **{KONTEKS}**:'],
+    ['CEK_REKONSILIASI', 'Pertanyaan Pemeriksaan & Pencocokan Angka', 'Di mana {PERAN} memeriksa kecocokan data {OBJEK} ({MAKSUD}) pada {KONTEKS} saat {KONDISI}?', 'Berikut titik pemeriksaan dan rekonsiliasi data **{OBJEK}** untuk **{PERAN}** di **{KONTEKS}**:'],
+    ['KEBIJAKAN_KONTROL', 'Pertanyaan Aturan & Pengendalian Internal', 'Apa ketentuan kontrol internal untuk {MAKSUD} {OBJEK} bagi {PERAN} pada {KONTEKS} ({KONDISI})?', 'Berikut ketentuan pengendalian internal dan validasi sistem **{OBJEK}** bagi **{PERAN}** di **{KONTEKS}**:'],
+    ['TINDAK_LANJUT_ALERT', 'Pertanyaan Tindak Lanjut Peringatan Layar', 'Apa tindak lanjut yang tepat bagi {PERAN} di {KONTEKS} terkait {MAKSUD} {OBJEK} dalam {KONDISI}?', 'Berikut urutan tindak lanjut yang aman dan ber-audit bagi **{PERAN}** pada **{KONTEKS}**:'],
   ];
 
   /// Membuka popup "Operator Sistem" dengan isi notifikasi/alert/error.

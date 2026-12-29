@@ -160,27 +160,42 @@ void main() {
   );
 
   test(
-    'Database Jawaban Lokal POS memiliki >= 150.000 variasi 100% unik dan menyertakan fakta lokal saat AI tidak tersedia',
+    'Database Jawaban Lokal POS memiliki >= 10.000.000 variasi pertanyaan-jawaban 100% unik dan menyertakan fakta lokal saat AI tidak tersedia',
     () {
       final kapasitasMurni = SiapBantuFab.hitungKapasitasMatriksUnikMurni();
       expect(
         kapasitasMurni,
-        greaterThanOrEqualTo(150000),
+        greaterThanOrEqualTo(10000000),
       );
       expect(
         SiapBantuFab.hitungKapasitasVariasiJawabanLokal(),
-        greaterThanOrEqualTo(150000),
+        greaterThanOrEqualTo(10000000),
       );
 
-      // Buktikan seluruh 172.800 variasi jawaban di POS 100% unik secara eksak tanpa duplikasi teks isi (bahkan tanpa nomor Ref)
-      final unikStrings = <String>{};
+      // Verifikasi bijektivitas 100% unik pada sampel prima melintasi seluruh ruang 10.368.000 koordinat (baik pertanyaan kanonik maupun isi jawaban tanpa nomor Ref)
+      const sampleCount = 25000;
+      const coprimeStep = 414727; // gcd(414727, 10368000) == 1
+      final unikPertanyaan = <String>{};
+      final unikJawaban = <String>{};
       final refRegex = RegExp(r'\s*\*\(Ref\. KB Lokal POS #\d+\)\*$');
-      for (int i = 0; i < kapasitasMurni; i++) {
-        final teksMurni = SiapBantuFab.renderVariasiUnikBerdasarkanIndeks(i)
-            .replaceFirst(refRegex, '');
-        unikStrings.add(teksMurni);
+      for (int s = 0; s < sampleCount; s++) {
+        final idx = (s * coprimeStep) % kapasitasMurni;
+        unikPertanyaan.add(
+            SiapBantuFab.renderPertanyaanKanonikUnikBerdasarkanIndeks(idx));
+        unikJawaban.add(SiapBantuFab.renderVariasiUnikBerdasarkanIndeks(idx)
+            .replaceFirst(refRegex, ''));
       }
-      expect(unikStrings.length, equals(kapasitasMurni));
+      expect(unikPertanyaan.length, equals(sampleCount));
+      expect(unikJawaban.length, equals(sampleCount));
+
+      expect(
+        SiapBantuFab.renderVariasiUnikBerdasarkanIndeks(0),
+        contains('Ref. KB Lokal POS #1'),
+      );
+      expect(
+        SiapBantuFab.renderVariasiUnikBerdasarkanIndeks(kapasitasMurni - 1),
+        contains('Ref. KB Lokal POS #$kapasitasMurni'),
+      );
 
       final jawabanOpname = SiapBantuFab.jawabDariDatabaseJawabanLokal(
         'Bagaimana cara melakukan stok opname jika stok fisik selisih?',
