@@ -52,13 +52,30 @@ class SiapBantuFab extends StatefulWidget {
   static final Map<String, String> _memCache = <String, String>{};
   static bool _prefsLoaded = false;
 
-  /// Kapasitas total variasi jawaban lokal offline eCanteen (>= 57.600 variasi):
-  /// 16 Modul Kantin/POS x 18 Skenario Maksud x 10 Peran Pengguna x 20 Konteks Layar = 57.600.
+  /// Kapasitas total variasi jawaban lokal offline eCanteen yang 100% unik (172.800 variasi unik):
+  /// 16 Modul Kantin/POS x 18 Skenario Maksud x 10 Peran Pengguna x 20 Konteks Layar x 3 Tahap Diagnostik = 172.800.
   static int hitungKapasitasVariasiJawabanLokal() =>
       _kantinModules.length *
       _kantinIntents.length *
       _kantinRoles.length *
-      _kantinContexts.length;
+      _kantinContexts.length *
+      _kantinDiagnosticStages.length;
+
+  /// Merender variasi jawaban lokal ke-[index] (0 .. 172.799) secara bijektif 1-ke-1
+  /// sehingga setiap kombinasi menghasilkan teks jawaban yang 100% unik.
+  static String renderVariasiUnikBerdasarkanIndeks(int index) {
+    final int total = hitungKapasitasVariasiJawabanLokal();
+    final int idx = ((index % total) + total) % total;
+    final int stIdx = idx % _kantinDiagnosticStages.length;
+    int rem = idx ~/ _kantinDiagnosticStages.length;
+    final int cIdx = rem % _kantinContexts.length;
+    rem = rem ~/ _kantinContexts.length;
+    final int rIdx = rem % _kantinRoles.length;
+    rem = rem ~/ _kantinRoles.length;
+    final int iIdx = rem % _kantinIntents.length;
+    final int mIdx = rem ~/ _kantinIntents.length;
+    return _susunVariasiKombinatorialKantin(mIdx, iIdx, rIdx, cIdx, stIdx);
+  }
 
   static String _normKb(String s) => s
       .toLowerCase()
@@ -145,7 +162,6 @@ class SiapBantuFab extends StatefulWidget {
         mIdx = i;
       }
     }
-    final mod = _kantinModules[mIdx];
 
     int iIdx = 0;
     if (pertanyaan.contains('Mohon jelaskan maksud notifikasi/pesan berikut')) {
@@ -163,7 +179,6 @@ class SiapBantuFab extends StatefulWidget {
         }
       }
     }
-    final intent = _kantinIntents[iIdx];
 
     int rIdx = 0;
     for (int i = 0; i < _kantinRoles.length; i++) {
@@ -172,7 +187,6 @@ class SiapBantuFab extends StatefulWidget {
         break;
       }
     }
-    final role = _kantinRoles[rIdx];
 
     int cIdx = pertanyaan.contains('Mohon jelaskan maksud notifikasi') ? 19 : 0;
     for (int i = 0; i < _kantinContexts.length && cIdx == 0; i++) {
@@ -182,22 +196,67 @@ class SiapBantuFab extends StatefulWidget {
         cIdx = i;
       }
     }
-    final ctx = _kantinContexts[cIdx];
 
-    final varNo = (((mIdx * _kantinIntents.length + iIdx) *
-                    _kantinRoles.length +
-                rIdx) *
-            _kantinContexts.length +
-        cIdx) +
-        1;
+    int stIdx = 1;
+    if (pertanyaan.contains('Mohon jelaskan maksud notifikasi')) {
+      stIdx = 2;
+    } else {
+      int sc0 = 0, sc1 = 0, sc2 = 0;
+      for (final kw in _kantinDiagnosticStages[0][2].split(' ')) {
+        if (tokens.contains(kw)) sc0 += 14;
+      }
+      for (final kw in _kantinDiagnosticStages[1][2].split(' ')) {
+        if (tokens.contains(kw)) sc1 += 14;
+      }
+      for (final kw in _kantinDiagnosticStages[2][2].split(' ')) {
+        if (tokens.contains(kw)) sc2 += 14;
+      }
+      if (sc2 > sc1 && sc2 >= sc0 && sc2 > 0) {
+        stIdx = 2;
+      } else if (sc0 > sc1 && sc0 > 0) {
+        stIdx = 0;
+      }
+    }
 
-    buf.writeln('### ${intent[1]} — ${mod[1]}');
-    buf.writeln('1. **Langkah di Aplikasi**: ${intent[3]} pada **${mod[2]}**.');
-    buf.writeln('2. **Ketentuan Layanan**: ${mod[4]}');
-    buf.writeln('3. **Panduan Pengguna (${role[1]})**: ${role[2]}');
     buf.writeln(
-        '4. **Konteks Layar (${ctx[1]})**: ${ctx[2]} *(Ref. KB Lokal eCanteen #$varNo)*');
+        _susunVariasiKombinatorialKantin(mIdx, iIdx, rIdx, cIdx, stIdx));
     return buf.toString().trim();
+  }
+
+  static String _susunVariasiKombinatorialKantin(
+    int mIdx,
+    int iIdx,
+    int rIdx,
+    int cIdx,
+    int stIdx,
+  ) {
+    final mod = _kantinModules[mIdx];
+    final intent = _kantinIntents[iIdx];
+    final role = _kantinRoles[rIdx];
+    final ctx = _kantinContexts[cIdx];
+    final stage = _kantinDiagnosticStages[stIdx];
+    final stageNote = stage[3]
+        .replaceAll('{MENU}', mod[2])
+        .replaceAll('{MODUL}', mod[1])
+        .replaceAll('{PERAN}', role[1])
+        .replaceAll('{KONTEKS}', ctx[1]);
+    final varNo = ((((mIdx * _kantinIntents.length + iIdx) *
+                        _kantinRoles.length +
+                    rIdx) *
+                _kantinContexts.length +
+            cIdx) *
+            _kantinDiagnosticStages.length +
+        stIdx) +
+        1;
+    final out = StringBuffer();
+    out.writeln('### ${intent[1]} — ${mod[1]} (${stage[1]})');
+    out.writeln('1. **Langkah di Aplikasi**: ${intent[3]} pada **${mod[2]}**.');
+    out.writeln('2. **Fokus Tahap (${stage[1]})**: $stageNote');
+    out.writeln('3. **Ketentuan Layanan**: ${mod[4]}');
+    out.writeln('4. **Panduan Pengguna (${role[1]})**: ${role[2]}');
+    out.write(
+        '5. **Konteks Layar (${ctx[1]})**: ${ctx[2]} *(Ref. KB Lokal eCanteen #$varNo)*');
+    return out.toString();
   }
 
   static const List<List<String>> _kantinModules = <List<String>>[
@@ -274,6 +333,12 @@ class SiapBantuFab extends StatefulWidget {
     ['server', 'Pengaturan Koneksi Server', 'Menghubungkan aplikasi eCanteen ke alamat server resmi sekolah/kampus/pesantren.'],
     ['login', 'Halaman Masuk eCanteen', 'Gerbang autentikasi anggota kantin menggunakan akun resmi institusi.'],
     ['notifikasi', 'Popup Bantuan Notifikasi eCanteen', 'Menjelaskan arti pesan peringatan transaksi kantin beserta langkah solusinya.'],
+  ];
+
+  static const List<List<String>> _kantinDiagnosticStages = <List<String>>[
+    ['PRA_TRANSAKSI', 'Pemeriksaan Kesiapan Saldo & Prasyarat', 'sebelum persiapan syarat awal mulai cek pastikan saldo cukup', 'Sebelum memproses layanan **{MODUL}** pada **{MENU}**, pastikan akun **{PERAN}** aktif, gerai buka, dan saldo efektif mencukupi batas minimal.'],
+    ['EKSEKUSI_LAYANAN', 'Eksekusi Pesanan & Verifikasi Pembayaran', 'pesan bayar konfirmasi proses kirim scan sekarang', 'Saat mengeksekusi **{MODUL}** melalui **{MENU}** di **{KONTEKS}**, konfirmasi satu kali dan pantau status pesanan hingga nota digital tercatat.'],
+    ['REKONSILIASI_KENDALA', 'Penanganan Kendala & Rekonsiliasi Mutasi', 'masih gagal tetap error selisih pending belum masuk solusi', 'Apabila kendala **{MODUL}** di **{MENU}** berulang pada **{KONTEKS}**, periksa Buku Mutasi Saldo & Riwayat Pesanan sebelum mengulang transaksi agar tidak terdebet ganda.'],
   ];
 
   static void tanyaNotifikasi(

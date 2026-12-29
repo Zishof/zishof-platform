@@ -160,12 +160,27 @@ void main() {
   );
 
   test(
-    'Database Jawaban Lokal POS memiliki >= 50.000 variasi dan menyertakan fakta lokal saat AI tidak tersedia',
+    'Database Jawaban Lokal POS memiliki >= 150.000 variasi 100% unik dan menyertakan fakta lokal saat AI tidak tersedia',
     () {
+      final kapasitasMurni = SiapBantuFab.hitungKapasitasMatriksUnikMurni();
+      expect(
+        kapasitasMurni,
+        greaterThanOrEqualTo(150000),
+      );
       expect(
         SiapBantuFab.hitungKapasitasVariasiJawabanLokal(),
-        greaterThanOrEqualTo(50000),
+        greaterThanOrEqualTo(150000),
       );
+
+      // Buktikan seluruh 172.800 variasi jawaban di POS 100% unik secara eksak tanpa duplikasi teks isi (bahkan tanpa nomor Ref)
+      final unikStrings = <String>{};
+      final refRegex = RegExp(r'\s*\*\(Ref\. KB Lokal POS #\d+\)\*$');
+      for (int i = 0; i < kapasitasMurni; i++) {
+        final teksMurni = SiapBantuFab.renderVariasiUnikBerdasarkanIndeks(i)
+            .replaceFirst(refRegex, '');
+        unikStrings.add(teksMurni);
+      }
+      expect(unikStrings.length, equals(kapasitasMurni));
 
       final jawabanOpname = SiapBantuFab.jawabDariDatabaseJawabanLokal(
         'Bagaimana cara melakukan stok opname jika stok fisik selisih?',
