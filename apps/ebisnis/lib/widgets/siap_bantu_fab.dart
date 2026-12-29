@@ -10,11 +10,14 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api_client.dart';
+import '../app_setting.dart';
 import '../screens/bantuan_kontekstual.dart';
 import '../screens/bantuan_screen.dart';
 import '../services/server_config.dart';
 import '../services/status_jaringan.dart';
 import '../sesi.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_theme.dart';
 
 /// Layanan "Siap Bantu" — tombol mengambang Operator Sistem (chatbot AI) di
 /// sudut kanan-bawah, seragam dengan FAB `.ec-ai-fab` pada portal eSuite.id /
@@ -530,7 +533,7 @@ class SiapBantuFab extends StatefulWidget {
       builder: (_) => Dialog(
         backgroundColor: Colors.transparent,
         elevation: 0,
-        insetPadding: const EdgeInsets.all(16),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
         alignment: Alignment.bottomRight,
         child: SiapBantuFab(
           menuId: aktif?.widget.menuId ?? 'notifikasi',
@@ -550,6 +553,7 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
   static const String _portalCode = 'EBISNIS_POS';
 
   bool _buka = false;
+  bool _saranTerbuka = true;
   bool _memuatSaran = false;
   bool _mengirim = false;
   int _lastMsgId = 0;
@@ -1297,56 +1301,126 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
     );
   }
 
+  /// Resolusi palet tema aktif 100% mengikuti warna tema POS yang dipilih
+  /// pengguna (`AppThemeController.instance.warna` / `AppColors.primary` /
+  /// `Theme.of(context).colorScheme.primary`).
+  static _SbPosThemePalette _resolvePaletTema(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme cs = theme.colorScheme;
+    Color base = cs.primary;
+    if (base == const Color(0xFF6750A4)) {
+      base = AppColors.primary;
+    }
+    HSLColor hsl = HSLColor.fromColor(base);
+    if (theme.brightness == Brightness.dark && hsl.lightness > 0.54) {
+      final Color alt = AppColors.primary;
+      final HSLColor altHsl = HSLColor.fromColor(alt);
+      if (altHsl.lightness >= 0.14 && altHsl.lightness <= 0.52) {
+        base = alt;
+        hsl = altHsl;
+      } else {
+        hsl = hsl.withLightness(0.38);
+        base = hsl.toColor();
+      }
+    } else if (hsl.lightness > 0.60) {
+      hsl = hsl.withLightness(0.42);
+      base = hsl.toColor();
+    } else if (hsl.lightness < 0.14) {
+      hsl = hsl.withLightness(0.22);
+      base = hsl.toColor();
+    }
+    final Color accentDark =
+        hsl.withLightness((hsl.lightness - 0.10).clamp(0.12, 0.38)).toColor();
+    final Color accentLight =
+        hsl.withLightness((hsl.lightness + 0.06).clamp(0.18, 0.48)).toColor();
+    final Color textAccent =
+        hsl.withLightness((hsl.lightness - 0.06).clamp(0.18, 0.36)).toColor();
+    return _SbPosThemePalette(
+      primary: base,
+      dark: accentDark,
+      light: accentLight,
+      textAccent: textAccent,
+      softBg: Color.alphaBlend(base.withValues(alpha: 0.07), Colors.white),
+      chipBorder: Color.alphaBlend(base.withValues(alpha: 0.28), Colors.white),
+      subtitle: Color.alphaBlend(Colors.white.withValues(alpha: 0.88), base),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final Size sz = MediaQuery.sizeOf(context);
-    final bool isNarrow = sz.width < 600;
-    final double panelW = isNarrow
-        ? (sz.width - 24).clamp(296.0, 460.0)
-        : (sz.width - 36).clamp(360.0, 488.0);
-    final double panelMaxH = isNarrow
-        ? (sz.height * 0.78).clamp(380.0, 690.0)
-        : (sz.height - 110).clamp(440.0, 720.0);
-    if (widget.embedDialogMode) {
-      return Material(
-        elevation: 20,
-        shadowColor: const Color(0x520F172A),
-        borderRadius: BorderRadius.circular(22),
-        color: Colors.white,
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints:
-              BoxConstraints(maxWidth: panelW, maxHeight: panelMaxH),
-          child: SizedBox(width: panelW, child: _panelObrolan()),
-        ),
-      );
-    }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        if (_buka)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Material(
-              elevation: 18,
-              shadowColor: const Color(0x470F172A),
-              borderRadius: BorderRadius.circular(22),
-              color: Colors.white,
-              clipBehavior: Clip.antiAlias,
-              child: ConstrainedBox(
-                constraints:
-                    BoxConstraints(maxWidth: panelW, maxHeight: panelMaxH),
-                child: SizedBox(width: panelW, child: _panelObrolan()),
-              ),
+    return ValueListenableBuilder<AppThemeWarna>(
+      valueListenable: AppThemeController.instance.warna,
+      builder: (context, _, __) {
+        final MediaQueryData mq = MediaQuery.of(context);
+        final Size sz = mq.size;
+        final double safeTop = mq.viewPadding.top;
+        final double safeBottom = mq.viewPadding.bottom;
+        final double keyboardH = mq.viewInsets.bottom;
+        final bool isNarrow = sz.width < 600;
+
+        final double panelW = isNarrow
+            ? (sz.width - 16).clamp(296.0, 520.0)
+            : (sz.width - 32).clamp(400.0, 556.0);
+        final double availDialogH =
+            (sz.height - safeTop - safeBottom - keyboardH - 28)
+                .clamp(320.0, 960.0);
+        final double dialogH = isNarrow
+            ? (availDialogH * 0.88).clamp(360.0, 780.0)
+            : (availDialogH * 0.90).clamp(460.0, 810.0);
+
+        if (widget.embedDialogMode) {
+          return Material(
+            elevation: 22,
+            shadowColor: const Color(0x520F172A),
+            borderRadius: BorderRadius.circular(22),
+            color: Colors.white,
+            clipBehavior: Clip.antiAlias,
+            child: SizedBox(
+              width: panelW,
+              height: dialogH,
+              child: _panelObrolan(),
             ),
-          ),
-        _tombolFab(),
-      ],
+          );
+        }
+
+        // Sisakan ruang untuk tombol FAB (62px + 12px jarak + margin bawah) agar
+        // panel obrolan bisa tampil setinggi & seluas mungkin tanpa overflow.
+        final double availPanelH =
+            (sz.height - safeTop - safeBottom - keyboardH - 106.0)
+                .clamp(320.0, 900.0);
+        final double panelH = isNarrow
+            ? (availPanelH * 0.95).clamp(340.0, 760.0)
+            : (availPanelH * 0.94).clamp(440.0, 800.0);
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (_buka)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Material(
+                  elevation: 20,
+                  shadowColor: const Color(0x4D0F172A),
+                  borderRadius: BorderRadius.circular(22),
+                  color: Colors.white,
+                  clipBehavior: Clip.antiAlias,
+                  child: SizedBox(
+                    width: panelW,
+                    height: panelH,
+                    child: _panelObrolan(),
+                  ),
+                ),
+              ),
+            _tombolFab(),
+          ],
+        );
+      },
     );
   }
 
   Widget _tombolFab() {
+    final palet = _resolvePaletTema(context);
     return Semantics(
       button: true,
       label: 'Siap Bantu - Operator Sistem',
@@ -1366,10 +1440,15 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
             Container(
               width: 62,
               height: 62,
-              decoration: const BoxDecoration(
-                color: Color(0xFF3F6212),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [palet.dark, palet.light],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
                 shape: BoxShape.circle,
-                boxShadow: [
+                border: Border.all(color: Colors.white, width: 2.2),
+                boxShadow: const [
                   BoxShadow(
                     color: Color(0x40000000),
                     blurRadius: 16,
@@ -1407,6 +1486,7 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: palet.chipBorder, width: 1.4),
                     boxShadow: const [
                       BoxShadow(
                         color: Color(0x26000000),
@@ -1415,12 +1495,12 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
                       ),
                     ],
                   ),
-                  child: const Text(
+                  child: Text(
                     'Siap Bantu!',
                     style: TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF1F2937),
+                      fontWeight: FontWeight.w800,
+                      color: palet.textAccent,
                     ),
                   ),
                 ),
@@ -1432,38 +1512,84 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
   }
 
   Widget _panelObrolan() {
+    final palet = _resolvePaletTema(context);
+    final daftarSaran =
+        (_followUps.isNotEmpty ? _followUps.take(6) : _saran).toList();
+
     return Column(
-      mainAxisSize: MainAxisSize.min,
+      mainAxisSize: MainAxisSize.max,
       children: [
         Container(
-          padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-          decoration: const BoxDecoration(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+          decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: [Color(0xFF3F6212), Color(0xFF4D7C0F)],
+              colors: [palet.dark, palet.light],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x1F0F172A),
+                blurRadius: 8,
+                offset: Offset(0, 2),
+              ),
+            ],
           ),
           child: Row(
             children: [
-              const Icon(Icons.support_agent_rounded,
-                  color: Colors.white, size: 22),
-              const SizedBox(width: 8),
-              const Expanded(
+              Container(
+                width: 35,
+                height: 35,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.18),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.30),
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(Icons.support_agent_rounded,
+                    color: Colors.white, size: 20),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    const Text(
                       'Operator Sistem',
                       style: TextStyle(
                         color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14.8,
                       ),
                     ),
-                    Text(
-                      'Siap Bantu • online',
-                      style: TextStyle(color: Color(0xFFD9F99D), fontSize: 11),
+                    Row(
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          margin: const EdgeInsets.only(right: 5),
+                          decoration: const BoxDecoration(
+                            color: Color(0xFF4ADE80),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            widget.judul.trim().isNotEmpty
+                                ? 'Siap Bantu • ${widget.judul.trim()}'
+                                : 'Siap Bantu • online',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palet.subtitle,
+                              fontSize: 11.2,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1477,23 +1603,24 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
               IconButton(
                 tooltip: 'Tutup',
                 onPressed: _tutupPanel,
-                icon: const Icon(Icons.close, color: Colors.white, size: 20),
+                icon: const Icon(Icons.close_rounded,
+                    color: Colors.white, size: 21),
               ),
             ],
           ),
         ),
-        Flexible(
+        Expanded(
           child: Container(
             color: const Color(0xFFF8FAFC),
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
             child: ListView.builder(
               controller: _gulir,
-              shrinkWrap: true,
               padding: EdgeInsets.zero,
               itemCount: _pesan.length + (_mengirim ? 1 : 0),
               itemBuilder: (context, i) {
                 if (i == _pesan.length) {
-                  return const _SbTypingIndicator(
+                  return _SbTypingIndicator(
+                    warnaTema: palet.primary,
                     teks: 'Operator Sistem sedang menyusun jawaban...',
                   );
                 }
@@ -1502,16 +1629,26 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
                   alignment:
                       p.dariBot ? Alignment.centerLeft : Alignment.centerRight,
                   child: Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 13, vertical: 10),
                     decoration: BoxDecoration(
+                      gradient: (!p.dariBot && !p.dariAdmin)
+                          ? LinearGradient(
+                              colors: [palet.dark, palet.light],
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            )
+                          : null,
                       color: p.dariAdmin
                           ? const Color(0xFFECFDF5)
-                          : (p.dariBot
-                              ? Colors.white
-                              : const Color(0xFF3F6212)),
-                      borderRadius: BorderRadius.circular(12),
+                          : (p.dariBot ? Colors.white : null),
+                      borderRadius: BorderRadius.only(
+                        topLeft: const Radius.circular(15),
+                        topRight: const Radius.circular(15),
+                        bottomLeft: Radius.circular(p.dariBot ? 5 : 15),
+                        bottomRight: Radius.circular(p.dariBot ? 15 : 5),
+                      ),
                       border: p.dariBot
                           ? Border.all(
                               color: p.dariAdmin
@@ -1519,6 +1656,13 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
                                   : const Color(0xFFE2E8F0),
                             )
                           : null,
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x0D0F172A),
+                          blurRadius: 6,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1615,70 +1759,92 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
             ),
           ),
         ),
-        if ((_followUps.isNotEmpty || _saran.isNotEmpty) && !_mengirim)
+        if (daftarSaran.isNotEmpty && !_mengirim)
           Container(
             width: double.infinity,
-            decoration: const BoxDecoration(
-              color: Color(0xFFF1F5F9),
-              border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+            decoration: BoxDecoration(
+              color: palet.softBg,
+              border: Border(top: BorderSide(color: palet.chipBorder)),
             ),
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+            padding: const EdgeInsets.fromLTRB(12, 6, 10, 6),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  _followUps.isNotEmpty
-                      ? 'Pertanyaan Lanjutan Terkait:'
-                      : 'Pertanyaan Terpopuler:',
-                  style: const TextStyle(
-                    fontSize: 11.2,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF1E3A8A),
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () =>
+                      setState(() => _saranTerbuka = !_saranTerbuka),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _followUps.isNotEmpty
+                                ? 'Pertanyaan Lanjutan Terkait (${daftarSaran.length}):'
+                                : 'Pertanyaan Terpopuler (${daftarSaran.length}):',
+                            style: TextStyle(
+                              fontSize: 11.2,
+                              fontWeight: FontWeight.w800,
+                              color: palet.textAccent,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          _saranTerbuka
+                              ? Icons.keyboard_arrow_down_rounded
+                              : Icons.keyboard_arrow_up_rounded,
+                          size: 18,
+                          color: palet.textAccent,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 6),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 142),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final s in (_followUps.isNotEmpty
-                            ? _followUps.take(6)
-                            : _saran))
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Material(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(10),
-                              child: InkWell(
+                if (_saranTerbuka) ...[
+                  const SizedBox(height: 5),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 132),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final s in daftarSaran)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 5),
+                              child: Material(
+                                color: Colors.white,
                                 borderRadius: BorderRadius.circular(10),
-                                onTap: () => _kirim(s),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 10, vertical: 7),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                        color: const Color(0xFFBFDBFE)),
-                                  ),
-                                  child: Text(
-                                    '→ $s',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      height: 1.36,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFF1E3A8A),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () => _kirim(s),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 6.5),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                          color: palet.chipBorder),
+                                    ),
+                                    child: Text(
+                                      '→ $s',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        height: 1.36,
+                                        fontWeight: FontWeight.w600,
+                                        color: palet.textAccent,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
+                ],
               ],
             ),
           )
@@ -1691,22 +1857,21 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
         if (_namaGambar.isNotEmpty)
           Container(
             width: double.infinity,
-            color: const Color(0xFFEFF6FF),
+            color: palet.softBg,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             child: Row(
               children: [
-                const Icon(Icons.image_outlined,
-                    size: 15, color: Color(0xFF1D4ED8)),
+                Icon(Icons.image_outlined, size: 15, color: palet.primary),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     _namaGambar,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: Color(0xFF1E3A8A),
+                      color: palet.textAccent,
                     ),
                   ),
                 ),
@@ -1722,42 +1887,85 @@ class _SiapBantuFabState extends State<SiapBantuFab> {
             ),
           ),
         Container(
-          color: Colors.white,
-          padding: const EdgeInsets.fromLTRB(6, 6, 6, 8),
-          child: Row(
-            children: [
-              IconButton(
-                tooltip: 'Lampirkan Screenshot / Gambar',
-                onPressed: _mengirim ? null : _pilihScreenshot,
-                icon: const Icon(Icons.add_photo_alternate_outlined,
-                    color: Color(0xFF3F6212), size: 21),
-              ),
-              Expanded(
-                child: TextField(
-                  controller: _kontrol,
-                  enabled: !_mengirim,
-                  minLines: 1,
-                  maxLines: 3,
-                  textInputAction: TextInputAction.send,
-                  onSubmitted: (v) {
-                    if (v.trim().isNotEmpty || _gambarBase64.isNotEmpty) {
-                      _kirim(v);
-                    }
-                  },
-                  decoration: const InputDecoration(
-                    hintText: 'Tulis pertanyaan / kirim gambar...',
-                    isDense: true,
-                    border: InputBorder.none,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            border: Border(top: BorderSide(color: Color(0xFFE2E8F0))),
+          ),
+          padding: const EdgeInsets.fromLTRB(8, 7, 8, 9),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: palet.chipBorder),
+            ),
+            child: Row(
+              children: [
+                IconButton(
+                  tooltip: 'Lampirkan Screenshot / Gambar',
+                  constraints:
+                      const BoxConstraints(minWidth: 36, minHeight: 36),
+                  padding: EdgeInsets.zero,
+                  onPressed: _mengirim ? null : _pilihScreenshot,
+                  icon: Icon(Icons.add_photo_alternate_outlined,
+                      color: palet.primary, size: 21),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _kontrol,
+                    enabled: !_mengirim,
+                    minLines: 1,
+                    maxLines: 3,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      height: 1.4,
+                      color: Color(0xFF0F172A),
+                    ),
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (v) {
+                      if (v.trim().isNotEmpty || _gambarBase64.isNotEmpty) {
+                        _kirim(v);
+                      }
+                    },
+                    decoration: const InputDecoration(
+                      hintText: 'Tulis pertanyaan / kirim gambar...',
+                      hintStyle:
+                          TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+                      isDense: true,
+                      filled: false,
+                      contentPadding:
+                          EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      disabledBorder: InputBorder.none,
+                      errorBorder: InputBorder.none,
+                      focusedErrorBorder: InputBorder.none,
+                    ),
                   ),
                 ),
-              ),
-              IconButton(
-                tooltip: 'Kirim',
-                onPressed: _mengirim ? null : () => _kirim(_kontrol.text),
-                icon: const Icon(Icons.send_rounded,
-                    color: Color(0xFF3F6212), size: 21),
-              ),
-            ],
+                Container(
+                  margin: const EdgeInsets.only(right: 2),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [palet.dark, palet.light],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: IconButton(
+                    tooltip: 'Kirim',
+                    constraints:
+                        const BoxConstraints(minWidth: 38, minHeight: 38),
+                    padding: EdgeInsets.zero,
+                    onPressed: _mengirim ? null : () => _kirim(_kontrol.text),
+                    icon: const Icon(Icons.send_rounded,
+                        color: Colors.white, size: 18),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -1874,6 +2082,7 @@ class _OperatorSistemScaffoldMessengerState extends ScaffoldMessengerState {
         final durasi = snackBar.duration < const Duration(seconds: 4)
             ? const Duration(seconds: 5)
             : snackBar.duration;
+        final paletNotif = _SiapBantuFabState._resolvePaletTema(context);
         final diperkaya = SnackBar(
           key: snackBar.key,
           content: Row(
@@ -1887,9 +2096,11 @@ class _OperatorSistemScaffoldMessengerState extends ScaffoldMessengerState {
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 style: IconButton.styleFrom(
-                  backgroundColor: const Color(0xFF1D4ED8),
+                  backgroundColor: paletNotif.primary,
                   foregroundColor: Colors.white,
-                  side: const BorderSide(color: Color(0xFF60A5FA)),
+                  side: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.45),
+                  ),
                 ),
                 icon: const Icon(
                   Icons.support_agent_rounded,
@@ -1938,11 +2149,35 @@ class _OperatorSistemScaffoldMessengerState extends ScaffoldMessengerState {
   }
 }
 
+class _SbPosThemePalette {
+  final Color primary;
+  final Color dark;
+  final Color light;
+  final Color textAccent;
+  final Color softBg;
+  final Color chipBorder;
+  final Color subtitle;
+
+  const _SbPosThemePalette({
+    required this.primary,
+    required this.dark,
+    required this.light,
+    required this.textAccent,
+    required this.softBg,
+    required this.chipBorder,
+    required this.subtitle,
+  });
+}
+
 /// Indikator ketik beranimasi "Operator Sistem sedang menyusun jawaban...":
 /// avatar bulat berdenyut + tiga titik memantul + teks gradasi berkilau.
 class _SbTypingIndicator extends StatefulWidget {
   final String teks;
-  const _SbTypingIndicator({this.teks = 'Operator Sistem sedang menyusun jawaban...'});
+  final Color? warnaTema;
+  const _SbTypingIndicator({
+    this.teks = 'Operator Sistem sedang menyusun jawaban...',
+    this.warnaTema,
+  });
 
   @override
   State<_SbTypingIndicator> createState() => _SbTypingIndicatorState();
@@ -1969,6 +2204,8 @@ class _SbTypingIndicatorState extends State<_SbTypingIndicator>
 
   @override
   Widget build(BuildContext context) {
+    final Color warna =
+        widget.warnaTema ?? _SiapBantuFabState._resolvePaletTema(context).primary;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -1978,11 +2215,11 @@ class _SbTypingIndicatorState extends State<_SbTypingIndicator>
             width: 26,
             height: 26,
             decoration: BoxDecoration(
-              color: const Color(0xFF3F6212),
+              color: warna,
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF3F6212).withValues(alpha: 0.35),
+                  color: warna.withValues(alpha: 0.35),
                   blurRadius: 8,
                   spreadRadius: 1,
                 ),
@@ -2012,8 +2249,8 @@ class _SbTypingIndicatorState extends State<_SbTypingIndicator>
                         child: Container(
                           width: 7,
                           height: 7,
-                          decoration: const BoxDecoration(
-                            color: Color(0xFF3F6212),
+                          decoration: BoxDecoration(
+                            color: warna,
                             shape: BoxShape.circle,
                           ),
                         ),

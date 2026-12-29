@@ -1,3 +1,6 @@
+import 'package:ebisnis/app_setting.dart';
+import 'package:ebisnis/theme/app_colors.dart';
+import 'package:ebisnis/theme/app_theme.dart';
 import 'package:ebisnis/widgets/siap_bantu_fab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -180,6 +183,62 @@ void main() {
         judulHalaman: 'Pelanggan',
       );
       expect(jawabanSaldo, contains('Penyesuaian Saldo'));
+    },
+  );
+
+  testWidgets(
+    'SiapBantuFab POS menyamakan warna dengan tema POS yang dipilih dan tampil tinggi serta luas',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final warnaMerah = AppThemeWarna.merah.warna;
+      AppColors.primary = warnaMerah;
+      AppThemeController.instance.warna.value = AppThemeWarna.merah;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: warnaMerah,
+              primary: warnaMerah,
+            ),
+          ),
+          home: const Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  right: 16,
+                  bottom: 16,
+                  child: SiapBantuFab(menuId: 'kasir', judul: 'Kasir POS'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.byKey(const Key('siap-bantu-fab')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final iconCam = tester.widget<Icon>(
+        find.byIcon(Icons.add_photo_alternate_outlined),
+      );
+      expect(iconCam.color, equals(warnaMerah));
+
+      final panelBox = tester.getSize(
+        find.ancestor(
+          of: find.text('Operator Sistem'),
+          matching: find.byType(SizedBox),
+        ).first,
+      );
+      expect(panelBox.width, greaterThanOrEqualTo(520));
+      expect(panelBox.height, greaterThanOrEqualTo(700));
+      expect(tester.takeException(), isNull);
     },
   );
 }
