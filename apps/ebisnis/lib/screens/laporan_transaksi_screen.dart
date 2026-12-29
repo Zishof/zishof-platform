@@ -284,6 +284,11 @@ Widget _angkaLaporan(
 /// bisa dilihat saat OFFLINE; tab lain tetap online-first (dasbor KPI +
 /// ekspor dinamis memang butuh data lengkap terkini dari server).
 class LaporanTransaksiScreen extends StatefulWidget {
+  /// Notifier sekali-pakai untuk membuka langsung sub-tab tertentu (mis. tab 1 =
+  /// `Report Sesi / Tutup Kas` dari tombol `Riwayat Kas` di Kasir) meskipun
+  /// `LaporanTransaksiScreen` sudah hidup di dalam `IndexedStack` Multi-Tab Workspace.
+  static final ValueNotifier<int?> tabTujuanNotifier = ValueNotifier<int?>(null);
+
   /// Indeks sub-tab laporan transaksi yang langsung dibuka saat layar tampil.
   final int tabAwal;
 
@@ -315,16 +320,31 @@ class _LaporanTransaksiScreenState extends State<LaporanTransaksiScreen>
     _tab = TabController(
       length: jumlahTab,
       vsync: this,
-      initialIndex: widget.tabAwal.clamp(0, math.max(0, jumlahTab - 1)),
+      initialIndex: (LaporanTransaksiScreen.tabTujuanNotifier.value ?? widget.tabAwal)
+          .clamp(0, math.max(0, jumlahTab - 1)),
     );
+    LaporanTransaksiScreen.tabTujuanNotifier.value = null;
+    LaporanTransaksiScreen.tabTujuanNotifier.addListener(_tanganiTabTujuan);
     _tab.addListener(() {
       if (!_tab.indexIsChanging && mounted) setStateIfMounted(() {});
     });
     _muatStatistik();
   }
 
+  void _tanganiTabTujuan() {
+    final target = LaporanTransaksiScreen.tabTujuanNotifier.value;
+    if (target == null) return;
+    LaporanTransaksiScreen.tabTujuanNotifier.value = null;
+    if (!mounted) return;
+    final int idx = target.clamp(0, math.max<int>(0, _tab.length - 1));
+    if (_tab.index != idx) {
+      _tab.animateTo(idx);
+    }
+  }
+
   @override
   void dispose() {
+    LaporanTransaksiScreen.tabTujuanNotifier.removeListener(_tanganiTabTujuan);
     _tab.dispose();
     super.dispose();
   }
@@ -1651,7 +1671,8 @@ class _TabSesiState extends State<_TabSesi> with JejakGalat {
     );
   }
 
-  void _cetakLaporanTutupKas(Map<String, dynamic> row) {
+  void _cetakLaporanTutupKas(Map<String, dynamic> row,
+      {bool shiftBerjalan = false}) {
     final Map<String, dynamic> laporan;
     if (row['laporanTutupKas'] is Map) {
       laporan = Map<String, dynamic>.from(row['laporanTutupKas'] as Map);
@@ -1662,9 +1683,12 @@ class _TabSesiState extends State<_TabSesi> with JejakGalat {
             : 'Toko Al-Bahjah',
         'namaKasir': row['kasir'] ?? row['kasirNama'] ?? '-',
         'waktuBuka': _formatWaktu(row['waktuBuka']),
-        'waktuTutup': _formatWaktu(row['waktuTutup']),
+        'waktuTutup': shiftBerjalan
+            ? DateFormat('dd-MM-yyyy HH:mm').format(DateTime.now())
+            : _formatWaktu(row['waktuTutup']),
         'modalAwal': row['modalAwal'] ?? 0,
         'penjualanTunai': row['totalTunai'] ?? 0,
+        'penjualanNonTunai': row['totalNonTunai'] ?? 0,
         'kasSeharusnya': ((row['modalAwal'] as num?) ?? 0) +
             ((row['totalTunai'] as num?) ?? 0),
         'jumlahKasTunai': row['saldoAkhir'] ?? 0,
@@ -1702,7 +1726,10 @@ class _TabSesiState extends State<_TabSesi> with JejakGalat {
 
     showDialog(
       context: context,
-      builder: (_) => LaporanTutupKasDialog(laporan: laporan),
+      builder: (_) => LaporanTutupKasDialog(
+        laporan: laporan,
+        shiftBerjalan: shiftBerjalan,
+      ),
     );
   }
 
@@ -1717,7 +1744,7 @@ class _TabSesiState extends State<_TabSesi> with JejakGalat {
         AppTableColumn('Waktu Tutup', flex: 2),
         AppTableColumn('Status', flex: 2),
         AppTableColumn('Saldo Akhir', flex: 2, align: TextAlign.right),
-        AppTableColumn('Aksi', flex: 1, align: TextAlign.center),
+        AppTableColumn('Laporan Tutup Kas', width: 170, align: TextAlign.center),
       ],
       rows: _data.map((row) {
         final tutup = row['status']?.toString().toUpperCase() == 'TUTUP';
@@ -1776,15 +1803,32 @@ class _TabSesiState extends State<_TabSesi> with JejakGalat {
               ),
             ),
             AppTableCell(
-              flex: 1,
+              width: 170,
               align: TextAlign.center,
               child: tutup
-                  ? IconButton(
-                      tooltip: 'Cetak Laporan Tutup Kas',
-                      icon: const Icon(Icons.print, size: 18),
+                  ? FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                      ),
+                      icon: const Icon(Icons.print_outlined, size: 16),
+                      label: const Text('Lihat & Cetak',
+                          style: TextStyle(fontSize: 11.5)),
                       onPressed: () => _cetakLaporanTutupKas(row),
                     )
-                  : const SizedBox(),
+                  : OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 6),
+                      ),
+                      icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                      label: const Text('Shift Berjalan',
+                          style: TextStyle(fontSize: 11.5)),
+                      onPressed: () =>
+                          _cetakLaporanTutupKas(row, shiftBerjalan: true),
+                    ),
             ),
           ],
         );
@@ -2383,6 +2427,21 @@ class _TabTransaksiPerKasirState extends State<_TabTransaksiPerKasir>
                     ],
                   ),
                 ),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    final ctrl = DefaultTabController.maybeOf(context);
+                    if (ctrl != null && ctrl.length > 1) {
+                      ctrl.animateTo(1);
+                    } else {
+                      final parent = context.findAncestorStateOfType<
+                          _LaporanTransaksiScreenState>();
+                      parent?._tab.animateTo(1);
+                    }
+                  },
+                  icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                  label: const Text('Riwayat & Cetak Tutup Kas'),
+                ),
+                const SizedBox(width: 8),
                 OutlinedButton.icon(
                   onPressed: _mencetak || _memuat ? null : _cetakPdf,
                   icon: _mencetak

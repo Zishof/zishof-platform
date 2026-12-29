@@ -41,6 +41,7 @@ import 'keranjang_screen.dart';
 import 'bantuan_screen.dart';
 import 'akun_saya_screen.dart';
 import 'laporan_tutup_kas_dialog.dart';
+import 'laporan_transaksi_screen.dart';
 import 'rekap_penjualan_item_dialog.dart';
 import '../widgets/safe_state.dart';
 import '../widgets/laundry_pengambilan_dialog.dart';
@@ -3131,6 +3132,14 @@ class _KasirScreenState extends State<KasirScreen> {
                       ? 'Kas aktif di perangkat lain -- lihat pesan di layar'
                       : 'Buka sesi kasir',
         ),
+        _tombolToolbar(
+            icon: const Icon(Icons.receipt_long_outlined, size: 18),
+            label: 'Riwayat Kas',
+            onPressed: () {
+              LaporanTransaksiScreen.tabTujuanNotifier.value = 1;
+              bukaMenuEBisnis(context, MenuEBisnis.laporanTransaksi);
+            },
+            tooltip: 'Riwayat & Cetak Ulang Laporan Tutup Kas'),
         _tombolToolbar(
           icon: Badge(
             label: Text('$_jumlahPending'),

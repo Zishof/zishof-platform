@@ -5,11 +5,13 @@ import 'package:intl/intl.dart';
 
 import '../../services/diff_daftar_lokal.dart';
 import '../../services/master_offline.dart';
+import '../../sesi.dart';
 import '../../theme/app_colors.dart';
 import '../../widgets/app_components.dart';
 import '../../widgets/kilau_perubahan.dart';
 import '../../widgets/safe_state.dart';
 import '../../widgets/jejak_galat.dart';
+import '../laporan_tutup_kas_dialog.dart';
 
 /// Riwayat buka/tutup kas (`laporan_sesi_list`) -- sesi yang SUDAH tercatat,
 /// bukan angka kas berjalan. Memakai pola "baca lokal dulu"
@@ -120,6 +122,39 @@ class _RingkasanTabSesiKasState extends State<RingkasanTabSesiKas> with JejakGal
     }
   }
 
+  void _bukaLaporanTutupKas(Map<String, dynamic> row) {
+    final tutup = '${row['status'] ?? ''}'.toUpperCase() == 'TUTUP';
+    final Map<String, dynamic> laporan;
+    if (row['laporanTutupKas'] is Map) {
+      laporan = Map<String, dynamic>.from(row['laporanTutupKas'] as Map);
+    } else {
+      laporan = <String, dynamic>{
+        'namaToko': '${row['namaToko'] ?? Sesi.instance.tokoNama}',
+        'namaKasir': '${row['kasir'] ?? '-'}',
+        'waktuBuka': _waktu(row['waktuBuka']),
+        'waktuTutup': tutup
+            ? _waktu(row['waktuTutup'])
+            : DateFormat('dd-MM-yyyy HH:mm').format(DateTime.now()),
+        'modalAwal': row['modalAwal'] ?? 0,
+        'penjualanTunai': row['totalTunai'] ?? 0,
+        'penjualanNonTunai': row['totalNonTunai'] ?? 0,
+        'kasSeharusnya': ((row['modalAwal'] as num?) ?? 0) +
+            ((row['totalTunai'] as num?) ?? 0),
+        'jumlahKasTunai': row['saldoAkhir'] ?? 0,
+        'selisih': row['selisih'] ?? 0,
+        'totalTransaksi': ((row['totalTunai'] as num?) ?? 0) +
+            ((row['totalNonTunai'] as num?) ?? 0),
+      };
+    }
+    showDialog<void>(
+      context: context,
+      builder: (_) => LaporanTutupKasDialog(
+        laporan: laporan,
+        shiftBerjalan: !tutup,
+      ),
+    );
+  }
+
   Future<void> _pilihTanggal(bool mulai) async {
     final awal = mulai ? _mulai : _sampai;
     final d = await showDatePicker(
@@ -219,6 +254,7 @@ class _RingkasanTabSesiKasState extends State<RingkasanTabSesiKas> with JejakGal
               AppTableColumn('Non Tunai', flex: 2, align: TextAlign.right),
               AppTableColumn('Kas Akhir', flex: 2, align: TextAlign.right),
               AppTableColumn('Selisih', flex: 2, align: TextAlign.right),
+              AppTableColumn('Cetak Struk', width: 135, align: TextAlign.center),
             ],
             rows: _data
                 .map((r) => AppTableRowData(cells: [
@@ -258,6 +294,25 @@ class _RingkasanTabSesiKasState extends State<RingkasanTabSesiKas> with JejakGal
                               color: ((r['selisih'] as num?) ?? 0) < 0
                                   ? Colors.red
                                   : AppColors.success)),
+                      AppTableCell(
+                        width: 135,
+                        align: TextAlign.center,
+                        child: FilledButton.tonalIcon(
+                          style: FilledButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 5),
+                          ),
+                          onPressed: () => _bukaLaporanTutupKas(r),
+                          icon: const Icon(Icons.print_outlined, size: 15),
+                          label: Text(
+                            '${r['status'] ?? ''}'.toUpperCase() == 'TUTUP'
+                                ? 'Tutup Kas'
+                                : 'Shift Aktif',
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                        ),
+                      ),
                     ]))
                 .toList(),
             pagination: _total > _ukuran

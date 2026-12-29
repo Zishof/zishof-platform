@@ -86,18 +86,20 @@ class _AnggotaTabDataMemberState extends State<AnggotaTabDataMember>
 
   static const _pageSize = 15;
   static const _kunciPrefTokoAnggotaCache = 'anggota_cache_toko_id_aktif';
+  static const _versiSkemaUnitAnggotaCache = 'v2_divisi';
 
   bool _sinkronAwalSudahDicoba = false;
 
   /// Memastikan `anggota_cache` lokal di SQLite selalu berasal dari toko yang
-  /// sedang dipilih di bilah atas. Bila pengguna multi-toko berpindah dari
-  /// `Toko Al-Bahjah Cirebon` ke `TokoQu Banat` (atau sebaliknya), isi
-  /// `anggota_cache` lama langsung dikosongkan agar tidak ada satu pun member
-  /// Banin/Banat lintas toko yang bocor ke tampilan lokal maupun mode offline.
+  /// sedang dipilih di bilah atas serta skema unit/divisi mutakhir. Bila pengguna
+  /// multi-toko berpindah toko atau baru memperbarui aplikasi setelah perbaikan
+  /// pemetaan Satuan Kerja/Divisi, isi `anggota_cache` lama langsung dikosongkan
+  /// satu kali agar disinkronkan segar dari server.
   Future<void> _pastikanCacheAnggotaSesuaiTokoAktif() async {
     try {
       final sp = await SharedPreferences.getInstance();
-      final tokoKini = '${Sesi.instance.idTokoTerpilih ?? 'semua'}';
+      final tokoKini =
+          '${Sesi.instance.idTokoTerpilih ?? 'semua'}:$_versiSkemaUnitAnggotaCache';
       final tokoCacheLama = sp.getString(_kunciPrefTokoAnggotaCache);
       if (tokoCacheLama != tokoKini) {
         await CoreDb.instance.kosongkanAnggotaCache();

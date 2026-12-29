@@ -13,6 +13,7 @@ import '../../widgets/app_components.dart';
 import '../../widgets/penanda_data_tersimpan.dart';
 import '../../widgets/safe_state.dart';
 import '../../widgets/jejak_galat.dart';
+import '../laporan_tutup_kas_dialog.dart';
 
 /// Riwayat sesi kas seluruh kasir pada toko aktif. Kasir hanya membaca,
 /// sedangkan supervisor/admin dapat melakukan koreksi berjejak audit.
@@ -39,6 +40,36 @@ class _TabSesiKasirState extends State<TabSesiKasir> with JejakGalat {
   String _kataKunci = '';
 
   bool get _bolehKoreksi => Sesi.instance.bolehKelola;
+
+  void _cetakStrukSesi(Map<String, dynamic> row) {
+    final tutup = '${row['statusSesi'] ?? ''}'.toUpperCase() == 'TUTUP';
+    final Map<String, dynamic> laporan;
+    if (row['laporanTutupKas'] is Map) {
+      laporan = Map<String, dynamic>.from(row['laporanTutupKas'] as Map);
+    } else {
+      laporan = <String, dynamic>{
+        'namaToko': '${row['tokoNama'] ?? Sesi.instance.tokoNama}',
+        'namaKasir': '${row['kasirNama'] ?? '-'}',
+        'waktuBuka': '${row['waktuBuka'] ?? '-'}',
+        'waktuTutup': '${row['waktuTutup'] ?? DateFormat('dd-MM-yyyy HH:mm').format(DateTime.now())}',
+        'modalAwal': _modalAwal(row),
+        'penjualanTunai': _tunai(row),
+        'penjualanNonTunai': _nonTunai(row),
+        'kasSeharusnya': _kasSeharusnya(row),
+        'jumlahKasTunai': _kasClosing(row),
+        'selisih': _angka(row['selisih']),
+        'jumlahTransaksi': _jumlahTransaksi(row),
+        'totalTransaksi': _nilaiSesi(row),
+      };
+    }
+    showDialog<void>(
+      context: context,
+      builder: (_) => LaporanTutupKasDialog(
+        laporan: laporan,
+        shiftBerjalan: !tutup,
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -844,9 +875,8 @@ class _TabSesiKasirState extends State<TabSesiKasir> with JejakGalat {
                 const AppTableColumn('Trx', flex: 1, align: TextAlign.right),
                 const AppTableColumn('Status',
                     width: 100, align: TextAlign.center),
-                if (_bolehKoreksi)
-                  const AppTableColumn('Aksi',
-                      width: 70, align: TextAlign.center),
+                AppTableColumn('Aksi',
+                    width: _bolehKoreksi ? 110 : 65, align: TextAlign.center),
               ],
               rows: tampil.map((row) {
                 final waktuTutup = row['waktuTutup'] ?? 'masih berjalan';
@@ -889,16 +919,27 @@ class _TabSesiKasirState extends State<TabSesiKasir> with JejakGalat {
                       align: TextAlign.center,
                       child: _statusChip(context, row),
                     ),
-                    if (_bolehKoreksi)
-                      AppTableCell(
-                        width: 70,
-                        align: TextAlign.center,
-                        child: IconButton(
-                          onPressed: () => _koreksi(row),
-                          tooltip: 'Koreksi supervisor',
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                        ),
+                    AppTableCell(
+                      width: _bolehKoreksi ? 110 : 65,
+                      align: TextAlign.center,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          IconButton(
+                            onPressed: () => _cetakStrukSesi(row),
+                            tooltip: 'Lihat & Cetak Laporan Tutup Kas',
+                            icon: const Icon(Icons.print_outlined, size: 18),
+                          ),
+                          if (_bolehKoreksi)
+                            IconButton(
+                              onPressed: () => _koreksi(row),
+                              tooltip: 'Koreksi supervisor',
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                            ),
+                        ],
                       ),
+                    ),
                   ],
                   onTap: keterangan.isEmpty
                       ? null

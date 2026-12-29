@@ -5,7 +5,7 @@ import '../theme/app_colors.dart';
 class NavigasiLaporanTransaksi extends StatelessWidget {
   static const jenisLaporan = <String>[
     'Report Order',
-    'Report Sesi',
+    'Report Sesi / Tutup Kas',
     'Transaksi Per Kasir',
     'Report Payment',
     'Penjualan per Kasir',
