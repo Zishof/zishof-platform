@@ -91,6 +91,17 @@ class SiapBantuFab extends StatefulWidget {
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
+  static bool _apakahJawabanTercemarSesiTamu(String teks) {
+    final low = teks.toLowerCase();
+    return low.contains('pengunjung (tamu)') ||
+        low.contains('sebagai pengunjung') ||
+        low.contains('pada sesi ini anda') ||
+        low.contains('belum masuk dengan akun') ||
+        low.contains('karena belum login') ||
+        low.contains('dev.ecampus.id') ||
+        low.contains('demo.ecampus.id');
+  }
+
   static Future<void> _pastikanCacheTermuat() async {
     if (_prefsLoaded) return;
     _prefsLoaded = true;
@@ -102,7 +113,9 @@ class SiapBantuFab extends StatefulWidget {
         final dec = jsonDecode(raw);
         if (dec is Map) {
           dec.forEach((k, v) {
-            if (k is String && v is String) _memCache[k] = v;
+            if (k is String && v is String && !_apakahJawabanTercemarSesiTamu(v)) {
+              _memCache[k] = v;
+            }
           });
         }
       }
@@ -123,7 +136,10 @@ class SiapBantuFab extends StatefulWidget {
         return;
       }
     }
-    if (RegExp(r'\b\d{8,}\b').hasMatch(a)) return;
+    if (RegExp(r'\b\d{8,}\b').hasMatch(a) ||
+        _apakahJawabanTercemarSesiTamu(a)) {
+      return;
+    }
     final n = _normKb(q);
     if (n.length < 10) return;
     _memCache[n] = a;

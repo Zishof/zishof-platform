@@ -248,6 +248,18 @@ class SiapBantuFab extends StatefulWidget {
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 
+  static bool _apakahJawabanTercemarSesiTamu(String teks) {
+    final low = teks.toLowerCase();
+    return low.contains('pengunjung (tamu)') ||
+        low.contains('sebagai pengunjung') ||
+        low.contains('pada sesi ini anda') ||
+        low.contains('belum masuk dengan akun') ||
+        low.contains('karena belum login') ||
+        low.contains('di halaman aplikasi mobile') ||
+        low.contains('dev.ecampus.id') ||
+        low.contains('demo.ecampus.id');
+  }
+
   static Future<void> simpanJawabanTerverifikasiKeCacheLokal(
     String pertanyaan,
     String jawaban,
@@ -268,7 +280,10 @@ class SiapBantuFab extends StatefulWidget {
         return;
       }
     }
-    if (RegExp(r'\b\d{8,}\b').hasMatch(a)) return;
+    if (RegExp(r'\b\d{8,}\b').hasMatch(a) ||
+        _apakahJawabanTercemarSesiTamu(a)) {
+      return;
+    }
     final norm = _normTeksKb(q);
     if (norm.length < 10) return;
     _memAnswerCache[norm] = a;
@@ -304,7 +319,9 @@ class SiapBantuFab extends StatefulWidget {
         final dec = jsonDecode(raw);
         if (dec is Map) {
           dec.forEach((k, v) {
-            if (k is String && v is String) _memAnswerCache[k] = v;
+            if (k is String && v is String && !_apakahJawabanTercemarSesiTamu(v)) {
+              _memAnswerCache[k] = v;
+            }
           });
         }
       }
