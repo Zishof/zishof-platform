@@ -92,7 +92,7 @@ class _MemberPasienPoskestrenScreenState
     try {
       await MasterOffline.daftarCacheDulu(
         'emedik_pasien_list',
-        const {'page_size': 1000},
+        const {'page_size': 5000},
         _cacheKey,
         kolomKunci: 'id',
         responsLengkap: true,
@@ -1056,6 +1056,20 @@ class _MemberPasienPoskestrenScreenState
               Wrap(
                 spacing: 6,
                 children: [
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => PelayananEmrPoskestrenScreen(
+                            pasienAwal: p,
+                            modePendaftaranAwal: true,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.how_to_reg_outlined, size: 17),
+                    label: const Text('Daftarkan TTV'),
+                  ),
                   FilledButton.tonalIcon(
                     onPressed: () {
                       Navigator.of(context).push(

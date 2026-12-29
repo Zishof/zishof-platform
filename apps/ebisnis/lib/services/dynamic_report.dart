@@ -101,11 +101,28 @@ class DynamicReportDesigner {
     return rows;
   }
 
+  /// Mengurai nilai angka secara defensif (menerima `num`, `String` angka,
+  /// atau mengembalikan `null` bila nilai berupa teks kosong / label seperti
+  /// `"Belum dicatat"` pada kasir yang belum closing), sehingga tidak pernah
+  /// memicu `type 'String' is not a subtype of type 'num?' in type cast`.
+  static num? _asNumOrNull(dynamic value) {
+    if (value == null) return null;
+    if (value is num) return value;
+    final teks = '$value'.trim();
+    if (teks.isEmpty || teks == '-') return null;
+    return num.tryParse(teks);
+  }
+
   static String formatValue(
       dynamic value, DynamicReportColumn column, DynamicReportModel model) {
     if (value == null) return '-';
-    if (!column.numeric || value is! num) return '$value';
-    final number = value.toDouble();
+    if (!column.numeric) return '$value';
+    final parsed = _asNumOrNull(value);
+    if (parsed == null) {
+      final teks = '$value'.trim();
+      return teks.isEmpty ? '-' : teks;
+    }
+    final number = parsed.toDouble();
     final absText = NumberFormat.currency(
       locale: 'id_ID',
       symbol: '',
@@ -120,7 +137,9 @@ class DynamicReportDesigner {
     final out = <String, num>{};
     for (final column in selectedColumns(data, model).where((c) => c.numeric)) {
       out[column.key] = rows.fold<double>(
-          0, (sum, row) => sum + ((row[column.key] as num?)?.toDouble() ?? 0));
+          0,
+          (sum, row) =>
+              sum + (_asNumOrNull(row[column.key])?.toDouble() ?? 0));
     }
     return out;
   }
@@ -142,7 +161,7 @@ class DynamicReportDesigner {
           ? 'Data ${index + 1}'
           : '${row[labelColumn.key] ?? '-'}';
       grouped[label] = (grouped[label] ?? 0) +
-          ((row[valueColumn.key] as num?)?.toDouble() ?? 0).abs();
+          (_asNumOrNull(row[valueColumn.key])?.toDouble() ?? 0).abs();
     }
     final series = grouped.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
@@ -317,7 +336,10 @@ class DynamicReportDesigner {
       rows: [
         ...rows.map((row) => columns.map((c) {
               final v = row[c.key];
-              if (c.numeric && v is num) return v;
+              if (c.numeric) {
+                final parsed = _asNumOrNull(v);
+                if (parsed != null) return parsed;
+              }
               return '${v ?? ''}';
             }).toList()),
         if (model.showTotals)
