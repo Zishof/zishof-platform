@@ -369,8 +369,9 @@ class BluetoothPrinterService {
     cmd([0x1B, 0x45, 0x00, 0x1B, 0x61, 0x00]);
     line('-' * cols);
     line('Kasir : ${teks('namaKasir')}');
-    line('Buka  : ${teks('waktuBuka')}');
-    line('${shiftBerjalan ? 'Cetak' : 'Tutup'} : ${teks('waktuTutup')}');
+    line('Buka  : ${teks('waktuBuka').replaceFirst('T', ' ')}');
+    line(
+        '${shiftBerjalan ? 'Cetak' : 'Tutup'} : ${teks('waktuTutup').replaceFirst('T', ' ')}');
     line('-' * cols);
     pair('Produk Terjual', '${angka('produkTerjualQty').round()}');
     pair('Produk Refund', '${angka('produkRefundQty').round()}');
@@ -402,6 +403,10 @@ class BluetoothPrinterService {
             _fmtRp.format(mk['nominal'] ?? 0));
       }
     }
+    if (angka('returPenjualan') > 0) {
+      line('-' * cols);
+      pair('Retur Penjualan', _fmtRp.format(angka('returPenjualan')));
+    }
     line('-' * cols);
     final metode = ((laporan['metodePembayaran'] as List?) ?? const [])
         .whereType<Map>()
@@ -410,6 +415,15 @@ class BluetoothPrinterService {
     for (final m in metode) {
       final nm = _bersihAscii('${m['nama'] ?? '-'}');
       pair('$nm (${m['jumlahTransaksi'] ?? 0}x)', _fmtRp.format(m['total'] ?? 0));
+      final rincianUnit = ((m['rincianUnit'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      for (final u in rincianUnit) {
+        final unm = _bersihAscii('${u['nama'] ?? '-'}');
+        pair('  - $unm (${u['jumlahTransaksi'] ?? 0}x)',
+            _fmtRp.format(u['total'] ?? 0));
+      }
     }
     if (metode.isNotEmpty) line('-' * cols);
     pair('Jml Transaksi', '${angka('jumlahTransaksi')}', bold: true);

@@ -1,9 +1,11 @@
+import 'package:core_hw/core_hw.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../services/bluetooth_printer_service.dart';
 import '../services/laporan_tutup_kas_pdf.dart';
+import '../services/pengaturan_laci.dart';
 import '../services/pengaturan_struk.dart';
 import '../services/print_util.dart';
 
@@ -56,15 +58,37 @@ class LaporanTutupKasDialog extends StatelessWidget {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await PengaturanStruk.instance.muat();
-      if (!context.mounted) return;
+      await PengaturanLaci.instance.muat();
       final labelDokumen =
           shiftBerjalan ? 'Laporan shift berjalan' : 'Laporan tutup kas';
-      if (defaultTargetPlatform != TargetPlatform.windows) {
-        final bytesEsc = BluetoothPrinterService.buatBytesLaporanTutupKas(
-          laporan,
-          lebarKertasMm: PengaturanStruk.instance.lebarKertasMm,
-          shiftBerjalan: shiftBerjalan,
-        );
+      final bytesEsc = BluetoothPrinterService.buatBytesLaporanTutupKas(
+        laporan,
+        lebarKertasMm: PengaturanStruk.instance.lebarKertasMm,
+        shiftBerjalan: shiftBerjalan,
+      );
+      if (defaultTargetPlatform == TargetPlatform.windows) {
+        // Paritas penuh TokoQu Windows Desktop <-> KantinQu Android Tablet:
+        // kirim RAW ESC/POS ke printer kasir yang dipilih agar format struk
+        // Tutup Kas & Shift ringkas 1:1 dan angka kanan tidak pernah terpotong
+        // oleh margin PDF driver Windows pada roll thermal 58mm.
+        try {
+          final printerAktif = await printerKasirAktifTerdeteksi(
+            namaPrinter: PengaturanLaci.instance.namaPrinter,
+          );
+          if (printerAktif) {
+            await cetakRawKasir(
+              bytesEsc,
+              namaPrinter: PengaturanLaci.instance.namaPrinter,
+              namaDokumen:
+                  shiftBerjalan ? 'Laporan Shift' : 'Laporan Tutup Kas',
+            );
+            return;
+          }
+        } catch (_) {
+          // Jatuh ke jalur PDF bila spooler RAW tidak tersedia (mis. Print to PDF).
+        }
+      } else {
+        if (!context.mounted) return;
         final tercetak = await BluetoothPrinterService.cobaCetakThermalMobile(
           bytes: bytesEsc,
           konteks: context,
@@ -93,25 +117,32 @@ class LaporanTutupKasDialog extends StatelessWidget {
     final kasMasuk = _angka('kasMasuk');
     final kasKeluar =
         laporan.containsKey('kasKeluar') ? _angka('kasKeluar') : _angka('biaya');
+    final judulStruk = shiftBerjalan ? 'LAPORAN SHIFT' : 'LAPORAN TUTUP KAS';
     return AlertDialog(
       title: Text(shiftBerjalan ? 'Laporan Shift Saat Ini' : 'Laporan Tutup Kas'),
       content: SizedBox(
-        width: 440,
+        width: 420,
         child: SingleChildScrollView(
           child: DefaultTextStyle.merge(
             style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (_teks('namaToko').trim().isNotEmpty)
+                    Center(
+                        child: Text(_teks('namaToko'),
+                            style:
+                                const TextStyle(fontWeight: FontWeight.bold))),
                   Center(
-                      child: Text(_teks('namaToko'),
+                      child: Text(judulStruk,
                           style:
                               const TextStyle(fontWeight: FontWeight.bold))),
                   const Divider(),
-                  Text('Nama Kasir : ${_teks('namaKasir')}'),
-                  Text('Buka       : ${_teks('waktuBuka')}'),
+                  Text('Kasir : ${_teks('namaKasir')}'),
                   Text(
-                      '${shiftBerjalan ? 'Cetak      ' : 'Tutup      '}: ${_teks('waktuTutup')}'),
+                      'Buka  : ${_teks('waktuBuka').replaceFirst('T', ' ')}'),
+                  Text(
+                      '${shiftBerjalan ? 'Cetak ' : 'Tutup '}: ${_teks('waktuTutup').replaceFirst('T', ' ')}'),
                   const Divider(),
                   _baris('Produk Terjual',
                       _angka('produkTerjualQty').round().toString()),
@@ -125,31 +156,16 @@ class LaporanTutupKasDialog extends StatelessWidget {
                   if (_angka('returTunai') > 0)
                     _baris('Retur Tunai',
                         _rupiahLaporanKas.format(_angka('returTunai'))),
-                  _baris('Kas Masuk (${_angka('jumlahKasMasuk')}x)',
-                      _rupiahLaporanKas.format(kasMasuk)),
-                  _baris(
-                      'Kas Keluar (${laporan.containsKey('jumlahKasKeluar') ? _angka('jumlahKasKeluar') : _angka('jumlahBiaya')}x)',
-                      _rupiahLaporanKas.format(kasKeluar)),
+                  _baris('Kas Masuk', _rupiahLaporanKas.format(kasMasuk)),
+                  _baris('Kas Keluar', _rupiahLaporanKas.format(kasKeluar)),
                   _baris('Kas Seharusnya',
                       _rupiahLaporanKas.format(_angka('kasSeharusnya')),
                       tebal: true),
                   if (!shiftBerjalan) ...[
-                    _baris('Jumlah Kas Tunai',
+                    _baris('Kas Fisik Tunai',
                         _rupiahLaporanKas.format(_angka('jumlahKasTunai'))),
                     _baris(
                         'Selisih', _rupiahLaporanKas.format(_angka('selisih')),
-                        tebal: true),
-                    _baris(
-                        'Setor Tunai Bersih',
-                        _rupiahLaporanKas.format(
-                            laporan.containsKey('sisaDisetorkan')
-                                ? _angka('sisaDisetorkan')
-                                : ((_angka('jumlahKasTunai') -
-                                            _angka('modalAwal')) >
-                                        0
-                                    ? (_angka('jumlahKasTunai') -
-                                        _angka('modalAwal'))
-                                    : 0)),
                         tebal: true),
                   ],
                   if (_mutasiKas.isNotEmpty) ...[
@@ -162,28 +178,28 @@ class LaporanTutupKasDialog extends StatelessWidget {
                         _rupiahLaporanKas.format(mk['nominal'] ?? 0),
                       ),
                   ],
-                  const Divider(),
-                  _baris('Penjualan Non-Tunai',
-                      _rupiahLaporanKas.format(_angka('penjualanNonTunai'))),
-                  _baris('Retur Penjualan',
-                      _rupiahLaporanKas.format(_angka('returPenjualan'))),
-                  _baris('Piutang (${_angka('jumlahTransaksiPiutang')}x)',
-                      _rupiahLaporanKas.format(_angka('piutang'))),
-                  const Divider(),
-                  for (final m in _metode) ...[
-                    Text(m['nama']?.toString() ?? '-',
-                        style: const TextStyle(fontWeight: FontWeight.bold)),
-                    _baris('${m['jumlahTransaksi'] ?? 0}x Penerimaan',
-                        _rupiahLaporanKas.format(m['penerimaan'] ?? 0)),
-                    _baris(
-                        'Retur', _rupiahLaporanKas.format(m['retur'] ?? 0)),
-                    _baris('Total ${m['nama'] ?? ''}',
-                        _rupiahLaporanKas.format(m['total'] ?? 0),
-                        tebal: true),
-                    const SizedBox(height: 6),
+                  if (_angka('returPenjualan') > 0) ...[
+                    const Divider(),
+                    _baris('Retur Penjualan',
+                        _rupiahLaporanKas.format(_angka('returPenjualan'))),
                   ],
                   const Divider(),
-                  _baris('Jumlah Transaksi', _angka('jumlahTransaksi'),
+                  for (final m in _metode) ...[
+                    _baris(
+                      '${m['nama'] ?? '-'} (${m['jumlahTransaksi'] ?? 0}x)',
+                      _rupiahLaporanKas.format(m['total'] ?? 0),
+                    ),
+                    for (final u
+                        in ((m['rincianUnit'] as List?) ?? const [])
+                            .whereType<Map>()
+                            .map((e) => Map<String, dynamic>.from(e)))
+                      _baris(
+                        '  - ${u['nama'] ?? '-'} (${u['jumlahTransaksi'] ?? 0}x)',
+                        _rupiahLaporanKas.format(u['total'] ?? 0),
+                      ),
+                  ],
+                  if (_metode.isNotEmpty) const Divider(),
+                  _baris('Jml Transaksi', _angka('jumlahTransaksi'),
                       tebal: true),
                   _baris('Total Penjualan',
                       _rupiahLaporanKas.format(_angka('totalTransaksi')),

@@ -82,20 +82,24 @@ Future<(pw.Document, PdfPageFormat)> buatPdfLaporanTutupKas(
     pageFormat: format,
     build: (_) =>
         pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+      if (teks('namaToko').trim().isNotEmpty)
+        pw.Center(
+            child: pw.Text(teks('namaToko'),
+                style: pw.TextStyle(
+                    fontSize: ukuranFont + 1.5,
+                    fontWeight: pw.FontWeight.bold))),
       pw.Center(
           child: pw.Text(
               shiftBerjalan ? 'LAPORAN SHIFT' : 'LAPORAN TUTUP KAS',
-              style:
-                  pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold))),
-      pw.Center(
-          child: pw.Text(teks('namaToko'),
-              style: pw.TextStyle(fontSize: ukuranFont + 0.5))),
+              style: pw.TextStyle(
+                  fontSize: ukuranFont + 1.5, fontWeight: pw.FontWeight.bold))),
       pw.Divider(thickness: 0.5),
       pw.Text('Kasir : ${teks('namaKasir')}',
           style: pw.TextStyle(fontSize: ukuranFont)),
-      pw.Text('Buka  : ${teks('waktuBuka')}',
+      pw.Text('Buka  : ${teks('waktuBuka').replaceFirst('T', ' ')}',
           style: pw.TextStyle(fontSize: ukuranFont)),
-      pw.Text('${shiftBerjalan ? 'Cetak' : 'Tutup'} : ${teks('waktuTutup')}',
+      pw.Text(
+          '${shiftBerjalan ? 'Cetak' : 'Tutup'} : ${teks('waktuTutup').replaceFirst('T', ' ')}',
           style: pw.TextStyle(fontSize: ukuranFont)),
       pw.Divider(thickness: 0.5),
       baris('Produk Terjual', angka('produkTerjualQty').round().toString()),
@@ -105,14 +109,12 @@ Future<(pw.Document, PdfPageFormat)> buatPdfLaporanTutupKas(
       baris('Penjualan Tunai', rupiah.format(angka('penjualanTunai'))),
       if (angka('returTunai') > 0)
         baris('Retur Tunai', rupiah.format(angka('returTunai'))),
-      baris('Kas Masuk (${angka('jumlahKasMasuk')}x)', rupiah.format(kasMasuk)),
-      baris(
-          'Kas Keluar (${laporan.containsKey('jumlahKasKeluar') ? angka('jumlahKasKeluar') : angka('jumlahBiaya')}x)',
-          rupiah.format(kasKeluar)),
+      baris('Kas Masuk', rupiah.format(kasMasuk)),
+      baris('Kas Keluar', rupiah.format(kasKeluar)),
       baris('Kas Seharusnya', rupiah.format(angka('kasSeharusnya')),
           tebal: true),
       if (!shiftBerjalan) ...[
-        baris('Jumlah Kas Tunai', rupiah.format(angka('jumlahKasTunai'))),
+        baris('Kas Fisik Tunai', rupiah.format(angka('jumlahKasTunai'))),
         baris('Selisih', rupiah.format(angka('selisih')), tebal: true),
       ],
       if (mutasiKas.isNotEmpty) ...[
@@ -125,25 +127,25 @@ Future<(pw.Document, PdfPageFormat)> buatPdfLaporanTutupKas(
               rupiah.format(mk['nominal'] ?? 0),
             )),
       ],
+      if (angka('returPenjualan') > 0) ...[
+        pw.Divider(thickness: 0.5),
+        baris('Retur Penjualan', rupiah.format(angka('returPenjualan'))),
+      ],
       pw.Divider(thickness: 0.5),
-      baris('Non-Tunai', rupiah.format(angka('penjualanNonTunai'))),
-      baris('Retur Penjualan', rupiah.format(angka('returPenjualan'))),
-      baris('Piutang (${angka('jumlahTransaksiPiutang')}x)',
-          rupiah.format(angka('piutang'))),
-      pw.Divider(thickness: 0.5),
-      ...metode.expand((m) => [
-            pw.Text(m['nama']?.toString() ?? '-',
-                style: pw.TextStyle(
-                    fontSize: ukuranFont, fontWeight: pw.FontWeight.bold)),
-            baris('${m['jumlahTransaksi'] ?? 0}x Penerimaan',
-                rupiah.format(m['penerimaan'] ?? 0)),
-            baris('Retur', rupiah.format(m['retur'] ?? 0)),
-            baris('Total ${m['nama'] ?? ''}', rupiah.format(m['total'] ?? 0),
-                tebal: true),
-          ]),
-      pw.Divider(thickness: 0.5),
-      baris('Jumlah Transaksi', angka('jumlahTransaksi').toString(),
-          tebal: true),
+      ...metode.expand((m) {
+        final sub = ((m['rincianUnit'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e));
+        return [
+          baris('${m['nama'] ?? '-'} (${m['jumlahTransaksi'] ?? 0}x)',
+              rupiah.format(m['total'] ?? 0)),
+          ...sub.map((u) => baris(
+              '  - ${u['nama'] ?? '-'} (${u['jumlahTransaksi'] ?? 0}x)',
+              rupiah.format(u['total'] ?? 0))),
+        ];
+      }),
+      if (metode.isNotEmpty) pw.Divider(thickness: 0.5),
+      baris('Jml Transaksi', angka('jumlahTransaksi').toString(), tebal: true),
       baris('Total Penjualan', rupiah.format(angka('totalTransaksi')),
           tebal: true),
     ]),

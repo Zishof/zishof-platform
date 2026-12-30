@@ -1001,6 +1001,7 @@ class StrukScreen extends StatelessWidget {
   Future<void> _cetakStruk([BuildContext? konteks]) async {
     await _pastikanProfilToko();
     if (defaultTargetPlatform == TargetPlatform.windows) {
+      await PengaturanStruk.instance.muat();
       await PengaturanLaci.instance.muat();
       final logo = await _logoEscPos();
       final bytes = _strukEscPos(logo);
