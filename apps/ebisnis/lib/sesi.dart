@@ -75,6 +75,11 @@ class Sesi {
   bool wajibSesiKas = false;
   bool bolehTransaksiStokHabis = false;
 
+  /// Sakelar per toko "Cetak Logo & Barcode di Struk". false = struk murni
+  /// teks untuk printer dot-matrix (logo raster & barcode GS k dilewati, nomor
+  /// nota dicetak tebal). Default true agar printer thermal tidak berubah.
+  bool cetakLogoStruk = true;
+
   /// Hak mengubah harga pada toko aktif (kebijakan per toko di Konfigurasi >
   /// Profil Toko). Default true supaya toko yang belum mengatur -- dan server
   /// versi lama yang belum mengirim field ini -- berperilaku seperti sebelumnya.
@@ -269,6 +274,7 @@ class Sesi {
         .toList();
     wajibSesiKas = konfig['wajibSesiKas'] == true;
     bolehTransaksiStokHabis = konfig['bolehTransaksiStokHabis'] == true;
+    cetakLogoStruk = konfig['cetakLogoStruk'] != false;
     bolehUbahHarga = konfig['bolehUbahHarga'] != false;
     final pesanHarga = '${konfig['pesanTidakBolehUbahHarga'] ?? ''}'.trim();
     if (pesanHarga.isNotEmpty) pesanTidakBolehUbahHarga = pesanHarga;
@@ -382,6 +388,7 @@ class Sesi {
     alasanTahan = [];
     wajibSesiKas = false;
     bolehTransaksiStokHabis = false;
+    cetakLogoStruk = true;
     bolehUbahHarga = true;
     tokoDemo = false;
     dataSampleEbisnis = false;

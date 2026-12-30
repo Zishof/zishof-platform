@@ -1428,6 +1428,7 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
   String? _error;
   bool _bolehUbah = false;
   bool _bolehTransaksiStokHabis = false;
+  bool _cetakLogoStruk = true;
   bool _globalIzinkanEditTransaksi = false;
   bool _izinkanEditTransaksiToko = false;
 
@@ -1599,6 +1600,7 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
       _alasanTahan.text =
           ((d['alasanTahan'] as List?) ?? []).map((e) => '$e').join('\n');
       _bolehTransaksiStokHabis = d['bolehTransaksiStokHabis'] == true;
+      _cetakLogoStruk = d['cetakLogoStruk'] != false;
       _semuaBolehUbahHarga = d['semuaBolehUbahHarga'] != false;
       // null WAJIB dipertahankan sbg null (ikut global), bukan dijadikan false.
       _otomatisBayarToko = d['otomatisBayarSetelahJam24'] is bool
@@ -1789,6 +1791,7 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
             'keterangan': _keterangan.text.trim(),
             'pesan_terima_kasih': _pesanTerimaKasih.text.trim(),
             'boleh_transaksi_stok_habis': _bolehTransaksiStokHabis,
+            'cetak_logo_struk': _cetakLogoStruk,
             'izinkan_edit_transaksi_toko': _izinkanEditTransaksiToko,
             'semua_boleh_ubah_harga': _semuaBolehUbahHarga,
             // Kunci SELALU dikirim, isinya boleh null -> server membedakan
@@ -1820,6 +1823,7 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
               _telp.text.trim().isEmpty ? _picHp.text.trim() : _telp.text.trim()
           ..pesanTerimaKasih = _pesanTerimaKasih.text.trim()
           ..bolehTransaksiStokHabis = _bolehTransaksiStokHabis
+          ..cetakLogoStruk = _cetakLogoStruk
           ..tokoDemo = _tokoDemo
           ..alasanTahan = _alasanTahan.text
               .split(RegExp(r'[\r\n]+'))
@@ -2036,6 +2040,20 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
                     fontSize: 12,
                     color: AppColors.textSecondaryOf(context),
                   ),
+                ),
+                // Sakelar per toko (tersimpan di server lewat "Simpan Profil"):
+                // matikan untuk printer dot-matrix yang tidak bisa mencetak
+                // gambar/barcode -> struk murni teks, nomor nota dicetak tebal.
+                AppFormSwitchTile(
+                  title: 'Tampilkan logo & barcode di struk',
+                  subtitle: _cetakLogoStruk
+                      ? 'AKTIF - logo & barcode ikut dicetak (printer thermal).'
+                      : 'NONAKTIF - struk hanya teks, cocok untuk printer dot-matrix. Tekan "Simpan Profil".',
+                  value: _cetakLogoStruk,
+                  onChanged: _bolehUbah
+                      ? (nilai) =>
+                          setStateIfMounted(() => _cetakLogoStruk = nilai)
+                      : null,
                 ),
                 const SizedBox(height: 10),
                 Wrap(

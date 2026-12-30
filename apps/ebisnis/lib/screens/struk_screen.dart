@@ -565,6 +565,8 @@ class StrukScreen extends StatelessWidget {
 
   Future<pw.ImageProvider?> _logoPdf() async {
     await PengaturanStruk.instance.muat();
+    // Mode teks-saja (printer dot-matrix): toko mematikan "Cetak Logo & Barcode".
+    if (!Sesi.instance.cetakLogoStruk) return null;
     final path = PengaturanStruk.instance.logoPath;
     if (path != null) {
       try {
@@ -581,7 +583,11 @@ class StrukScreen extends StatelessWidget {
     }
   }
 
+  /// Logo raster ESC/POS (GS v 0). Mengembalikan null bila toko memakai mode
+  /// teks-saja: printer dot-matrix tidak memahami perintah gambar dan akan
+  /// mencetaknya sebagai deretan karakter acak di atas struk.
   Future<Uint8List?> _logoEscPos() async {
+    if (!Sesi.instance.cetakLogoStruk) return null;
     Uint8List source;
     final path = PengaturanStruk.instance.logoPath;
     try {
@@ -849,7 +855,13 @@ class StrukScreen extends StatelessWidget {
 
     final barcode = clean(kode);
     final barcodeBytes = codec.encode('{B$barcode');
-    if (barcode.isNotEmpty && barcodeBytes.length <= 255) {
+    if (barcode.isNotEmpty && !Sesi.instance.cetakLogoStruk) {
+      // Mode teks-saja: dot-matrix tidak mengenal GS k (barcode) sehingga
+      // tercetak "BI{B...". Ganti dengan nomor nota bercetak tebal (ESC E).
+      command([0x1B, 0x45, 0x01]);
+      centered(barcode);
+      command([0x1B, 0x45, 0x00]);
+    } else if (barcode.isNotEmpty && barcodeBytes.length <= 255) {
       command([0x1B, 0x61, 0x01, 0x1D, 0x48, 0x02, 0x1D, 0x68, 0x38]);
       command([0x1D, 0x6B, 0x49, barcodeBytes.length]);
       command(barcodeBytes);
@@ -1094,8 +1106,10 @@ class StrukScreen extends StatelessWidget {
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
       children: [
-        pw.Center(child: _logoPdfWidget(logo)),
-        pw.SizedBox(height: 8),
+        if (Sesi.instance.cetakLogoStruk) ...[
+          pw.Center(child: _logoPdfWidget(logo)),
+          pw.SizedBox(height: 8),
+        ],
         pw.Text(
           Sesi.instance.tokoNama.isEmpty ? 'Nama Toko' : Sesi.instance.tokoNama,
           textAlign: pw.TextAlign.center,
@@ -1216,6 +1230,13 @@ class StrukScreen extends StatelessWidget {
   pw.Widget _barcodePdf() {
     final data = kode.trim();
     if (data.isEmpty) return pw.SizedBox();
+    if (!Sesi.instance.cetakLogoStruk) {
+      // Mode teks-saja: driver dot-matrix mencetak grafis barcode jadi buram.
+      return pw.Center(
+        child: pw.Text(data,
+            style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10)),
+      );
+    }
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
       children: [
@@ -2023,8 +2044,10 @@ class _StrukPreview extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const _LogoToko(),
-              const SizedBox(height: 12),
+              if (Sesi.instance.cetakLogoStruk) ...const [
+                _LogoToko(),
+                SizedBox(height: 12),
+              ],
               Text(
                 Sesi.instance.tokoNama.isEmpty
                     ? 'Nama Toko'
@@ -2184,7 +2207,12 @@ class _StrukPreview extends StatelessWidget {
                 ),
               ],
               const SizedBox(height: 12),
-              _BarcodeStruk(data: kode),
+              if (Sesi.instance.cetakLogoStruk)
+                _BarcodeStruk(data: kode)
+              else
+                Text(kode,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontWeight: FontWeight.bold)),
             ],
           ),
         ),
