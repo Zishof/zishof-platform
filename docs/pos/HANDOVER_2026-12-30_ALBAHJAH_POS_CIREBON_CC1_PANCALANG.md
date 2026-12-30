@@ -16,7 +16,8 @@
 | **Aset Branding** | `apps/ebisnis/assets/images/albahjah/icon.png` & `login-background.png` |
 | **URL Server Produksi** | `https://ecampus.staialbahjah.ac.id/albahjah` / `https://siraj.albahjah.or.id/albahjah` |
 | **Context Path** | **`albahjah`** |
-| **Topologi Server** | Proxy Apache `38.47.178.46` (`C:\opt\SSH\BSK_Server_Baru.tlp`) -> Tomcat `38.47.178.42` (AJP `22209`) |
+| **Topologi Server** | Proxy Apache **`bsk` (`38.47.178.46`)** -> Tomcat **di host yang sama (`bsk`)**: AJP `127.0.0.1:7409`, HTTP `7480`, standby AJP `192.168.45.128:8009` (`status=+H`). **`pb` (`38.47.178.42`) TIDAK melayani `/albahjah`** — tidak ada `<Context path="/albahjah">` di seluruh `server.xml` pb. |
+| **Perintah Deploy Server** | `ssh -n -o BatchMode=yes bsk '/opt/update_aplikasi.sh albahjah'` (skrip ada di `bsk`; `docBase` aktif = `/opt/tomcat/master_webapp`) |
 | **Database PostgreSQL** | **`albahjah`** di `C:\opt\SSH\BSK_Server_Baru.tlp` port `5432` |
 | **Perintah Build & Publish** | `cmd.exe /c "build_albahjah_nahl.bat -Hanya albahjah -Versi X.Y.Z+BUILD -ForceBump -SkipTests"` (dari `C:\opt\CodeBaseDesktopDanMobile`) |
 | **Rilis GitHub Terakhir Khusus `albahjah`** | [`albahjah-v1.34.176-build342`](https://github.com/Zishof/zishof-platform/releases/tag/albahjah-v1.34.176-build342) *(kode `main` terbaru sudah di `v1.34.199+365` / `119f5d9`, siap dibuild ulang kapan pun diperlukan)* |
@@ -76,6 +77,20 @@ Apabila `albahjah` di-deploy & dibuild ulang dari `HEAD` saat ini (`SVN r124173+
 4. **Akses 1-Klik Cetak Ulang Laporan Tutup Kas** (`Riwayat Kas` di layar Kasir & `Report Sesi / Tutup Kas`, `53dfb60`).
 5. **Sakelar Per-Toko `Tampilkan logo & barcode di struk`** untuk printer dot-matrix (`r124153`, `3b80bd3`).
 6. **Penyeragaman Struk Laporan Shift & Tutup Kas Ringkas ESC/POS di Windows = Android** serta **pemisahan otomatis transaksi/laporan `Saldo Santri` per unit sekolah** (`SDIQu` / `SMPIQu` / `SMAIQu` sesuai `sekolah.sekolah` aktif di DB `albahjah`, `r124173`, `119f5d9`).
+
+### 2.6 Perbaikan Produksi 30 Desember 2026 (setelah handover awal, sudah live di `albahjah`)
+| Area | Akar Masalah | Revisi |
+|---|---|---|
+| Laporan TokoQu — Penjualan per Cabang | `?::timestamp` di-bind `setLong`; urutan parameter keyword sebelum timestamp; jumlah kolom SELECT beda per mode (cabang 3, barang/pelanggan 4) | `r123705`, `r123706`, `r123727` |
+| Laporan TokoQu — cakupan | Laporan hanya memakai 1 toko aktif; kini memakai `KantinHelper.daftarTokoBolehDiakses` (`toko_ids` hanya menyaring, tidak memperluas) | `r123706` |
+| Stok Opname — dokumen gagal dibuka | `muatDaftarItemJson` tanpa alias & tanpa `addScalar` → kode produk berhuruf (`PRD-245725`) dibaca sebagai double | `r123709` |
+| Simpan gagal (kulakan/SO) | Tabel audit Envers ketinggalan kolom (`pengadaan_faktur__audit.alasan_tolak`, dll.) — **121 kolom** ditambahkan di DB `albahjah` (+135 `mabda`, +130 `ktr`) | data |
+| PMB `/albahjah/Data` OutOfMemoryError | `jsonObject.toString()` membangun String raksasa; kini `jsonObject.write(writer)` | `r123732` |
+| Kepondokan Data Santri gagal "could not execute query" | Rujukan kolom `telepon_siswa` yang tidak ada di DB `albahjah`; 7 daftar pilihan dimuat tanpa pelindung; jalur ZKoss tidak memanggil `ensureSchemaReady()` | `r124180`, `r124181` |
+| Data master POS | 12 kode produk ganda dirapikan (6 duplikat dinonaktifkan `-DUP2`, 6 produk berbeda diberi `-B`), `toko` id 1 = **Toko Al-Bahjah Cirebon**, akses 8 akun back office = 6 gerai CC1 + Toko Al-Bahjah Cirebon (Pancalang & Gudang Utama disembunyikan) | data |
+| Prasyarat deploy | `koperasi.toko.cetak_logo_struk` + `new_audit.toko__audit.cetak_logo_struk` **sudah ditambahkan** di DB `albahjah` | data |
+
+> **Keputusan pemilik (30-12-2026):** tampilan `albahjah` **tetap memakai tampilan lama (ZKoss klasik)**; menu Kepondokan **tidak** diarahkan ke New UI.
 
 ---
 
