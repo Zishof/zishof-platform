@@ -1255,7 +1255,7 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
     );
     if (r == null) return;
     final bahan = <String, dynamic>{
-      'id': -1,
+      'id': -DateTime.now().microsecondsSinceEpoch,
       'nama': r['nama'],
       'satuan': r['satuan'],
       'hargaSatuan': double.tryParse(r['harga'] ?? '') ?? 0,
