@@ -646,7 +646,7 @@ class PoskestrenPdfHelper {
                   _teks(k['anamnesa'] ?? k['soapS']),
                   _teks(k['diagnosaDisplay'] ?? k['diagnosaNama']),
                   gabungP.isEmpty ? '-' : gabungP,
-                  _teks(k['rencanaRawat'], 'RAWAT JALAN'),
+                  _teks((() { final raw = '${k['rencanaRawat'] ?? ''}'.trim(); final up = raw.toUpperCase(); if (up.isEmpty) return 'RAWAT JALAN'; if (up.contains('POSKESTREN') || up.contains('GHURFAH') || up.contains('GURFAH') || up.contains('OBSERVASI')) return 'Istirahat di Poskestren'; return raw; })(), 'RAWAT JALAN'),
                 ];
               }).toList(),
             ),
