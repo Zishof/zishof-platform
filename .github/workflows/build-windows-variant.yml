@@ -1,0 +1,165 @@
+name: Build Windows POS Variant (.exe)
+
+# Tujuan: menghasilkan installer Windows (*.exe) untuk varian POS yang belum punya
+# job CI (albahjah, nahl, mabda, petra, ebisnis, abchicken, frozenfood, dst.) TANPA
+# perlu PC Windows lokal. Runner resmi GitHub `windows-2022` sudah menyediakan
+# Visual Studio 2022 + MSVC, Inno Setup dipasang lewat Chocolatey.
+#
+# Cara pakai: tab Actions -> "Build Windows POS Variant (.exe)" -> Run workflow,
+# pilih varian + versi. Hasil .exe tersedia sebagai artifact (dan release bila
+# upload_release=true).
+#
+# Catatan: Flutter TIDAK bisa cross-compile Windows dari Linux/Docker, sehingga
+# satu-satunya jalur tanpa PC Windows adalah runner Windows ini.
+
+on:
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: "Varian POS (nama file lib/main_<variant>.dart dan installer/<variant>.iss)"
+        type: choice
+        required: true
+        default: nahl
+        options:
+          - albahjah
+          - nahl
+          - mabda
+          - petra
+          - ebisnis
+          - abchicken
+          - frozenfood
+          - apotik
+          - emedik
+          - inventory_sales
+      version:
+        description: "Versi aplikasi (dipakai untuk --build-name dan /DAppVersion)"
+        type: string
+        required: true
+        default: "1.34.200"
+      build_number:
+        description: "Build number (angka bulat)"
+        type: string
+        required: false
+        default: "366"
+      upload_release:
+        description: "Lampirkan .exe ke GitHub Release dengan tag v<version>-<variant>?"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-windows-${{ github.event.inputs.variant }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    # Flutter 3.27.x mengenali Visual Studio major 17; windows-latest yang bergerak
+    # bisa jatuh ke VS 2019, jadi runner dipin ke windows-2022.
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ github.event.inputs.version }}
+      BUILD_NUMBER: ${{ github.event.inputs.build_number }}
+      VARIANT: ${{ github.event.inputs.variant }}
+      APP_DIR: apps/ebisnis
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Override repository-local Gradle JDK path
+        shell: pwsh
+        run: Add-Content -LiteralPath $env:GITHUB_ENV -Value "GRADLE_OPTS=-Dorg.gradle.java.home=$env:JAVA_HOME"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.27.4
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        working-directory: ${{ env.APP_DIR }}
+        shell: pwsh
+        run: flutter pub get
+
+      - name: Ensure Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = @(
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $iscc) { choco install innosetup --yes --no-progress }
+
+      - name: Verify entrypoint & installer exist
+        working-directory: ${{ env.APP_DIR }}
+        shell: pwsh
+        run: |
+          $entry = "lib/main_$env:VARIANT.dart"
+          $iss = "installer/$env:VARIANT.iss"
+          if (-not (Test-Path -LiteralPath $entry)) { Write-Error "Entrypoint tidak ada: $entry"; exit 1 }
+          if (-not (Test-Path -LiteralPath $iss)) { Write-Error "Skrip installer tidak ada: $iss"; exit 1 }
+          Write-Host "OK: $entry + $iss"
+
+      - name: Flutter build windows
+        working-directory: ${{ env.APP_DIR }}
+        shell: pwsh
+        run: |
+          flutter build windows --release `
+            -t lib/main_$env:VARIANT.dart `
+            --dart-define=EBISNIS_VARIANT=$env:VARIANT `
+            --build-name=$env:VERSION `
+            --build-number=$env:BUILD_NUMBER
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Inno Setup compile installer
+        working-directory: ${{ env.APP_DIR }}
+        shell: pwsh
+        run: |
+          $iscc = @(
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          & $iscc "/DAppVersion=$env:VERSION" "installer/$env:VARIANT.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Collect artifacts
+        working-directory: ${{ env.APP_DIR }}
+        shell: pwsh
+        run: |
+          $found = Get-ChildItem -Path installer/dist -Filter *.exe | Where-Object { $_.Name -like "*$env:VERSION*" }
+          if (-not $found) { $found = Get-ChildItem -Path installer/dist -Filter *.exe }
+          if (-not $found) { Write-Error "Tidak ada .exe hasil Inno Setup di installer/dist"; exit 1 }
+          New-Item -ItemType Directory -Force -Path dist-out | Out-Null
+          foreach ($f in $found) { Copy-Item $f.FullName "dist-out/$($f.Name)" }
+          Get-ChildItem dist-out | Format-Table Name, Length
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ github.event.inputs.variant }}-${{ github.event.inputs.version }}-exe
+          path: apps/ebisnis/dist-out/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish to GitHub Release (opsional)
+        if: ${{ github.event.inputs.upload_release == 'true' }}
+        working-directory: ${{ env.APP_DIR }}
+        shell: pwsh
+        run: |
+          $tag = "v$env:VERSION-$env:VARIANT"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --title "POS $env:VARIANT $env:VERSION" --notes "Installer Windows varian $env:VARIANT versi $env:VERSION (build CI)."
+          }
+          Get-ChildItem dist-out -Filter *.exe | ForEach-Object { gh release upload $tag $_.FullName --clobber }
