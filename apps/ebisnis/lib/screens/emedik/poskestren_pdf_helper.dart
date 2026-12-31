@@ -572,6 +572,47 @@ class PoskestrenPdfHelper {
     );
   }
 
+
+  /// Tampilkan pratinjau PDF lalu cetak lewat tombol "Cetak" pada dialog.
+  static Future<void> tampilkanPratinjauAtauCetak(
+    BuildContext context,
+    pw.Document doc,
+    String namaFile,
+  ) async {
+    final bytes = await doc.save();
+    if (!context.mounted) {
+      await Printing.layoutPdf(name: namaFile, onLayout: (_) async => bytes);
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Pratinjau $namaFile'),
+        content: SizedBox(
+          width: 600,
+          height: 600,
+          child: SfPdfViewer.memory(bytes),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Tutup'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.of(ctx).pop();
+              await Printing.layoutPdf(
+                name: namaFile,
+                onLayout: (_) async => bytes,
+              );
+            },
+            child: const Text('Cetak'),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Mencetak Kartu Status Rekam Medis (EMR) Pasien resmi dalam format PDF A4.
   static Future<void> cetakKartuStatusPasien(
     BuildContext context, {
@@ -686,9 +727,10 @@ class PoskestrenPdfHelper {
       ),
     );
 
-    await Printing.layoutPdf(
-      name: 'Kartu_Status_${noRm.replaceAll('/', '-')}.pdf',
-      onLayout: (_) async => doc.save(),
+    await tampilkanPratinjauAtauCetak(
+      context,
+      doc,
+      'Kartu_Status_${noRm.replaceAll('/', '-')}.pdf',
     );
   }
 
