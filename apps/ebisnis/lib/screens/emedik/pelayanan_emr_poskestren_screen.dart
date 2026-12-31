@@ -1750,31 +1750,10 @@ class _PelayananEmrPoskestrenScreenState
                       children: [
                         Expanded(
                           flex: 3,
-                          child: DropdownButtonFormField<int>(
-                            value: (obatDipilih?['id'] as num?)?.toInt(),
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Pilih Obat Formularium Apotek',
-                              isDense: true,
-                              border: OutlineInputBorder(),
-                            ),
-                            items: _katalogObat
-                                .map((o) => DropdownMenuItem<int>(
-                                      value: (o['id'] as num?)?.toInt(),
-                                      child: Text(
-                                        '${o['kode'] ?? o['barcode'] ?? ''} — ${o['nama'] ?? '-'} (Stok: ${o['stok'] ?? 0})',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ))
-                                .toList(),
-                            onChanged: (id) {
-                              for (final o in _katalogObat) {
-                                if ((o['id'] as num?)?.toInt() == id) {
-                                  setModal(() => obatDipilih = o);
-                                  break;
-                                }
-                              }
-                            },
+                          child: _ObatAutocomplete(
+                            katalog: _katalogObat,
+                            initialId: (obatDipilih?['id'] as num?)?.toInt(),
+                            onPilih: (o) => setModal(() => obatDipilih = o),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -3965,6 +3944,128 @@ class _PelayananEmrPoskestrenScreenState
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ObatAutocomplete extends StatefulWidget {
+  final List<Map<String, dynamic>> katalog;
+  final int? initialId;
+  final ValueChanged<Map<String, dynamic>> onPilih;
+  final String label;
+  const _ObatAutocomplete({
+    super.key,
+    required this.katalog,
+    this.initialId,
+    required this.onPilih,
+    this.label = 'Pilih Obat Formularium Apotek',
+  });
+
+  @override
+  State<_ObatAutocomplete> createState() => _ObatAutocompleteState();
+}
+
+class _ObatAutocompleteState extends State<_ObatAutocomplete> {
+  final TextEditingController _ctrl = TextEditingController();
+  final FocusNode _focus = FocusNode();
+  final ValueNotifier<bool> _tampil = ValueNotifier<bool>(false);
+  List<Map<String, dynamic>> _saran = [];
+
+  String _label(Map<String, dynamic> o) =>
+      '${o['kode'] ?? o['barcode'] ?? ''} — ${o['nama'] ?? '-'} (Stok: ${o['stok'] ?? 0})';
+
+  @override
+  void initState() {
+    super.initState();
+    _saran = widget.katalog;
+    for (final o in widget.katalog) {
+      if ((o['id'] as num?)?.toInt() == widget.initialId) {
+        _ctrl.text = _label(o);
+        break;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    _focus.dispose();
+    _tampil.dispose();
+    super.dispose();
+  }
+
+  void _filter(String q) {
+    final k = q.trim().toLowerCase();
+    if (k.isEmpty) {
+      _saran = widget.katalog;
+    } else {
+      _saran = widget.katalog
+          .where((o) =>
+              '${o['kode'] ?? ''} ${o['barcode'] ?? ''} ${o['nama'] ?? ''}'
+                  .toLowerCase()
+                  .contains(k))
+          .toList();
+    }
+    _tampil.value = _saran.isNotEmpty;
+  }
+
+  void _pilih(Map<String, dynamic> o) {
+    _ctrl.text = _label(o);
+    _tampil.value = false;
+    widget.onPilih(o);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: _ctrl,
+          focusNode: _focus,
+          decoration: InputDecoration(
+            labelText: widget.label,
+            isDense: true,
+            border: const OutlineInputBorder(),
+            suffixIcon: IconButton(
+              icon: const Icon(Icons.search, size: 18),
+              onPressed: () => _focus.requestFocus(),
+            ),
+          ),
+          onChanged: _filter,
+          onTap: () => _tampil.value = _saran.isNotEmpty,
+          onSubmitted: (_) {
+            if (_saran.isNotEmpty) _pilih(_saran.first);
+          },
+        ),
+        ValueListenableBuilder<bool>(
+          valueListenable: _tampil,
+          builder: (context, tampil, _) {
+            if (!tampil) return const SizedBox.shrink();
+            final terbatas = _saran.length > 8 ? 8 : _saran.length;
+            return Container(
+              constraints: const BoxConstraints(maxHeight: 180),
+              decoration: BoxDecoration(
+                border: Border.all(color: Theme.of(context).dividerColor),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: terbatas,
+                itemBuilder: (ctx, i) {
+                  final o = _saran[i];
+                  return ListTile(
+                    dense: true,
+                    title: Text(_label(o), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    onTap: () => _pilih(o),
+                  );
+                },
+              ),
+            );
+          },
+        ),
+      ],
     );
   }
 }
