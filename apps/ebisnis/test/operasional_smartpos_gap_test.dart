@@ -13,7 +13,7 @@ void main() {
       "'keterangan': _catatanPesananController.text.trim()",
       "'jenis_konsumsi': _jenisKonsumsi",
       "Manager Meal maksimal Rp20.000",
-      "Crew Meal (diskon 10%)",
+      "Crew Meal (Diskon 10%)",
     ]) {
       expect(checkout, contains(marker));
     }
