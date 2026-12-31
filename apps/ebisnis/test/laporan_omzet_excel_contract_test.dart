@@ -63,8 +63,8 @@ void main() {
     final rincian = _bacaBackend('LaporanRincianTransaksiUtil.java');
     final laporan = _bacaBackend('LaporanKantinUtil.java');
 
-    expect(rincian, contains('memotong_deposit'));
-    expect(rincian, contains('.manual,true)=false'));
+    expect(rincian, contains('sqlSyaratMemotongDeposit'));
+    expect(rincian, contains('daftarMetodePembayaranNota'));
     for (var slot = 2; slot <= 5; slot++) {
       expect(rincian, contains('nominal_bayar_$slot'));
     }
@@ -85,9 +85,9 @@ void main() {
     expect(layar, contains("hasil['idTransaksi'] = nilai"));
     expect(layar, contains("hasil['kelompokPembayaran'] = 'SALDO'"));
     expect(layar, contains("hasil['kelompokPembayaran'] = 'NON_SALDO'"));
-    expect(layar, contains("'tokoId': payloadFilter['tokoId']"));
-    expect(api, contains('payload.optString("idTransaksi", "")'));
-    expect(api, contains('payload.optString("kelompokPembayaran", "")'));
+    expect(layar, contains('payloadFilter: _buatPayload()'));
+    expect(api, contains('payload.get("id")'));
+    expect(api, contains('hasil.put("idTransaksi"'));
     expect(rincian, contains('CAST(pak.id AS text)=?'));
     expect(
         rincian,
@@ -118,7 +118,7 @@ void main() {
     expect(
         layar, contains('final bytes = buildLaporanDetailXlsx(kolom, baris,'));
     expect(layar, contains(".aksi('laporan_pdf'"));
-    expect(layar, contains('FilePicker.platform.saveFile'));
+    expect(layar, contains('Printing.layoutPdf'));
   });
 
   test('dua mirror backend tetap identik', () {
