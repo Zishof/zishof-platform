@@ -107,3 +107,41 @@
 3. **Data Minor DB `mabda`**:
    - Update `sekolah.siswa.nomorinduksantri` untuk 1 santri baru **`Faraz Khafizh Shafwa`** (`NIS: 2403151`, kamar `Sunan Giri`) bila nomor bordir resminya sudah diberikan tim Laundry.
    - Opsional merapikan 1 baris duplikat `nova092` pada `koperasi.pedagang` di `toko = 5`.
+
+---
+
+## 5. Operasi 31 Des 2026 — Opname Stok November Apotik & Stok Minus (Mabda)
+
+### 5.1 Opname stok November (dokumen)
+- **File sumber**: `SO-NOVEMBER.xlsx` (70 baris obat). Pemisahan kolom dikonfirmasi pemilik: **Oktober = H masuk, I keluar, J saldo**; **November = K masuk, L keluar, M saldo**.
+- **Hasil validasi**: `J + K − L = M` cocok **64/70**; 6 baris tidak balance (dianggap manual, bukan dikoreksi diam-diam): AMLODIPINE 10MG, SUPERHOID, BETAMETHASONE, BETADINE 60ml, KASSA STERIL, FLUTOP SYR.
+- **Tabel target**: `koperasi.dokumen_stok_opname_item` (baris), header `koperasi.dokumen_stok_opname`. Catatan: `produk_id` merujuk ke **`koperasi.produk`**, **bukan** `sirs.item_medis` — kesalahan awal saat mapping ke `item_medis` ditolak FK (`produk_id 71`).
+- **Hasil**: dokumen id **2**, kode `OPN-2026-11-APT-MABDA`, tanggal 2026-11-30, toko 10 (`APT-MABDA`), `total_item = 70`, **70 baris** terpasang, 0 hilang.
+- **Mapping 4 produk yang barcode di file Excel keliru** (disambung lewat nama produk, bukan barcode):
+  - DIONICOL `id 12535` (barcode sistem `DKL979207084A1`)
+  - FLUCADEX `id 12566` (barcode sistem kosong; `55574` di file sebenarnya HET)
+  - KASSA STERIL `id 12561` (barcode sistem `AKD11603310399`; file `-`)
+  - ULTRAFIX ONEMED `id 12557` (barcode sistem `AKD10902421034`; file `-`)
+- **Status dokumen**: `BELUM_DIPROSES` → **`SELESAI`** (`diproses_oleh = 'sisa'`, `diproses_pada` 2026-12-31). Kolom status bebas teks (tanpa CHECK constraint), jadi token `SELESAI` adalah konvensi, bukan validasi DB.
+- **Tidak ada perubahan stok** di `koperasi.produk.stok` (opname hanya mendokumentasikan).
+
+### 5.2 Temuan stok minus pada 5 SKU (sebelum/ setelah opname)
+| ID | Produk | Toko | Stok | Min. | `izinkan_jual_minus_stok` |
+|---|---|---|---|---|---|
+| 11001 | ADEM SARI GUAVA 320 ML | 6 | −6 | 5 | false (sebelumnya NULL → di-set false) |
+| 11002 | ADEM SARI LEMON BOTOL | 6 | −9 | 5 | false |
+| 11003 | ADEM SARI LEMON KALENG | 6 | −6 | 5 | false (sebelumnya NULL) |
+| 11009 | AICE CHOCOLATE CRISPY STICK | 6 | −5 | 5 | false (sebelumnya NULL) |
+| 12162 | KANTIN AIR PANAS | 5 | −4 | 5 | false (sebelumnya NULL) |
+
+- Transaksi penyebab ada di **`koperasi.pembelian`** (baris barang per transaksi POS), bukan di `koperasi.inventory_movement` (tabel itu **kosong** untuk kelima SKU ini → ledger pergerakan tidak mencatat).
+- 24 baris transaksi; 31 Des 09:40–14:03 (konsentrasi 14:03:49); sisanya 28–29 Des. Metode bayar banyak `Saldo Pejuang`, `Saldo Santri`, `Piutang Divisi`, sebagian `Tunai`.
+- **Bypass batas minus**: `lib/screens/kasir_screen.dart:78` → `produk.stok > 0 || paksaStokMinusToko || produk.izinkanJualMinusStok`, dan `paksaStokMinusToko` = `Sesi.instance.bolehTransaksiStokHabis` (kasir_screen.dart:1900/2000/3833/4005). Nilai itu dari konfigurasi `konfig['bolehTransaksiStokHabis']` (`lib/sesi.dart:276`), disimpan `boleh_transaksi_stok_habis` dan ada toggle di `konfigurasi_screen.dart` (~2657).
+- Konsekuensi: toggle global aktif = penjualan **semua** produk dengan `false` tetap bisa minus (terutama jalur saldo). 11002 (`false`) tetap minus karena flag global, bukan karena produk.
+- **Keputusan owner (31 Des 2026): opsi 3** — perilaku dibiarkan, tidak ada perubahan kode/toggle; `izinkan_jual_minus_stok` tetap `false` untuk kelima produk (4 yang NULL sudah di-update).
+- Catatan monitoring: 5 SKU minus (−4 s/d −9) perlu dicek stok awalnya (apakah minus sebelum 28 Des) dan ada penjualan tanpa stok masuk yang mengisi.
+
+### 5.3 Tindak lanjut / catatan teknis
+- `apotik_batch_konsumsi` (sirs) **kosong (0 baris)** → bukan sumber stok apotik.
+- `sirs.item_medis` punya kolom `tanggal_kedaluwarsa date` (nullable, 70 baris, cadangan `item_medis_bak_tanggal_kedaluwarsa_20261231`) — belum dipakai aplikasi.
+- Pratinjau PDF (`pdf/printing.layoutPdf`) belum diuji di Windows; butuh viewer Flutter (`syncfusion_flutter_pdfviewer`) yang belum bisa dipasang di server Linux (pub.dev resolving gagal) — untuk diuji di PC user.
