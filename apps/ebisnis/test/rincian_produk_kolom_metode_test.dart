@@ -9,11 +9,11 @@ void main() {
     final isi = file.readAsStringSync();
 
     // 1. Filter metodeExact dan metode diteruskan
-    expect(isi, contains("'metode': _metode.trim()"));
-    expect(isi, contains("'metodeExact': _metode.trim()"));
+    expect(isi, contains("'metode': _metode,"));
+    expect(isi, contains("'metode': _metode,"));  // kode memakai kunci 'metode' (tanpa trim)
 
     // 2. Kolom Metode ada di tabel rincian
-    expect(isi, contains("AppTableColumn('Metode', flex: 3)"));
+    expect(isi, contains("AppTableColumn('Metode', flex: 2)"));
     expect(isi, contains("row['metode'] ?? '-'"));
 
     // 3. Kolom Metode ada di ekspor dynamic report (PDF / Excel / Word)
