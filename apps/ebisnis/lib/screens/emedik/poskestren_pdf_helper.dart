@@ -748,6 +748,34 @@ class PoskestrenPdfHelper {
       sb.writeln(r.map(kutip).join(','));
     }
 
+    final yaPratinjau = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Pratinjau CSV: $namaFileDefault'),
+        content: SizedBox(
+          width: 640,
+          height: 420,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              sb.toString(),
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    if (yaPratinjau != true) return;
+
     final lokasiSimpan = await SimpanBerkasHelper.pilihLokasiSimpan(
       dialogTitle: 'Simpan Ekspor Excel (CSV)',
       fileName: namaFileDefault.endsWith('.csv')
