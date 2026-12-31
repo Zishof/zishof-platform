@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:core_db/core_db.dart';
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
@@ -956,6 +957,7 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
     Map<String, dynamic>? bahanPilih =
         _bahanStok.isNotEmpty ? _bahanStok.first : null;
     final qtyPorsiCtrl = TextEditingController(text: '0.10');
+    String? fotoMenu;
 
     final ok = await showDialog<bool>(
       context: context,
@@ -1042,6 +1044,25 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                     ),
                   ),
                   const Divider(height: 22),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await FilePicker.platform.pickFiles(
+                              type: FileType.image,
+                            );
+                            if (picked != null && picked.files.isNotEmpty) {
+                              setModal(() => fotoMenu = picked.files.first.path);
+                            }
+                          },
+                          icon: const Icon(Icons.image),
+                          label: const Text('Pilih Foto Menu'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
                   const Text(
                     'Komposisi Resep Bahan Produksi per 1 Porsi Makan:',
                     style: TextStyle(fontWeight: FontWeight.w700),
@@ -1160,6 +1181,7 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
       'kategoriGizi': gizi,
       'jenisWaktu': waktu,
       'keterangan': ketCtrl.text.trim(),
+      'foto': fotoMenu,
       'jumlahBahanResep': resepItems.length,
       'resep': resepItems,
     };
@@ -1185,6 +1207,7 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
           'kategori_gizi': gizi,
           'jenis_waktu': waktu,
           'keterangan': ketCtrl.text.trim(),
+          'foto': fotoMenu,
           'resep': resepItems,
         },
         kunci: 'dapur_menu:$id',
