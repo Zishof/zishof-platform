@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import '../../services/simpan_berkas_helper.dart';
 
 /// Utilitas pencetakan PDF resmi & ekspor kartu/rekap **Poskestren Al-Bahjah Bogor / eMedik**:
 /// 1. **SURAT KETERANGAN SAKIT (`SKS` — `001/PKS-SKS/<ROMAWI>/<TAHUN>`)** — 100% selaras
@@ -674,12 +674,11 @@ class PoskestrenPdfHelper {
       sb.writeln(r.map(kutip).join(','));
     }
 
-    final lokasiSimpan = await FilePicker.platform.saveFile(
+    final lokasiSimpan = await SimpanBerkasHelper.pilihLokasiSimpan(
       dialogTitle: 'Simpan Ekspor Excel (CSV)',
       fileName: namaFileDefault.endsWith('.csv')
           ? namaFileDefault
           : '$namaFileDefault.csv',
-      type: FileType.custom,
       allowedExtensions: const ['csv'],
     );
     if (lokasiSimpan == null || lokasiSimpan.trim().isEmpty) return;
