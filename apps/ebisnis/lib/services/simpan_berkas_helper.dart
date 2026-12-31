@@ -63,8 +63,11 @@ class SimpanBerkasHelper {
       return trimmed;
     }
 
-    final dir = p.dirname(trimmed);
-    var base = p.basename(trimmed).trim();
+    final windowsPath = trimmed.contains('\\') ||
+        RegExp(r'^[A-Za-z]:[\\/]').hasMatch(trimmed);
+    final normalized = trimmed.replaceAll('\\', '/');
+    final dir = p.dirname(normalized);
+    var base = p.basename(normalized).trim();
     base = base.replaceAll(RegExp(r'[\s.]+$'), '');
     if (base.isEmpty) {
       base = 'berkas_unduhan';
@@ -75,9 +78,10 @@ class SimpanBerkasHelper {
     if (extSekarang.isEmpty || !daftarEkstensi.contains(extSekarang)) {
       base = '$base.${daftarEkstensi.first}';
     }
-    return (dir == '.' && !trimmed.contains('/') && !trimmed.contains('\\'))
+    final gabungan = (dir == '.' && !normalized.contains('/'))
         ? base
         : p.join(dir, base);
+    return windowsPath ? gabungan.replaceAll('/', '\\') : gabungan;
   }
 
   /// Membuka dialog sistem operasi untuk memilih lokasi & nama berkas simpanan
