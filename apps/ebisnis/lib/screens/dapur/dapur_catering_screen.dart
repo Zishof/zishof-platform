@@ -2521,6 +2521,27 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
         ),
         const SizedBox(height: 16),
         AppSectionCard(
+          judul: 'Bahan Perlu Beli (5 teratas)',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: _bahanStok
+                .where((b) => b['statusStok'] != 'AMAN')
+                .take(5)
+                .map((b) {
+                  final stok = (b['stokSistem'] as num?)?.toDouble() ?? 0;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('${b['nama'] ?? '-'}'),
+                    subtitle: Text(
+                        'Stok: ${_fmtAngka.format(stok)} ${b['satuan'] ?? ''} • ${b['statusStok'] ?? '-'}'),
+                    trailing: const Icon(Icons.shopping_cart_outlined, size: 18),
+                  );
+                }).toList(),
+          ),
+        ),
+        const SizedBox(height: 16),
+        AppSectionCard(
           judul: 'Info Porsi Harian Pejuang & Santri (Proyeksi RAB Catering)',
           aksiJudul: OutlinedButton.icon(
             onPressed: () => _dialogUbahPorsi(),
