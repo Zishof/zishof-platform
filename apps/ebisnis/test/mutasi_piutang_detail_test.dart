@@ -16,7 +16,7 @@ void main() {
     final induk = anggota.readAsStringSync();
 
     expect(induk, contains("Tab(text: 'Mutasi Piutang')"));
-    expect(sumber, contains(_padat("const Text('Lihat Detail')")));
+    expect(sumber, contains(_padat("label: 'Lihat Detail'")));
     expect(sumber, contains(_padat("const Text('Barang yang dibeli'")));
     expect(sumber, contains("'mutasi_piutang_detail'"));
     expect(sumber, contains('transaksiid'));
