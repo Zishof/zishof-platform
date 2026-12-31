@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import '../../services/simpan_berkas_helper.dart';
 
 /// Utilitas pencetakan PDF resmi & ekspor kartu/rekap **Poskestren Al-Bahjah Bogor / eMedik**:
@@ -136,6 +137,37 @@ class PoskestrenPdfHelper {
     final noSurat =
         _teks(surat['nomorSurat'] ?? surat['nomor_surat'], 'Surat_Medis')
             .replaceAll('/', '-');
+    final bytes = await doc.save();
+    if (context.mounted) {
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Pratinjau ${jenis}_$noSurat.pdf'),
+          content: SizedBox(
+            width: 600,
+            height: 600,
+            child: SfPdfViewer.memory(bytes),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Tutup'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                Navigator.of(ctx).pop();
+                await Printing.layoutPdf(
+                  name: '${jenis}_$noSurat.pdf',
+                  onLayout: (_) async => bytes,
+                );
+              },
+              child: const Text('Cetak'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
     await Printing.layoutPdf(
       name: '${jenis}_$noSurat.pdf',
       onLayout: (_) async => doc.save(),
