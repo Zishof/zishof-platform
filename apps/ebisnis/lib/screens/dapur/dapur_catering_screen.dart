@@ -205,6 +205,22 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
   // DIALOG MUTASI LOCAL-FIRST (Optimistic UI + Outbox Queue)
   // =========================================================================
 
+  String _labelWaktu(String v) {
+    switch (v) {
+      case 'PAGI':
+        return 'Futhur';
+      case 'SIANG':
+        return 'Ghoda';
+      case 'MALAM':
+        return 'Asya';
+      case 'SNACK':
+      case 'Selamatan / Snack':
+        return 'Snack';
+      default:
+        return v;
+    }
+  }
+
   Future<void> _dialogUbahPorsi({Map<String, dynamic>? row}) async {
     final katCtrl =
         TextEditingController(text: '${row?['kategori'] ?? 'SANTRI SMP'}');
@@ -2626,7 +2642,7 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                       .map((j) => ListTile(
                             leading: Chip(
                               label: Text(
-                                '${j['waktuMakan']}',
+                                _labelWaktu(j['waktuMakan']),
                                 style: const TextStyle(
                                     fontWeight: FontWeight.w700, fontSize: 11),
                               ),
@@ -2659,7 +2675,7 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                             leading: const Icon(Icons.check_circle_outline,
                                 color: Color(0xFF047857)),
                             title: Text(
-                              '${h['tanggal']} [${h['waktuMakan']}] — ${h['nama']}',
+                              '${h['tanggal']} [${_labelWaktu(h['waktuMakan'])}] — ${h['nama']}',
                               style:
                                   const TextStyle(fontWeight: FontWeight.w700),
                             ),
