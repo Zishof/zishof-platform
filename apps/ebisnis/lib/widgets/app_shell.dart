@@ -1386,7 +1386,7 @@ const _grupMenu = <_GrupMenuShell>[
   _GrupMenuShell('Dapur & Catering', [
     MenuEBisnis.dapurCatering,
   ]),
-  _GrupMenuShell(terbukaBawaan: true, 'Laundry Pondok', [
+  _GrupMenuShell('Laundry Pondok', [
     MenuEBisnis.dashboardLaundry,
   ]),
   _GrupMenuShell('MitraInap', [
