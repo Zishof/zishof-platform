@@ -2785,7 +2785,7 @@ class _PelayananEmrPoskestrenScreenState
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 2),
+                                Text((() { final daftar = k['resepList']; if (daftar is List && daftar.isNotEmpty) { final ringkas = daftar.whereType<Map>().map((rr) { final n = '${rr['namaObat'] ?? ''}'.trim(); final q = '${rr['qty'] ?? ''}'.trim(); return q.isEmpty ? n : '$n $q'; }).where((x) => x.isNotEmpty).toList(); if (ringkas.isNotEmpty) return 'Obat: ${ringkas.join('; ')}'; } return 'Obat: Belum ada obat tercatat'; })(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: Color(0xFF334155))),
                                 Text(
                                   'Dokter: ${'${k['dokterPemeriksa'] ?? ''}'.trim().isEmpty ? '(Menunggu Dokter)' : k['dokterPemeriksa']}  |  Waktu: ${k['waktuPeriksa'] ?? '-'}  |  ${_normalisasiRencanaRawat(k['rencanaRawat'])}',
                                   style: TextStyle(
