@@ -97,18 +97,21 @@ void main() {
             'popup produk harus cocok dengan nama master maupun label transaksi');
   });
 
-  test('popup lintas toko supervisor tetap dibatasi tenant dan tidak ditolak',
-      () {
+  test('popup lintas toko supervisor tetap dibatasi tenant dan tidak ditolak', () {
     final api = _bacaPosApi();
-    final mulai = api.indexOf('private void prosesLaporanRincianTransaksi');
-    final selesai = api.indexOf('\n\tprivate ', mulai + 1);
-    final blok = api.substring(mulai, selesai);
+    final mulai = api.indexOf('private void prosesLaporanRincianProduk');
+    expect(mulai, greaterThan(-1), reason: 'method popup rincian harus ada');
+    final selesai = api.indexOf('\n\tprivate ', mulai + 10);
+    final blok = api.substring(mulai, selesai < 0 ? api.length : selesai);
 
-    expect(blok, contains('!bolehSupervisorAtauAdmin(tbmuser)'));
-    expect(blok, contains('!bolehLihatSemuaToko(tbmuser)'));
-    expect(blok, contains('dim.pendaftarId = pendaftarIdPengguna(tbmuser)'));
-    expect(blok, isNot(contains('if (tokoId == null) {')),
-        reason: 'guard tanpa pengecualian memblokir popup akun admin Nahl');
+    // Batas tenant lewat resolveTokoId + bolehCakupanSemuaToko (bukan bolehLihatSemuaToko),
+    // dan pendaftar lingkup lewat pendaftarIdPengguna. Guard tokoId == null selalu
+    // dipasangkan dengan izinkanSemuaToko, jadi bentuk 'if (tokoId == null) {' tunggal tidak ada.
+    expect(blok, contains('bolehSupervisorAtauAdmin(tbmuser)'));
+    expect(blok, contains('bolehCakupanSemuaToko(tbmuser)'));
+    expect(blok, contains('pendaftarIdPengguna(tbmuser)'));
+    expect(blok, contains('resolveTokoId(tbmuser, payload)'));
+    expect(blok, isNot(contains('if (tokoId == null) {')));
   });
 
   test('setiap laporan memakai jalur ekspor XLSX dan PDF generik', () {
