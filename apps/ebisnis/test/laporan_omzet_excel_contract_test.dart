@@ -7,6 +7,10 @@ String _akarBackend() {
   if (Directory(relatif).existsSync()) return relatif;
   const standarWindows = r'C:\opt\AIS\ais\src\main';
   if (Directory(standarWindows).existsSync()) return standarWindows;
+  // SVN AIS di server: /opt/ais (memuat src/ais/...)
+  if (Directory('/opt/ais/src/ais/action/master/koperasi/helper').existsSync()) {
+    return '/opt/ais';
+  }
   throw StateError('Source server AIS tidak ditemukan untuk uji kontrak.');
 }
 

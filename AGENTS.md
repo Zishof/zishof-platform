@@ -18,3 +18,6 @@ Aturan umum ekosistem, paritas 3-arsitektur (`ZKoss <-> New UI <-> esuite.id`), 
 
 ## 4. Simetri Klien Impor DBF (`dbf_parser.dart` & `tab_impor_dbf.dart`)
 - Wajib simetris 1:1 dengan `SalesInventoryDbfImportTenant` + lulus `test/dbf_parser_legacy_parity_test.dart`: kirim `baris_ke` 1-based, `HARGAJUAL2 <= 0 -> null` (bukan `0`), serta pecah `Tran_Hut`/`Tran_Piut`/`PIUTSEMEN` menjadi gelombang positif (`hutang_legacy`/`piutang_legacy`), gelombang negatif (`pembayaran_*_legacy`), lalu langkah akhir `saldo_stok`.
+
+## 5. Build Installer Windows (`*.exe`) Tanpa PC Windows
+- Flutter **tidak** bisa cross-compile Windows dari Linux/Docker (butuh MSVC); jalur resmi adalah runner GitHub Actions `windows-2022` lewat `.github/workflows/build-windows-variant.yml` (`workflow_dispatch`, pilih `variant`/`version`). Prosedur lengkap, perintah `gh`/REST, prasyarat PAT ber-scope `workflow`, dan checklist verifikasi: `docs/pos/BUILD-EXE-CI.md`.
