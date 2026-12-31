@@ -56,7 +56,7 @@ void main() {
 
   test('Bersihkan Akun hanya tampil untuk administrator', () {
     // Cari TOMBOLnya, bukan judul dialognya -- keduanya bertulisan sama.
-    final i = layar.indexOf("label: const Text('Bersihkan Akun')");
+    final i = layar.indexOf("label: 'Bersihkan Akun'");
     expect(i, greaterThan(-1), reason: 'tombol Bersihkan Akun belum ada');
     // Penjaganya harus berada SEBELUM tombolnya, pada blok if yang sama.
     final sebelum = layar.substring((i - 400).clamp(0, i), i);
