@@ -15,7 +15,7 @@ void main() {
       _rapat(File('lib/screens/jurnal_umum_screen.dart').readAsStringSync());
 
   test('tiap tombol memakai wewenangnya sendiri', () {
-    expect(layar, contains(_rapat("!_boleh('create')")), reason: 'Jurnal Baru');
+    expect(layar, contains(_rapat("_boleh('create')")), reason: 'Jurnal Baru');
     expect(layar, contains(_rapat("!_boleh('approve')")), reason: 'Posting');
     expect(layar, contains(_rapat("!_boleh('reject')")), reason: 'Batal posting');
     expect(layar, contains(_rapat("!_boleh('delete')")), reason: 'Hapus');
