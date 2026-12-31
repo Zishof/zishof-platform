@@ -94,3 +94,21 @@ Gunakan bila butuh build lokal/offline atau varian yang belum ada di workflow.
 - [ ] Run sukses (`gh run list` → `success`), artifact terunduh, ukuran `.exe` > 0.
 - [ ] Tidak mengubah `publish-pos-variants.yml` / `release-inventory-sales.yml` tanpa perlu.
 - [ ] Dilarang memakai `/opt/build.sh` atau restart Tomcat untuk urusan build installer POS.
+
+## 8. Bukti verifikasi (run pertama, 31-12-2026)
+
+Workflow baru diuji nyata dari server (REST `dispatches`, tanpa PC Windows):
+
+| Item | Nilai |
+| --- | --- |
+| Run | `#1` — id `52962690330`, event `workflow_dispatch`, **conclusion `success`** |
+| Input | `variant=nahl`, `version=1.34.200`, `build_number=366`, `upload_release=false` |
+| Langkah 1–8 | checkout, setup-java, flutter-action, `flutter pub get`, Inno Setup, **verifikasi entrypoint+iss** → semua `success` |
+| Langkah 9–12 | `Flutter build windows`, `Inno Setup compile installer`, `Collect artifacts`, `Upload installer artifact` → semua `success` |
+| Langkah 13 | `Publish to GitHub Release` → `skipped` (karena `upload_release=false`) |
+| Artifact | **`nahl-1.34.200-exe` = 56.553.429 byte (≈54 MB)** |
+
+Syarat tambahan yang terbukti: dispatch lewat REST cukup dengan PAT yang punya akses tulis repo
+(`POST /actions/workflows/<file>/dispatches` → HTTP **204**), sedangkan **push file workflow**
+butuh scope `workflow` (dipenuhi dari PC developer).
+
