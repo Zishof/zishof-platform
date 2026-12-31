@@ -462,13 +462,13 @@ $metaVarian = @{
         OutApk    = "TokoQu-Al-Bahjah-An-Nahl-$versi.apk"
     }
     'mabda' = @{
-        Nama      = 'TokoQu & KantinQu Mabda'
+        Nama      = 'Mabda'
         Server    = 'https://mabda-bogor.albahjah.or.id/mabda/'
         Tag       = "mabda-v$versi-build$buildNo"
-        Title     = "TokoQu & KantinQu Mabda (Ponpes Mabda Al-Bahjah Bogor) v$versi (build $buildNo)"
-        SetupName = "TokoQu-KantinQu-Mabda-Setup-$versi.exe"
+        Title     = "Unit Pelayanan Al-Bahjah Bogor (Mabda) v$versi (build $buildNo)"
+        SetupName = "Mabda-Setup-$versi.exe"
         RawApk    = 'app-mabda-release.apk'
-        OutApk    = "TokoQu-KantinQu-Mabda-$versi.apk"
+        OutApk    = "Mabda-$versi.apk"
     }
 }
 
