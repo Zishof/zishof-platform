@@ -55,8 +55,10 @@ String kunciCacheRiwayatPenjualan(
 /// Status lokal lama dapat berasal dari penandaan manual, bukan ACK server.
 @visibleForTesting
 String labelStatusArsipTransaksi(Map<String, dynamic> row) {
-  if (row['idTransaksi'] != null || row['statusSinkronLokal'] == 'SYNCED') {
-    return 'Tercatat pada data server';
+  if (row['statusSinkronLokal'] == 'SYNCED') {
+    return row['idTransaksi'] != null
+        ? 'Tercatat pada data server'
+        : 'belum dicocokkan server';
   }
   if (row['statusSinkronLokal'] == 'GAGAL') {
     return 'Gagal sinkron · perlu diperiksa';
