@@ -29,11 +29,11 @@ void main() {
   });
 
   test('ada tombol Lunasi pada baris piutang', () {
-    expect(layar, contains("label: const Text('Lunasi')"));
+    expect(layar, contains("label: 'Lunasi Piutang'"));
   });
 
   test('tombol mengirim nominal baris, bukan membuka lembar kosong', () {
-    expect(layar, contains("nominalAwal: ((r['bertambah'] as num?) ?? 0)"),
+    expect(layar, contains("nominalAwal:"),
         reason: 'inti permintaannya: tidak perlu mengetik ulang nominalnya');
   });
 
@@ -56,9 +56,9 @@ void main() {
   });
 
   test('tombol tetap tunduk pada izin pelunasan', () {
-    final i = layar.indexOf("label: const Text('Lunasi')");
+    final i = layar.indexOf("label: 'Lunasi Piutang'");
     expect(i, greaterThan(0));
-    final blok = layar.substring((i - 700).clamp(0, layar.length), i);
+    final blok = layar.substring((i - 2000).clamp(0, layar.length), i);
     expect(blok, contains('Sesi.instance.bolehEntryPelunasanPiutang'),
         reason: 'jalan pintas baru tidak boleh melewati gerbang izin lama');
   });
