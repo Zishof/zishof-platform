@@ -8,13 +8,13 @@
 
 [Setup]
 AppId={{A11BAA7A-4E41-4A41-8A11-202608250042}
-AppName=TokoQu & KantinQu Mabda
+AppName=Mabda
 AppVersion={#AppVersion}
 AppPublisher=Zishof
-DefaultDirName={autopf}\TokoQu & KantinQu Mabda
-DefaultGroupName=TokoQu & KantinQu Mabda
+DefaultDirName={autopf}\Mabda
+DefaultGroupName=Mabda
 UninstallDisplayIcon={app}\ebisnis_mabda.exe
-OutputBaseFilename=TokoQu-KantinQu-Mabda-Setup-{#AppVersion}
+OutputBaseFilename=Mabda-Setup-{#AppVersion}
 OutputDir=dist
 Compression=lzma2
 SolidCompression=yes
@@ -40,14 +40,14 @@ Source: "..\build\windows\x64\runner\Release\ebisnis_mabda.exe"; DestDir: "{app}
 Source: "vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
 [Icons]
-Name: "{group}\TokoQu & KantinQu Mabda"; Filename: "{app}\ebisnis_mabda.exe"
-Name: "{group}\TokoQu & KantinQu Mabda (Mode Kompatibilitas Grafis)"; Filename: "{app}\ebisnis_mabda.exe"; Parameters: "--warp"
-Name: "{group}\Uninstall TokoQu & KantinQu Mabda"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\TokoQu & KantinQu Mabda"; Filename: "{app}\ebisnis_mabda.exe"; Tasks: desktopicon
+Name: "{group}\Mabda"; Filename: "{app}\ebisnis_mabda.exe"
+Name: "{group}\Mabda (Mode Kompatibilitas Grafis)"; Filename: "{app}\ebisnis_mabda.exe"; Parameters: "--warp"
+Name: "{group}\Uninstall Mabda"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\Mabda"; Filename: "{app}\ebisnis_mabda.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Memasang komponen Microsoft Visual C++ Runtime..."; Check: VCRedistNeeded; Flags: waituntilterminated
-Filename: "{app}\ebisnis_mabda.exe"; Description: "Jalankan TokoQu & KantinQu Mabda sekarang"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\ebisnis_mabda.exe"; Description: "Jalankan Mabda sekarang"; Flags: nowait postinstall skipifsilent
 
 [Code]
 procedure ForceCloseRunningApp;
