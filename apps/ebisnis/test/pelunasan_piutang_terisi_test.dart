@@ -58,7 +58,7 @@ void main() {
   test('tombol tetap tunduk pada izin pelunasan', () {
     final i = layar.indexOf("label: 'Lunasi Piutang'");
     expect(i, greaterThan(0));
-    final blok = layar.substring((i - 2000).clamp(0, layar.length), i);
+    final blok = layar.substring((i - 700).clamp(0, layar.length), i);
     expect(blok, contains('Sesi.instance.bolehEntryPelunasanPiutang'),
         reason: 'jalan pintas baru tidak boleh melewati gerbang izin lama');
   });
