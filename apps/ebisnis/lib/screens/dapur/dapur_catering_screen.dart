@@ -1221,6 +1221,48 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
   }
 
   /// Dialog **Pengajuan PO Catering ke Bagian Purchasing** (mendukung multi-item bahan produksi).
+  Future<void> _dialogTambahBahanBaku() async {
+    final ctrlNama = TextEditingController();
+    final ctrlSatuan = TextEditingController(text: 'KG');
+    final ctrlHarga = TextEditingController();
+    final r = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (dctx) => AlertDialog(
+        title: const Text('Tambah Bahan Baku'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: ctrlNama, decoration: const InputDecoration(labelText: 'Nama Bahan')),
+            TextField(controller: ctrlSatuan, decoration: const InputDecoration(labelText: 'Satuan')),
+            TextField(controller: ctrlHarga, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Harga Satuan')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('Batal')),
+          TextButton(
+            onPressed: () {
+              if (ctrlNama.text.trim().isEmpty) return;
+              Navigator.pop(dctx, <String, String>{
+                'nama': ctrlNama.text.trim(),
+                'satuan': ctrlSatuan.text.trim().isEmpty ? 'KG' : ctrlSatuan.text.trim(),
+                'harga': ctrlHarga.text.trim(),
+              });
+            },
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    if (r == null) return;
+    final bahan = <String, dynamic>{
+      'id': -1,
+      'nama': r['nama'],
+      'satuan': r['satuan'],
+      'hargaSatuan': double.tryParse(r['harga'] ?? '') ?? 0,
+    };
+    if (!_bahanStok.any((e) => e['nama'] == r['nama'])) _bahanStok.add(bahan);
+  }
+
   Future<void> _dialogBuatPoPurchasing() async {
     final tglButuhCtrl = TextEditingController(text: _hariIniIso());
     final pemasokCtrl =
@@ -2354,6 +2396,11 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
             onPressed: _dialogBuatPoPurchasing,
             icon: const Icon(Icons.shopping_bag_outlined, size: 18),
             label: const Text('+ Buat PO ke Purchasing'),
+          ),
+          OutlinedButton.icon(
+            onPressed: _dialogTambahBahanBaku,
+            icon: const Icon(Icons.add_outlined, size: 18),
+            label: const Text('+ Bahan Baku'),
           ),
           OutlinedButton.icon(
             onPressed: _dialogStokOpnameDapur,
