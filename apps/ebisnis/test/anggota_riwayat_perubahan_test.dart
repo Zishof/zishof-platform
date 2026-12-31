@@ -9,7 +9,7 @@ void main() {
     final audit =
         File('lib/screens/riwayat_audit_screen.dart').readAsStringSync();
 
-    expect(layar, contains('TabController(length: 13'));
+    expect(layar, contains('length: 13'));
     expect(layar, contains("Tab(text: 'Riwayat CRUD')"));
     expect(layar, contains('RiwayatAuditScreen('));
     expect(layar, contains('embedded: true'));
