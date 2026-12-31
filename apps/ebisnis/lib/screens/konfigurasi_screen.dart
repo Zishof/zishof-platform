@@ -212,6 +212,7 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
   List<PerangkatBluetoothPrinter> _daftarBluetooth = const [];
   bool _memuatBluetooth = false;
   String? _infoBluetooth;
+  bool _ujiKoneksiBerjalan = false;
   final _ipPrinterMobileCtrl = TextEditingController();
   final _portPrinterMobileCtrl = TextEditingController(text: '9100');
   bool _bukaLaciMobile = false;
@@ -435,6 +436,75 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
     }
   }
 
+  /// Dialog bantuan langkah perbaikan printer (menggantikan snackbar mentah).
+  void _tampilkanBantuanPrinter(String judul, String pesan) {
+    showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(judul),
+        content: SingleChildScrollView(
+          child: Text('$pesan\n\nLangkah cepat:\n'
+              '1. Pastikan printer menyala (lampu hijau) dan kertas terpasang.\n'
+              '2. Ketuk "Pasang Printer" (PIN biasanya 0000 atau 1234).\n'
+              '3. Matikan Bluetooth HP/tablet lain yang mungkin tersambung ke printer yang sama.\n'
+              '4. Ketuk "Tes Koneksi Printer", lalu "Tes Cetak Struk".'),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(d).pop(),
+              child: const Text('Tutup')),
+        ],
+      ),
+    );
+  }
+
+  /// Memasang (pair/bond) printer Bluetooth terpilih dari dalam aplikasi
+  /// sehingga kasir tidak perlu keluar ke Pengaturan Bluetooth tablet.
+  Future<void> _pasangPrinterBluetooth() async {
+    final alamat = _alamatBluetooth.trim();
+    if (alamat.isEmpty) return;
+    setStateIfMounted(() => _memuatBluetooth = true);
+    try {
+      await BluetoothPrinterService.pasangPerangkat(alamat);
+      await _segarkanBluetoothMobile();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Printer berhasil dipasang (paired).')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        _tampilkanBantuanPrinter(
+            'Gagal memasang printer', BluetoothPrinterService.pesanRamah(e));
+      }
+    } finally {
+      if (mounted) setStateIfMounted(() => _memuatBluetooth = false);
+    }
+  }
+
+  /// Uji sambung ke printer tanpa mengirim data cetak.
+  Future<void> _ujiKoneksiPrinterBluetooth() async {
+    final alamat = _alamatBluetooth.trim();
+    if (alamat.isEmpty) return;
+    setStateIfMounted(() => _ujiKoneksiBerjalan = true);
+    try {
+      await BluetoothPrinterService.ujiKoneksi(alamat);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Printer tersambung dan siap mencetak struk.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        _tampilkanBantuanPrinter(
+            'Printer belum tersambung', BluetoothPrinterService.pesanRamah(e));
+      }
+    } finally {
+      if (mounted) setStateIfMounted(() => _ujiKoneksiBerjalan = false);
+    }
+  }
+
   Future<void> _simpanPrinterMobile() async {
     setStateIfMounted(() => _menyimpanLaci = true);
     try {
@@ -508,7 +578,9 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Tes cetak gagal: $e')),
+          SnackBar(
+              content: Text(
+                  'Tes cetak gagal: ${BluetoothPrinterService.pesanRamah(e)}')),
         );
       }
     } finally {
@@ -726,6 +798,22 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
                     BluetoothPrinterService.bukaPengaturanBluetoothOs(),
                 icon: const Icon(Icons.bluetooth_searching, size: 16),
                 label: const Text('Buka Pengaturan Bluetooth Tablet'),
+              ),
+              OutlinedButton.icon(
+                onPressed: (_alamatBluetooth.trim().isEmpty || _memuatBluetooth)
+                    ? null
+                    : _pasangPrinterBluetooth,
+                icon: const Icon(Icons.link, size: 16),
+                label: const Text('Pasang Printer'),
+              ),
+              OutlinedButton.icon(
+                onPressed: (_alamatBluetooth.trim().isEmpty || _memuatBluetooth)
+                    ? null
+                    : _ujiKoneksiPrinterBluetooth,
+                icon: const Icon(Icons.wifi_tethering, size: 16),
+                label: Text(_ujiKoneksiBerjalan
+                    ? 'Menguji...'
+                    : 'Tes Koneksi Printer'),
               ),
             ],
           ),

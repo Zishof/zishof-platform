@@ -139,6 +139,125 @@ class MainActivity: FlutterActivity() {
                             result.error("BT_LIST_ERR", e.message, null)
                         }
                     }
+                    "isBonded" -> {
+                        val address = call.argument<String>("address")?.trim() ?: ""
+                        if (address.isEmpty()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        if (!hasBluetoothPermissions()) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        val adapter = resolveBluetoothAdapter()
+                        val dev = if (adapter == null) null else try {
+                            adapter.getRemoteDevice(address)
+                        } catch (_: Exception) { null }
+                        if (dev == null) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        result.success(dev.bondState == BluetoothDevice.BOND_BONDED)
+                    }
+                    "pairDevice" -> {
+                        // Memasang (pair/bond) printer dari dalam aplikasi supaya
+                        // kasir tidak perlu keluar ke Pengaturan Bluetooth tablet.
+                        val address = call.argument<String>("address")?.trim() ?: ""
+                        if (address.isEmpty()) {
+                            result.error("BT_INVALID_ARGS", "Alamat MAC printer kosong.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!hasBluetoothPermissions()) {
+                            result.error("BT_PERMISSION_DENIED", "Izin Bluetooth belum diberikan.", null)
+                            return@setMethodCallHandler
+                        }
+                        val adapter = resolveBluetoothAdapter()
+                        if (adapter == null || !adapter.isEnabled) {
+                            result.error("BT_DISABLED", "Bluetooth sedang tidak aktif di Tablet.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread {
+                            try {
+                                try { adapter.cancelDiscovery() } catch (_: Exception) {}
+                                val device = adapter.getRemoteDevice(address)
+                                if (device.bondState == BluetoothDevice.BOND_BONDED) {
+                                    runOnUiThread { result.success(true) }
+                                    return@Thread
+                                }
+                                val mulai = try { device.createBond() } catch (_: Exception) { false }
+                                var tunggu = 0
+                                while (tunggu < 200) {
+                                    if (device.bondState == BluetoothDevice.BOND_BONDED) {
+                                        runOnUiThread { result.success(true) }
+                                        return@Thread
+                                    }
+                                    if (device.bondState == BluetoothDevice.BOND_NONE && tunggu > 25 && !mulai) break
+                                    Thread.sleep(150)
+                                    tunggu++
+                                }
+                                val terpasang = device.bondState == BluetoothDevice.BOND_BONDED
+                                if (terpasang) {
+                                    runOnUiThread { result.success(true) }
+                                } else {
+                                    runOnUiThread {
+                                        result.error(
+                                            "BT_PAIR_FAILED",
+                                            "Gagal memasang printer. Pastikan printer menyala dan dekat tablet, lalu coba lagi (atau pasang lewat Pengaturan Bluetooth tablet, biasanya PIN 0000 / 1234).",
+                                            null
+                                        )
+                                    }
+                                }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("BT_PAIR_FAILED", "Gagal memasang printer: ${e.message}", null)
+                                }
+                            }
+                        }.start()
+                    }
+                    "testConnection" -> {
+                        // Uji sambung tanpa mengirim data cetak: memastikan
+                        // printer benar-benar bisa dihubungi sebelum kasir
+                        // mencetak struk pelanggan.
+                        val address = call.argument<String>("address")?.trim() ?: ""
+                        if (address.isEmpty()) {
+                            result.error("BT_INVALID_ARGS", "Alamat MAC printer kosong.", null)
+                            return@setMethodCallHandler
+                        }
+                        if (!hasBluetoothPermissions()) {
+                            result.error("BT_PERMISSION_DENIED", "Izin Bluetooth belum diberikan.", null)
+                            return@setMethodCallHandler
+                        }
+                        val adapter = resolveBluetoothAdapter()
+                        if (adapter == null || !adapter.isEnabled) {
+                            result.error("BT_DISABLED", "Bluetooth sedang tidak aktif di Tablet.", null)
+                            return@setMethodCallHandler
+                        }
+                        Thread {
+                            var socket: BluetoothSocket? = null
+                            try {
+                                try { adapter.cancelDiscovery() } catch (_: SecurityException) {}
+                                val device = adapter.getRemoteDevice(address)
+                                if (device.bondState != BluetoothDevice.BOND_BONDED) {
+                                    runOnUiThread {
+                                        result.error(
+                                            "BT_NOT_PAIRED",
+                                            "Printer belum terpasang (pair) di tablet ini. Pasang dulu lewat tombol Pasang Printer atau Pengaturan Bluetooth tablet (PIN 0000/1234).",
+                                            null
+                                        )
+                                    }
+                                    return@Thread
+                                }
+                                socket = sambungPrinter(device, 12000)
+                                runOnUiThread { result.success(true) }
+                            } catch (e: Exception) {
+                                runOnUiThread {
+                                    result.error("BT_CONNECT_FAILED", pesanGagalSambung(e, address), null)
+                                }
+                            } finally {
+                                try { socket?.close() } catch (_: Exception) {}
+                            }
+                        }.start()
+                    }
                     "printBytes" -> {
                         val address = call.argument<String>("address")?.trim() ?: ""
                         val bytes = call.argument<ByteArray>("bytes")
@@ -160,34 +279,39 @@ class MainActivity: FlutterActivity() {
                             try {
                                 try { adapter.cancelDiscovery() } catch (_: SecurityException) {}
                                 val device = adapter.getRemoteDevice(address)
-                                socket = try {
-                                    val s = device.createRfcommSocketToServiceRecord(sppUuid)
-                                    s.connect()
-                                    s
-                                } catch (_: Exception) {
-                                    val fallback = device.createInsecureRfcommSocketToServiceRecord(sppUuid)
-                                    fallback.connect()
-                                    fallback
+                                if (device.bondState != BluetoothDevice.BOND_BONDED) {
+                                    runOnUiThread {
+                                        result.error(
+                                            "BT_NOT_PAIRED",
+                                            "Printer belum terpasang (pair) di tablet ini. Pasang dulu lewat tombol Pasang Printer atau Pengaturan Bluetooth tablet (PIN biasanya 0000 / 1234).",
+                                            null
+                                        )
+                                    }
+                                    return@Thread
                                 }
+                                socket = sambungPrinter(device, 12000)
                                 val out = socket.outputStream
                                 var offset = 0
-                                val chunkSize = 1024
+                                val chunkSize = 512
                                 while (offset < bytes.size) {
                                     val len = minOf(chunkSize, bytes.size - offset)
                                     out.write(bytes, offset, len)
                                     out.flush()
                                     offset += len
                                     if (offset < bytes.size) {
-                                        Thread.sleep(20)
+                                        Thread.sleep(25)
                                     }
                                 }
-                                Thread.sleep(180)
+                                // Printer thermal 58mm (mis. RPP02N) punya buffer
+                                // kecil; beri jeda sebelum soket ditutup agar sisa
+                                // baris terakhir tidak terpotong di tengah jalan.
+                                Thread.sleep(650)
                                 runOnUiThread { result.success(true) }
                             } catch (e: Exception) {
                                 runOnUiThread {
                                     result.error(
                                         "BT_PRINT_FAILED",
-                                        "Gagal mengirim data ke printer Bluetooth ($address): ${e.message}",
+                                        pesanGagalSambung(e, address),
                                         null
                                     )
                                 }
@@ -282,12 +406,119 @@ class MainActivity: FlutterActivity() {
         return mgr?.adapter ?: BluetoothAdapter.getDefaultAdapter()
     }
 
+    /**
+     * Membuka soket RFCOMM dengan batas waktu. [BluetoothSocket.connect]
+     * Android tidak punya parameter timeout dan bisa menggantung sampai ±12
+     * detik bila printer mati; pengawas di bawah ini menutup soket saat batas
+     * tercapai sehingga `connect()` melempar IOException dan alur tidak macet.
+     */
+    private fun cobaSambung(socket: BluetoothSocket, batasMs: Long) {
+        var selesai = false
+        val pengawas = Thread {
+            try {
+                Thread.sleep(batasMs)
+                if (!selesai) {
+                    try { socket.close() } catch (_: Exception) {}
+                }
+            } catch (_: InterruptedException) {
+            }
+        }
+        pengawas.isDaemon = true
+        pengawas.start()
+        try {
+            socket.connect()
+        } finally {
+            selesai = true
+            pengawas.interrupt()
+        }
+    }
+
+    /**
+     * Sambung ke printer lewat beberapa strategi berurutan:
+     * 1) RFCOMM UUID SPP standar (aman), 2) UUID SPP tanpa enkripsi,
+     * 3) kanal RFCOMM langsung 1..3 lewat refleksi `createRfcommSocket(int)`.
+     *
+     * Jalur refleksi dipakai karena printer 58mm murah (mis. **RPP02N**) kerap
+     * tidak mendaftarkan SDP record SPP sehingga dua cara pertama gagal dengan
+     * "read failed, socket might closed, read ret: -1" walaupun printer sudah
+     * terpasang dan menyala -- inilah penyebab keluhan "printer belum tersambung".
+     */
+    private fun sambungPrinter(device: BluetoothDevice, batasMs: Long): BluetoothSocket {
+        val galat = ArrayList<String>()
+        val mulai = System.currentTimeMillis()
+        fun sisaBatas(): Long = maxOf(2500L, batasMs - (System.currentTimeMillis() - mulai))
+
+        var sock: BluetoothSocket? = null
+        try {
+            sock = device.createRfcommSocketToServiceRecord(sppUuid)
+            cobaSambung(sock, minOf(9000L, sisaBatas()))
+            return sock
+        } catch (e: Exception) {
+            galat.add("SPP-aman=" + (e.message ?: e.javaClass.simpleName))
+            try { sock?.close() } catch (_: Exception) {}
+        }
+
+        sock = null
+        try {
+            sock = device.createInsecureRfcommSocketToServiceRecord(sppUuid)
+            cobaSambung(sock, minOf(9000L, sisaBatas()))
+            return sock
+        } catch (e: Exception) {
+            galat.add("SPP-tanpa-aman=" + (e.message ?: e.javaClass.simpleName))
+            try { sock?.close() } catch (_: Exception) {}
+        }
+
+        for (kanal in intArrayOf(1, 2, 3)) {
+            if (System.currentTimeMillis() - mulai > batasMs) break
+            var s: BluetoothSocket? = null
+            try {
+                val m = device.javaClass.getMethod(
+                    "createRfcommSocket",
+                    Int::class.javaPrimitiveType
+                )
+                s = m.invoke(device, kanal) as BluetoothSocket
+                cobaSambung(s, minOf(6000L, sisaBatas()))
+                return s
+            } catch (e: Exception) {
+                galat.add("kanal$kanal=" + (e.message ?: e.javaClass.simpleName))
+                try { s?.close() } catch (_: Exception) {}
+            }
+        }
+        throw java.io.IOException("gagal sambung: " + galat.joinToString("; "))
+    }
+
+    /** Menerjemahkan kegagalan sambung menjadi kalimat yang bisa ditindaklanjuti kasir. */
+    private fun pesanGagalSambung(e: Exception, alamat: String): String {
+        val t = (e.message ?: "").lowercase()
+        val dasar = "Printer Bluetooth ($alamat) belum bisa dihubungi"
+        val tips = when {
+            t.contains("permission") || t.contains("security") ->
+                "Izin Bluetooth ditolak sistem. Buka Pengaturan Android -> Aplikasi -> DKB -> Izin, lalu izinkan 'Perangkat di sekitar'."
+            t.contains("read failed") || t.contains("socket") || t.contains("closed") || t.contains("eof") ->
+                "Printer mati, di luar jangkauan, atau sedang terhubung ke perangkat lain. Nyalakan printer (lampu hijau), matikan Bluetooth perangkat lain yang mungkin tersambung ke printer, lalu coba lagi."
+            t.contains("timeout") || t.contains("timed out") ->
+                "Printer terlalu lama menjawab. Dekatkan printer ke tablet lalu coba lagi."
+            else ->
+                "Pastikan printer menyala (lampu hijau), sudah dipasang (pair) di tablet ini, dan tidak sedang dipakai perangkat lain."
+        }
+        return "$dasar. $tips Teknis: ${e.message}"
+    }
+
+    /**
+     * Izin yang benar-benar diperlukan untuk mencetak & membaca daftar printer
+     * yang SUDAH terpasang (paired) di Android 12+ hanyalah BLUETOOTH_CONNECT.
+     *
+     * [BLUETOOTH_SCAN] sengaja TIDAK diminta di sini: aplikasi tidak memindai
+     * perangkat baru (pemindaian dilakukan dari Pengaturan Bluetooth tablet).
+     * Dulu SCAN ikut diwajibkan, sehingga bila pengguna menolak dialog
+     * "Izinkan mencari perangkat di sekitar" (atau hanya menyetujui CONNECT),
+     * semua cetak Bluetooth ditolak dengan pesan "Izin Bluetooth belum
+     * diberikan" padahal printer sudah terpasang -- penyebab keluhan
+     * "printer belum tersambung" (RPP02N) pada tablet kasir.
+     */
     private fun requiredBtPermissions(): Array<String> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            arrayOf(
-                Manifest.permission.BLUETOOTH_CONNECT,
-                Manifest.permission.BLUETOOTH_SCAN
-            )
+            arrayOf(Manifest.permission.BLUETOOTH_CONNECT)
         } else {
             emptyArray()
         }

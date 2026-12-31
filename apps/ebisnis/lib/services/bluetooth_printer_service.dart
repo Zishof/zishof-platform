@@ -59,6 +59,74 @@ class BluetoothPrinterService {
     return ok == true;
   }
 
+  /// Menerjemahkan [PlatformException] dari kanal native menjadi kalimat yang
+  /// bisa ditindaklanjuti kasir (tanpa membocorkan kode teknis mentah).
+  static String pesanRamah(Object e) {
+    if (e is PlatformException) {
+      final pesan = (e.message ?? '').trim();
+      if (pesan.isNotEmpty) return pesan;
+      switch (e.code) {
+        case 'BT_PERMISSION_DENIED':
+          return 'Izin Bluetooth belum diberikan. Izinkan "Perangkat di sekitar" pada Pengaturan Android -> Aplikasi -> DKB -> Izin.';
+        case 'BT_DISABLED':
+          return 'Bluetooth di tablet sedang mati. Nyalakan Bluetooth lalu coba lagi.';
+        case 'BT_NOT_PAIRED':
+          return 'Printer belum terpasang (pair). Ketuk "Pasang Printer" lalu coba lagi (PIN biasanya 0000 / 1234).';
+        case 'BT_UNAVAILABLE':
+          return 'Perangkat ini tidak mendukung Bluetooth.';
+        default:
+          return 'Gagal menghubungi printer Bluetooth (${e.code}).';
+      }
+    }
+    return '$e'.replaceFirst('Exception: ', '');
+  }
+
+  /// Apakah printer [alamat] sudah terpasang (paired/bond) di tablet ini.
+  static Future<bool> apakahTerpasang(String alamat) async {
+    if (!didukung) return false;
+    try {
+      final ok = await _channel
+          .invokeMethod<bool>('isBonded', {'address': alamat.trim()});
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Memasang (pair/bond) printer dari dalam aplikasi tanpa keluar ke
+  /// Pengaturan Bluetooth tablet.
+  static Future<bool> pasangPerangkat(String alamat) async {
+    if (!didukung) return false;
+    try {
+      final ok = await _channel
+          .invokeMethod<bool>('pairDevice', {'address': alamat.trim()});
+      return ok == true;
+    } on PlatformException catch (e) {
+      throw Exception(pesanRamah(e));
+    }
+  }
+
+  /// Uji sambung ke printer TANPA mengirim data cetak (memastikan printer
+  /// benar-benar bisa dihubungi sebelum kasir melayani pelanggan).
+  static Future<bool> ujiKoneksi(String alamat) async {
+    if (!didukung) {
+      throw Exception('Uji koneksi Bluetooth hanya tersedia di Android.');
+    }
+    final izin = await mintaIzinBluetooth();
+    if (!izin) {
+      throw Exception(
+        'Izin Bluetooth belum diberikan. Izinkan akses Perangkat Terdekat (Bluetooth) pada pengaturan aplikasi.',
+      );
+    }
+    try {
+      final ok = await _channel
+          .invokeMethod<bool>('testConnection', {'address': alamat.trim()});
+      return ok == true;
+    } on PlatformException catch (e) {
+      throw Exception(pesanRamah(e));
+    }
+  }
+
   static Future<void> bukaPengaturanBluetoothOs() async {
     if (!didukung) return;
     await _channel.invokeMethod<bool>('openBluetoothSettings');
@@ -141,10 +209,14 @@ class BluetoothPrinterService {
       );
     }
 
-    await _channel.invokeMethod<bool>('printBytes', {
-      'address': target,
-      'bytes': payload.takeBytes(),
-    });
+    try {
+      await _channel.invokeMethod<bool>('printBytes', {
+        'address': target,
+        'bytes': payload.takeBytes(),
+      });
+    } on PlatformException catch (e) {
+      throw Exception(pesanRamah(e));
+    }
   }
 
   /// Helper terpadu untuk mencetak aliran ESC/POS pada Android Tablet/HP
@@ -230,7 +302,7 @@ class BluetoothPrinterService {
                 if (konteks.mounted) {
                   ScaffoldMessenger.of(konteks).showSnackBar(
                     SnackBar(
-                        content: Text('Gagal mencetak via Bluetooth: $e2')),
+                        content: Text('Gagal mencetak via Bluetooth: ${pesanRamah(e2)}')),
                   );
                 }
               }
@@ -238,7 +310,9 @@ class BluetoothPrinterService {
             }
             if (konteks.mounted) {
               ScaffoldMessenger.of(konteks).showSnackBar(
-                SnackBar(content: Text('Gagal mencetak via Bluetooth: $e')),
+                SnackBar(
+                      content:
+                          Text('Gagal mencetak via Bluetooth: ${pesanRamah(e)}')),
               );
             }
             return true;
