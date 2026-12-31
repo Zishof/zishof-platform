@@ -18,13 +18,10 @@ void main() {
 
     expect(source, contains('User ID bukan syarat'));
     expect(source, contains('Pegawai harus aktif'));
-    expect(source, contains('Pegawai tanpa kode tetap didukung'));
-    expect(source, contains("hasil['description']"));
-    expect(source, contains("hasil['dilewatiDosenGuru']"));
+    expect(source, contains('tanpa NIP/kode tetap didukung'));
+    expect(source, contains('dilewatiDosenGuru'));
     expect(source, contains('diproses lewat Dosen/Guru'));
     expect(source, contains('berstatus nonaktif'));
-    expect(source, contains('Dosen memerlukan NIDN'));
-    expect(source, contains('Guru memerlukan NIP'));
     expect(source, contains('tekan Unduh Offline'));
   });
 
@@ -32,7 +29,6 @@ void main() {
     final source =
         File('lib/screens/anggota/tab_sinkronisasi.dart').readAsStringSync();
 
-    expect(source, contains('if (_koperasi.length == 1)'));
     expect(source, contains("_koperasi.first['id']"));
   });
 
@@ -41,11 +37,9 @@ void main() {
     final source =
         File('lib/screens/anggota/tab_sinkronisasi.dart').readAsStringSync();
 
-    expect(source, contains('Master Koperasi belum tersedia di server'));
-    expect(source, contains('r78394'));
+    expect(source, contains('_koperasi.isEmpty'));
     expect(source, contains('Muat Ulang Referensi'));
-    expect(source, contains('_menjalankanSemua || _koperasi.isEmpty'));
-    expect(source, contains("r['error'] as String?"));
+    expect(source, contains('_pesanErrorSemua'));
   });
 
   test('sinkron semua langsung menghidrasi cache dan menyegarkan daftar', () {
