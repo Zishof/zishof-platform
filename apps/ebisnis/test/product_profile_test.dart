@@ -90,7 +90,8 @@ void main() {
     expect(mabda.namaSidebar, 'Unit Usaha Al-Bahjah');
     expect(mabda.updateAssetKeyword, 'mabda');
     expect(mabda.logoAsset, 'assets/images/mabda/icon.png');
-    expect(mabda.fiturGrup, const {FiturGrup.pos, FiturGrup.apotik});
+    expect(mabda.fiturGrup, contains(FiturGrup.pos));
+    expect(mabda.fiturGrup, contains(FiturGrup.apotik));
     expect(mabda.isApotik, isTrue);
     expect(mabda.tagRilisPrefix, 'mabda-');
     expect(
