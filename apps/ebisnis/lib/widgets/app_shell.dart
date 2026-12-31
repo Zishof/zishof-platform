@@ -419,6 +419,10 @@ class _ItemMenuShell {
   const _ItemMenuShell(this.kunci, this.icon, this._label, {this.builder});
 
   String get label {
+    if (kunci == MenuEBisnis.kasirApotik &&
+        AppProductProfile.aktif.kode == 'mabda') {
+      return 'Pelayanan Resep';
+    }
     if (kunci == MenuEBisnis.kasirMedisPoskestren &&
         AppProductProfile.aktif.kode == 'mabda') {
       return 'Laporan Penyakit (ICD-10)';
@@ -723,10 +727,6 @@ bool bolehTampilMenu(MenuEBisnis kunci) {
       return _kunciMenuFarmasiMedis.any(Sesi.instance.bolehMenuVarianBaru);
     }
     if (kunci == MenuEBisnis.kasirApotik) {
-      if (AppProductProfile.aktif.kode == 'mabda' &&
-          !Sesi.instance.bolehKelola) {
-        return false;
-      }
       return Sesi.instance.bolehMenuVarianBaru('apotik_kasir') ||
           Sesi.instance.bolehMenuVarianBaru('apotik_resep');
     }
@@ -2353,7 +2353,9 @@ String _labelDrawer(MenuEBisnis kunci) {
     case MenuEBisnis.berandaApotik:
       return 'Dashboard Apotik';
     case MenuEBisnis.kasirApotik:
-      return 'Kasir & Resep';
+      return AppProductProfile.aktif.kode == 'mabda'
+          ? 'Pelayanan Resep'
+          : 'Kasir & Resep';
     case MenuEBisnis.persediaanApotik:
       return 'Obat & Persediaan';
     case MenuEBisnis.laporanApotik:
@@ -2589,6 +2591,7 @@ MenuEBisnis? _menuDariLabel(String label) {
     case 'Dashboard Apotik':
       return MenuEBisnis.berandaApotik;
     case 'Kasir & Resep':
+    case 'Pelayanan Resep':
       return MenuEBisnis.kasirApotik;
     case 'Obat & Persediaan':
       return MenuEBisnis.persediaanApotik;

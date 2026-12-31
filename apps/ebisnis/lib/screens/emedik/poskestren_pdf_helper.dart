@@ -6,7 +6,6 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
-import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import '../../services/simpan_berkas_helper.dart';
 
 /// Utilitas pencetakan PDF resmi & ekspor kartu/rekap **Poskestren Al-Bahjah Bogor / eMedik**:
@@ -112,7 +111,8 @@ class PoskestrenPdfHelper {
     );
   }
 
-  /// Mencetak / menampilkan pratinjau PDF Surat Medis (`SKS`, `SR`, atau `SIS`/`SUI`).
+  /// Mencetak / menampilkan pratinjau PDF Surat Medis (`SKS`, `SR`, atau `SIS`/`SUI`)
+  /// terlebih dahulu di layar sebelum dikirim ke printer, lengkap dengan tombol Simpan PDF & Cetak.
   static Future<void> cetakSuratMedis(
     BuildContext context,
     Map<String, dynamic> surat,
@@ -137,41 +137,7 @@ class PoskestrenPdfHelper {
     final noSurat =
         _teks(surat['nomorSurat'] ?? surat['nomor_surat'], 'Surat_Medis')
             .replaceAll('/', '-');
-    final bytes = await doc.save();
-    if (context.mounted) {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text('Pratinjau ${jenis}_$noSurat.pdf'),
-          content: SizedBox(
-            width: 600,
-            height: 600,
-            child: SfPdfViewer.memory(bytes),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Tutup'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                Navigator.of(ctx).pop();
-                await Printing.layoutPdf(
-                  name: '${jenis}_$noSurat.pdf',
-                  onLayout: (_) async => bytes,
-                );
-              },
-              child: const Text('Cetak'),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
-    await Printing.layoutPdf(
-      name: '${jenis}_$noSurat.pdf',
-      onLayout: (_) async => doc.save(),
-    );
+    await tampilkanPratinjauAtauCetak(context, doc, '${jenis}_$noSurat.pdf');
   }
 
   static pw.Page _bangunHalamanSuratSakitAtauIzin(
@@ -214,9 +180,15 @@ class PoskestrenPdfHelper {
         _formatTanggalIndo('${s['tanggalMulai'] ?? s['tanggal_mulai'] ?? ''}');
     final selesai = _formatTanggalIndo(
         '${s['tanggalSelesai'] ?? s['tanggal_selesai'] ?? ''}');
+    final tempatBersih = tempatRaw
+        .replaceAll(
+            RegExp(r'\s*/\s*ghurfah', caseSensitive: false), '')
+        .replaceAll(
+            RegExp(r'^ghurfah$', caseSensitive: false), 'poskestren')
+        .trim();
     final tempatIstirahat = _teks(
-      tempatRaw,
-      isPerpulangan ? 'rumah' : 'poskestren / ghurfah',
+      tempatBersih,
+      isPerpulangan ? 'rumah' : 'poskestren',
     );
     final tanggalTerbit =
         _formatTanggalIndo('${s['tanggalSurat'] ?? s['tanggal_surat'] ?? ''}');
@@ -573,7 +545,9 @@ class PoskestrenPdfHelper {
   }
 
 
-  /// Tampilkan pratinjau PDF lalu cetak lewat tombol "Cetak" pada dialog.
+  /// Tampilkan pratinjau PDF terlebih dahulu di dalam dialog interaktif menggunakan
+  /// [PdfPreview] bawaan `package:printing` (dilengkapi tombol **Simpan PDF** dan
+  /// **Cetak ke Printer**), sehingga berkas tidak pernah langsung tercetak otomatis.
   static Future<void> tampilkanPratinjauAtauCetak(
     BuildContext context,
     pw.Document doc,
@@ -587,26 +561,68 @@ class PoskestrenPdfHelper {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Pratinjau $namaFile'),
+        title: Row(
+          children: [
+            const Icon(Icons.picture_as_pdf_outlined, color: Color(0xFF047857)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Pratinjau Dokumen — $namaFile',
+                overflow: TextOverflow.ellipsis,
+                style:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
         content: SizedBox(
-          width: 600,
-          height: 600,
-          child: SfPdfViewer.memory(bytes),
+          width: 720,
+          height: 620,
+          child: PdfPreview(
+            pdfFileName: namaFile,
+            canChangeOrientation: false,
+            canChangePageFormat: false,
+            canDebug: false,
+            allowPrinting: true,
+            allowSharing: true,
+            build: (_) async => bytes,
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Tutup'),
           ),
-          FilledButton(
+          OutlinedButton.icon(
             onPressed: () async {
-              Navigator.of(ctx).pop();
+              final simpanPath = await SimpanBerkasHelper.pilihLokasiSimpan(
+                dialogTitle: 'Simpan Dokumen PDF',
+                fileName: namaFile,
+                allowedExtensions: const ['pdf'],
+                bytesMobile: bytes,
+              );
+              if (simpanPath == null || simpanPath.isEmpty) return;
+              if (!simpanPath.startsWith('content://')) {
+                await File(simpanPath).writeAsBytes(bytes, flush: true);
+              }
+              if (ctx.mounted) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  SnackBar(content: Text('PDF tersimpan: $simpanPath')),
+                );
+              }
+            },
+            icon: const Icon(Icons.download_outlined, size: 17),
+            label: const Text('Simpan PDF'),
+          ),
+          FilledButton.icon(
+            onPressed: () async {
               await Printing.layoutPdf(
                 name: namaFile,
                 onLayout: (_) async => bytes,
               );
             },
-            child: const Text('Cetak'),
+            icon: const Icon(Icons.print_outlined, size: 17),
+            label: const Text('Cetak ke Printer'),
           ),
         ],
       ),

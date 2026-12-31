@@ -187,20 +187,25 @@ class AppDrawer extends StatelessWidget {
                           ),
                         ),
                       if (AppProductProfile.aktif.isApotik &&
-                          (AppProductProfile.aktif.kode != 'mabda' ||
-                              Sesi.instance.bolehKelola) &&
                           (Sesi.instance.isAdmin ||
                               Sesi.instance
                                   .bolehMenuVarianBaru('apotik_kasir') ||
                               Sesi.instance
                                   .bolehMenuVarianBaru('apotik_resep')))
                         _ItemMenu(
-                          icon: Icons.point_of_sale,
-                          label: 'Kasir & Resep',
-                          aktif: menuAktif == 'Kasir & Resep',
+                          icon: AppProductProfile.aktif.kode == 'mabda'
+                              ? Icons.medication_liquid_outlined
+                              : Icons.point_of_sale,
+                          label: AppProductProfile.aktif.kode == 'mabda'
+                              ? 'Pelayanan Resep'
+                              : 'Kasir & Resep',
+                          aktif: menuAktif == 'Kasir & Resep' ||
+                              menuAktif == 'Pelayanan Resep',
                           onTap: () => _pindahMenu(
                             context,
-                            label: 'Kasir & Resep',
+                            label: AppProductProfile.aktif.kode == 'mabda'
+                                ? 'Pelayanan Resep'
+                                : 'Kasir & Resep',
                             builder: (_) => const KasirApotikScreen(),
                           ),
                         ),

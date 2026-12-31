@@ -992,8 +992,8 @@ class _PelayananEmrPoskestrenScreenState
       for (final r in ((dariPendaftaran?['resepList'] as List?) ?? const []))
         if (r is Map) Map<String, dynamic>.from(r),
     ];
-    Map<String, dynamic>? obatDipilih =
-        _katalogObat.isNotEmpty ? _katalogObat.first : null;
+    Map<String, dynamic>? obatDipilih;
+    int autoResetEpoch = 0;
     final qtyObatCtrl = TextEditingController(text: '10');
     final aturanPakaiCtrl = TextEditingController(text: '3x1 sesudah makan');
     bool modeRacikanManual = false;
@@ -1015,50 +1015,27 @@ class _PelayananEmrPoskestrenScreenState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFECFDF5),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                          color:
-                              const Color(0xFF047857).withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.verified_outlined,
-                            size: 18, color: Color(0xFF047857)),
-                        const SizedBox(width: 8),
-                        const Expanded(
-                          child: Text(
-                            'Pemeriksaan Poskestren Gratis (Rp 0 — Tanggungan Pondok Pesantren Al-Bahjah Bogor)',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF065F46),
-                            ),
-                          ),
-                        ),
-                        FilledButton.tonalIcon(
-                          onPressed: () async {
-                            final pFp = await DialogScanFingerPoskestren
-                                .tampilkan(ctx);
-                            if (pFp == null) return;
-                            setModal(() {
-                              final ada = _daftarPasien.any(
-                                  (e) => '${e['id']}' == '${pFp['id']}');
-                              if (!ada) _daftarPasien.insert(0, pFp);
-                              pasienTerpilih = pFp;
-                              filterKatPasien = 'ALL';
-                              cariPasienCtrl.clear();
-                            });
-                          },
-                          icon: const Icon(Icons.fingerprint, size: 17),
-                          label: const Text('Scan Finger Pasien'),
-                        ),
-                      ],
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: FilledButton.tonalIcon(
+                        onPressed: () async {
+                          final pFp = await DialogScanFingerPoskestren
+                              .tampilkan(ctx);
+                          if (pFp == null) return;
+                          setModal(() {
+                            final ada = _daftarPasien.any(
+                                (e) => '${e['id']}' == '${pFp['id']}');
+                            if (!ada) _daftarPasien.insert(0, pFp);
+                            pasienTerpilih = pFp;
+                            filterKatPasien = 'ALL';
+                            cariPasienCtrl.clear();
+                          });
+                        },
+                        icon: const Icon(Icons.fingerprint, size: 17),
+                        label: const Text('Scan Finger Pasien'),
+                      ),
                     ),
                   ),
                   Builder(
@@ -1747,12 +1724,14 @@ class _PelayananEmrPoskestrenScreenState
                     )
                   else if (_katalogObat.isNotEmpty)
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           flex: 3,
                           child: _ObatAutocomplete(
+                            key: ValueKey('obat-ac-$autoResetEpoch'),
                             katalog: _katalogObat,
-                            initialId: (obatDipilih?['id'] as num?)?.toInt(),
+                            initialId: null,
                             onPilih: (o) => setModal(() => obatDipilih = o),
                           ),
                         ),
@@ -1784,7 +1763,15 @@ class _PelayananEmrPoskestrenScreenState
                         const SizedBox(width: 8),
                         FilledButton.tonalIcon(
                           onPressed: () {
-                            if (obatDipilih == null) return;
+                            if (obatDipilih == null) {
+                              ScaffoldMessenger.of(ctx).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                      'Ketik dan pilih obat dari daftar terlebih dahulu.'),
+                                ),
+                              );
+                              return;
+                            }
                             final namaObatBaru = '${obatDipilih!['nama'] ?? ''}';
                             final alergiTeks =
                                 '${pasienTerpilih?['alergi'] ?? pasienTerpilih?['alergiCatatan'] ?? ''}'
@@ -1819,10 +1806,16 @@ class _PelayananEmrPoskestrenScreenState
                                     '${obatDipilih!['barcode'] ?? obatDipilih!['kode'] ?? ''}',
                                 'namaObat': namaObatBaru,
                                 'satuan':
-                                    '${obatDipilih!['satuan'] ?? 'Tab'}',
+                                    '${obatDipilih!['satuanKemasan'] ?? obatDipilih!['satuan'] ?? 'Tab'}'
+                                            .trim()
+                                            .isEmpty
+                                        ? 'Tab'
+                                        : '${obatDipilih!['satuanKemasan'] ?? obatDipilih!['satuan'] ?? 'Tab'}',
                                 'qty': qty,
                                 'aturanPakai': aturanPakaiCtrl.text.trim(),
                               });
+                              obatDipilih = null;
+                              autoResetEpoch++;
                             });
                           },
                           icon: const Icon(Icons.add, size: 17),
@@ -2013,7 +2006,7 @@ class _PelayananEmrPoskestrenScreenState
     );
     final lamaCtrl = TextEditingController(text: '3');
     final tempatCtrl = TextEditingController(
-      text: jenis == 'SIS' ? 'rumah' : 'poskestren / ghurfah',
+      text: jenis == 'SIS' ? 'rumah' : 'poskestren',
     );
     final ketuaPondokCtrl = TextEditingController();
     final tujuanRsCtrl =
@@ -2035,52 +2028,29 @@ class _PelayananEmrPoskestrenScreenState
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFECFDF5),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                          color:
-                              const Color(0xFF047857).withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.verified_outlined,
-                            size: 18, color: Color(0xFF047857)),
-                        const SizedBox(width: 8),
-                        const Expanded(
-                          child: Text(
-                            'Pemeriksaan Poskestren Gratis (Rp 0 — Tanggungan Pondok Pesantren Al-Bahjah Bogor)',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFF065F46),
-                            ),
-                          ),
-                        ),
-                        FilledButton.tonalIcon(
-                          onPressed: () async {
-                            final pFp = await DialogScanFingerPoskestren
-                                .tampilkan(ctx);
-                            if (pFp == null) return;
-                            final targetRm = '${pFp['noRm'] ?? ''}'.trim();
-                            for (final k in _daftarKunjungan) {
-                              if ('${k['noRm'] ?? ''}'.trim() == targetRm) {
-                                setModal(() {
-                                  kunjungan = k;
-                                  catatanCtrl.text = '${k['anamnesa'] ?? ''}';
-                                });
-                                break;
-                              }
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: FilledButton.tonalIcon(
+                        onPressed: () async {
+                          final pFp = await DialogScanFingerPoskestren
+                              .tampilkan(ctx);
+                          if (pFp == null) return;
+                          final targetRm = '${pFp['noRm'] ?? ''}'.trim();
+                          for (final k in _daftarKunjungan) {
+                            if ('${k['noRm'] ?? ''}'.trim() == targetRm) {
+                              setModal(() {
+                                kunjungan = k;
+                                catatanCtrl.text = '${k['anamnesa'] ?? ''}';
+                              });
+                              break;
                             }
-                          },
-                          icon: const Icon(Icons.fingerprint, size: 17),
-                          label: const Text('Scan Finger Pasien'),
-                        ),
-                      ],
+                          }
+                        },
+                        icon: const Icon(Icons.fingerprint, size: 17),
+                        label: const Text('Scan Finger Pasien'),
+                      ),
                     ),
                   ),
                   DropdownButtonFormField<int>(
@@ -2143,9 +2113,9 @@ class _PelayananEmrPoskestrenScreenState
                         if (v == 'SIS') {
                           tempatCtrl.text = subJenisIzin == 'PERPULANGAN'
                               ? 'rumah'
-                              : 'poskestren / ghurfah';
+                              : 'poskestren';
                         } else {
-                          tempatCtrl.text = 'poskestren / ghurfah';
+                          tempatCtrl.text = 'poskestren';
                         }
                       });
                     },
@@ -2176,7 +2146,7 @@ class _PelayananEmrPoskestrenScreenState
                           subJenisIzin = v;
                           tempatCtrl.text = v == 'PERPULANGAN'
                               ? 'rumah'
-                              : 'poskestren / ghurfah';
+                              : 'poskestren';
                         });
                       },
                     ),
@@ -2228,9 +2198,33 @@ class _PelayananEmrPoskestrenScreenState
                     TextField(
                       controller: tempatCtrl,
                       decoration: const InputDecoration(
-                        labelText: 'Tempat Istirahat (rumah / poskestren / ghurfah)',
+                        labelText: 'Tempat Istirahat (poskestren / rumah)',
                         border: OutlineInputBorder(),
                       ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        ChoiceChip(
+                          visualDensity: VisualDensity.compact,
+                          label: const Text('Poskestren',
+                              style: TextStyle(fontSize: 12)),
+                          selected: tempatCtrl.text.trim().toLowerCase() ==
+                              'poskestren',
+                          onSelected: (_) =>
+                              setModal(() => tempatCtrl.text = 'poskestren'),
+                        ),
+                        ChoiceChip(
+                          visualDensity: VisualDensity.compact,
+                          label: const Text('Rumah',
+                              style: TextStyle(fontSize: 12)),
+                          selected:
+                              tempatCtrl.text.trim().toLowerCase() == 'rumah',
+                          onSelected: (_) =>
+                              setModal(() => tempatCtrl.text = 'rumah'),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 12),
                     TextField(
@@ -2263,8 +2257,8 @@ class _PelayananEmrPoskestrenScreenState
             ),
             FilledButton.icon(
               onPressed: () => Navigator.pop(ctx, true),
-              icon: const Icon(Icons.print_outlined),
-              label: const Text('Terbitkan & Cetak PDF'),
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+              label: const Text('Terbitkan & Lihat PDF'),
             ),
           ],
         ),
@@ -2764,7 +2758,102 @@ class _PelayananEmrPoskestrenScreenState
                                     ),
                                   ),
                                 ],
-                                Text((() { final daftar = k['resepList']; if (daftar is List && daftar.isNotEmpty) { final ringkas = daftar.whereType<Map>().map((rr) { final n = '${rr['namaObat'] ?? ''}'.trim(); final q = '${rr['qty'] ?? ''}'.trim(); return q.isEmpty ? n : '$n $q'; }).where((x) => x.isNotEmpty).toList(); if (ringkas.isNotEmpty) return 'Obat: ${ringkas.join('; ')}'; } return 'Obat: Belum ada obat tercatat'; })(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: Color(0xFF334155))),
+                                Builder(
+                                  builder: (_) {
+                                    final daftar = k['resepList'] ?? k['resepItems'];
+                                    final stApotek =
+                                        '${k['statusApotek'] ?? ''}'.toUpperCase();
+                                    if (daftar is List && daftar.isNotEmpty) {
+                                      final ringkas = daftar
+                                          .whereType<Map>()
+                                          .map((rr) {
+                                            final n =
+                                                '${rr['namaObat'] ?? rr['nama'] ?? ''}'
+                                                    .trim();
+                                            final qRaw = rr['qty'] ?? rr['jumlah'];
+                                            final qNum = (qRaw is num)
+                                                ? (qRaw == qRaw.roundToDouble()
+                                                    ? qRaw.toInt().toString()
+                                                    : qRaw.toString())
+                                                : '${qRaw ?? ''}'.trim();
+                                            final sat = '${rr['satuan'] ?? ''}'.trim();
+                                            final aturan =
+                                                '${rr['aturanPakai'] ?? ''}'.trim();
+                                            if (n.isEmpty) return '';
+                                            final qtyTeks = [
+                                              if (qNum.isNotEmpty) qNum,
+                                              if (sat.isNotEmpty) sat,
+                                            ].join(' ');
+                                            return [
+                                              n,
+                                              if (qtyTeks.isNotEmpty) '($qtyTeks)',
+                                              if (aturan.isNotEmpty) '• $aturan',
+                                            ].join(' ');
+                                          })
+                                          .where((x) => x.isNotEmpty)
+                                          .toList();
+                                      if (ringkas.isNotEmpty) {
+                                        final sudahDilayani =
+                                            stApotek == 'SUDAH_DILAYANI' ||
+                                                stApotek == 'SUDAH_DIBERIKAN' ||
+                                                stApotek == 'SELESAI';
+                                        return Padding(
+                                          padding:
+                                              const EdgeInsets.only(top: 3, bottom: 2),
+                                          child: Wrap(
+                                            spacing: 6,
+                                            runSpacing: 4,
+                                            crossAxisAlignment:
+                                                WrapCrossAlignment.center,
+                                            children: [
+                                              const Icon(Icons.medication_outlined,
+                                                  size: 14, color: Color(0xFF047857)),
+                                              Text(
+                                                'Obat: ${ringkas.join('  |  ')}',
+                                                style: const TextStyle(
+                                                  fontSize: 11.5,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Color(0xFF065F46),
+                                                ),
+                                              ),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(
+                                                    horizontal: 6, vertical: 1.5),
+                                                decoration: BoxDecoration(
+                                                  color: sudahDilayani
+                                                      ? const Color(0xFFDCFCE7)
+                                                      : const Color(0xFFFEF3C7),
+                                                  borderRadius:
+                                                      BorderRadius.circular(4),
+                                                ),
+                                                child: Text(
+                                                  sudahDilayani
+                                                      ? 'Sudah Dilayani Apotek'
+                                                      : 'Menunggu di Apotek',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: sudahDilayani
+                                                        ? const Color(0xFF166534)
+                                                        : const Color(0xFFB45309),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      }
+                                    }
+                                    return const Padding(
+                                      padding: EdgeInsets.only(top: 2),
+                                      child: Text(
+                                        'Obat: Tanpa resep obat',
+                                        style: TextStyle(
+                                            fontSize: 11.5, color: Colors.black54),
+                                      ),
+                                    );
+                                  },
+                                ),
                                 Text(
                                   'Dokter: ${'${k['dokterPemeriksa'] ?? ''}'.trim().isEmpty ? '(Menunggu Dokter)' : k['dokterPemeriksa']}  |  Waktu: ${k['waktuPeriksa'] ?? '-'}  |  ${_normalisasiRencanaRawat(k['rencanaRawat'])}',
                                   style: TextStyle(
@@ -3952,13 +4041,11 @@ class _ObatAutocomplete extends StatefulWidget {
   final List<Map<String, dynamic>> katalog;
   final int? initialId;
   final ValueChanged<Map<String, dynamic>> onPilih;
-  final String label;
   const _ObatAutocomplete({
     super.key,
     required this.katalog,
     this.initialId,
     required this.onPilih,
-    this.label = 'Pilih Obat Formularium Apotek',
   });
 
   @override
@@ -4025,7 +4112,7 @@ class _ObatAutocompleteState extends State<_ObatAutocomplete> {
           controller: _ctrl,
           focusNode: _focus,
           decoration: InputDecoration(
-            labelText: widget.label,
+            labelText: 'Ketik Nama / Kode Obat Formularium Apotek',
             isDense: true,
             border: const OutlineInputBorder(),
             suffixIcon: IconButton(
