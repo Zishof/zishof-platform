@@ -112,3 +112,37 @@ Syarat tambahan yang terbukti: dispatch lewat REST cukup dengan PAT yang punya a
 (`POST /actions/workflows/<file>/dispatches` → HTTP **204**), sedangkan **push file workflow**
 butuh scope `workflow` (dipenuhi dari PC developer).
 
+## 9. Resep cepat dari server VM (`/opt/CodeBaseDesktopDanMobile`)
+
+```bash
+cd /opt/CodeBaseDesktopDanMobile
+TOK=$(sed -nE 's#https://[^:]+:([^@]+)@github.com#\1#p' ~/.git-credentials | head -1)   # scope: repo
+REPO=Zishof/zishof-platform
+
+# (a) bangun + unduh installer .exe
+curl -s -o /dev/null -w "%{http_code}\n" -X POST -H "Authorization: Bearer $TOK" \
+  https://api.github.com/repos/$REPO/actions/workflows/build-windows-variant.yml/dispatches \
+  -d '{"ref":"main","inputs":{"variant":"nahl","version":"1.34.200","build_number":"367","upload_release":"false"}}'
+# tunggu ~8-12 menit, lalu:
+RUN=$(curl -s -H "Authorization: Bearer $TOK" \
+  "https://api.github.com/repos/$REPO/actions/workflows/build-windows-variant.yml/runs?per_page=1" \
+  | python3 -c 'import json,sys;print(json.load(sys.stdin)["workflow_runs"][0]["id"])')
+ART=$(curl -s -H "Authorization: Bearer $TOK" "https://api.github.com/repos/$REPO/actions/runs/$RUN/artifacts" \
+  | python3 -c 'import json,sys;print(json.load(sys.stdin)["artifacts"][0]["id"])')
+curl -sL -H "Authorization: Bearer $TOK" -o installer.zip \
+  "https://api.github.com/repos/$REPO/actions/artifacts/$ART/zip"   # berisi *.exe
+
+# (b) bangun .apk langsung di VM ini (tanpa CI)
+cd apps/ebisnis && ANDROID_HOME=/opt/android-sdk flutter build apk --release \
+  --flavor nahl -t lib/main_nahl.dart --dart-define=EBISNIS_VARIANT=nahl
+
+# (c) publish ke GitHub Release (PAT scope repo bisa create release + upload asset)
+curl -s -X POST -H "Authorization: Bearer $TOK" https://api.github.com/repos/$REPO/releases \
+  -d '{"tag_name":"v1.34.200-nahl","name":"POS nahl 1.34.200","body":"Installer Windows + APK"}'
+# lalu: PUT https://uploads.github.com/repos/$REPO/releases/<id>/assets?name=<file> --data-binary @<file>
+```
+
+Untuk `.exe`, cara (c) tidak perlu manual: set `upload_release=true` saat dispatch — workflow
+membuat tag `v<version>-<variant>` dan mengunggah `.exe` sendiri.
+
+
