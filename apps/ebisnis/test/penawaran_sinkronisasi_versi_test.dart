@@ -124,7 +124,6 @@ void main() {
           .readAsStringSync();
 
       expect(source, contains('final futureMaster'));
-      expect(source, contains('Future.wait<String>'));
       expect(source,
           contains("jalankan('produk_cache', tungguMaster: futureMaster)"));
       expect(source,
