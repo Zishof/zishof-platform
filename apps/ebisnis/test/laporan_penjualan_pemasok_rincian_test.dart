@@ -35,6 +35,6 @@ void main() {
     expect(source, contains(".aksi('laporan_pdf'"));
     expect(
         source, contains('final bytes = buildLaporanDetailXlsx(kolom, baris,'));
-    expect(source, contains('FilePicker.platform.saveFile'));
+    expect(source, contains('SimpanBerkasHelper.simpanBytes'));
   });
 }
