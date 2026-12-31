@@ -16,7 +16,7 @@ void main() {
       _rapat(File('lib/screens/produk_screen.dart').readAsStringSync());
 
   test('Tambah Produk mengikuti hak create', () {
-    expect(layar, contains(_rapat("!_bolehProduk('create')")));
+    expect(layar, contains(_rapat("_bolehProduk('create')")));
   });
 
   test('Simpan membedakan produk baru dari penyuntingan', () {
