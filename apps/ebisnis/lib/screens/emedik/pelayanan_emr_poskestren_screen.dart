@@ -348,6 +348,43 @@ class _PelayananEmrPoskestrenScreenState
     return parts.join('  •  ');
   }
 
+  Future<void> _segarkanKatalogObatBilaKosong() async {
+    if (_katalogObat.isNotEmpty) return;
+    try {
+      final fresh = await ApiClient.instance
+          .aksi('apotik_item_cari', const {'page_size': 500})
+          .timeout(const Duration(seconds: 6));
+      final raw = fresh['data'];
+      if (raw is List && raw.isNotEmpty) {
+        setStateIfMounted(() {
+          _katalogObat = raw
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        });
+      }
+    } catch (_) {}
+  }
+
+  Map<String, dynamic>? _cariProfilPasienLengkap({
+    Object? pasienId,
+    String? noRm,
+  }) {
+    final targetId = (pasienId is num)
+        ? pasienId.toInt()
+        : int.tryParse('${pasienId ?? ''}'.trim());
+    final targetRm = (noRm ?? '').trim();
+    for (final p in _daftarPasien) {
+      final pid = (p['id'] as num?)?.toInt();
+      final prm = '${p['noRm'] ?? ''}'.trim();
+      if ((targetId != null && pid == targetId) ||
+          (targetRm.isNotEmpty && prm == targetRm)) {
+        return p;
+      }
+    }
+    return null;
+  }
+
   Future<void> _segarkanDaftarPasienBilaTerpotong() async {
     if (_daftarPasien.length <= 200) {
       try {
@@ -911,7 +948,10 @@ class _PelayananEmrPoskestrenScreenState
     Map<String, dynamic>? pasienPrefill,
     Map<String, dynamic>? dariPendaftaran,
   }) async {
-    await _segarkanDaftarPasienBilaTerpotong();
+    await Future.wait([
+      _segarkanDaftarPasienBilaTerpotong(),
+      _segarkanKatalogObatBilaKosong(),
+    ]);
 
     Map<String, dynamic>? pasienTerpilih = pasienPrefill;
     if (pasienTerpilih == null && dariPendaftaran != null) {
@@ -993,12 +1033,115 @@ class _PelayananEmrPoskestrenScreenState
         if (r is Map) Map<String, dynamic>.from(r),
     ];
     Map<String, dynamic>? obatDipilih;
+    String teksObatKetik = '';
     int autoResetEpoch = 0;
     final qtyObatCtrl = TextEditingController(text: '10');
     final aturanPakaiCtrl = TextEditingController(text: '3x1 sesudah makan');
     bool modeRacikanManual = false;
     final namaRacikanCtrl = TextEditingController();
     final satuanRacikanCtrl = TextEditingController(text: 'Bungkus');
+
+    Map<String, dynamic>? resolusiObatDariKetikan(String ketikan) {
+      final q = ketikan.trim().toLowerCase();
+      if (q.isEmpty) return null;
+      for (final o in _katalogObat) {
+        final kd = '${o['kode'] ?? ''}'.trim().toLowerCase();
+        final bc = '${o['barcode'] ?? ''}'.trim().toLowerCase();
+        final nm = '${o['nama'] ?? ''}'.trim().toLowerCase();
+        final labelPenuh =
+            '${o['kode'] ?? o['barcode'] ?? ''} — ${o['nama'] ?? '-'} (Stok: ${o['stok'] ?? 0})'
+                .toLowerCase();
+        if (q == nm || q == kd || q == bc || q == labelPenuh) return o;
+      }
+      final awalan = _katalogObat.where((o) {
+        final nm = '${o['nama'] ?? ''}'.trim().toLowerCase();
+        final kd = '${o['kode'] ?? ''}'.trim().toLowerCase();
+        return nm.startsWith(q) || kd == q;
+      }).toList();
+      if (awalan.isNotEmpty) return awalan.first;
+      final mengandung = _katalogObat.where((o) {
+        final gab = '${o['kode'] ?? ''} ${o['barcode'] ?? ''} ${o['nama'] ?? ''}'
+            .toLowerCase();
+        return gab.contains(q);
+      }).toList();
+      if (mengandung.isNotEmpty) return mengandung.first;
+      return null;
+    }
+
+    bool tambahkanObatJadiKeResep(
+      BuildContext dialogCtx,
+      void Function(VoidCallback) setModalState, {
+      bool izinkanKetikManual = false,
+      bool tampilkanPeringatanKosong = true,
+    }) {
+      var kandidat = obatDipilih ?? resolusiObatDariKetikan(teksObatKetik);
+      if (kandidat == null &&
+          izinkanKetikManual &&
+          teksObatKetik.trim().isNotEmpty) {
+        kandidat = <String, dynamic>{
+          'kode': 'OBAT',
+          'nama': teksObatKetik.trim().toUpperCase(),
+          'satuan': 'Tab',
+        };
+      }
+      if (kandidat == null) {
+        if (tampilkanPeringatanKosong) {
+          ScaffoldMessenger.of(dialogCtx).showSnackBar(
+            const SnackBar(
+              content:
+                  Text('Ketik dan pilih obat dari daftar terlebih dahulu.'),
+            ),
+          );
+        }
+        return false;
+      }
+      final namaObatBaru = '${kandidat['nama'] ?? ''}'.trim();
+      if (namaObatBaru.isEmpty) return false;
+      final alergiTeks =
+          '${pasienTerpilih?['alergi'] ?? pasienTerpilih?['alergiCatatan'] ?? ''}'
+              .trim()
+              .toLowerCase();
+      if (alergiTeks.isNotEmpty && alergiTeks != '-') {
+        final tokenAlergi = alergiTeks
+            .split(RegExp(r'[,;/\s]+'))
+            .where((t) => t.trim().length >= 4)
+            .toList();
+        final obatLow = namaObatBaru.toLowerCase();
+        final cocokAlergi =
+            tokenAlergi.where((t) => obatLow.contains(t)).toList();
+        if (cocokAlergi.isNotEmpty) {
+          ScaffoldMessenger.of(dialogCtx).showSnackBar(
+            SnackBar(
+              backgroundColor: const Color(0xFFDC2626),
+              content: Text(
+                'PERINGATAN KESELAMATAN PASIEN: Pasien tercatat alergi "${pasienTerpilih?['alergi'] ?? pasienTerpilih?['alergiCatatan']}". Periksa kembali pemberian $namaObatBaru!',
+              ),
+            ),
+          );
+        }
+      }
+      final qty = double.tryParse(qtyObatCtrl.text.trim()) ?? 1;
+      final satRaw =
+          '${kandidat['satuanKemasan'] ?? kandidat['satuan'] ?? 'Tab'}'.trim();
+      setModalState(() {
+        resepItems.add({
+          if (kandidat!['id'] != null) 'item_medis_id': kandidat['id'],
+          'kode': '${kandidat['barcode'] ?? kandidat['kode'] ?? ''}'
+                  .trim()
+                  .isEmpty
+              ? '${kandidat['kode'] ?? 'OBAT'}'
+              : '${kandidat['barcode'] ?? kandidat['kode'] ?? ''}',
+          'namaObat': namaObatBaru,
+          'satuan': satRaw.isEmpty ? 'Tab' : satRaw,
+          'qty': qty,
+          'aturanPakai': aturanPakaiCtrl.text.trim(),
+        });
+        obatDipilih = null;
+        teksObatKetik = '';
+        autoResetEpoch++;
+      });
+      return true;
+    }
 
     if (!mounted) return;
     final simpan = await showDialog<bool>(
@@ -1722,7 +1865,7 @@ class _PelayananEmrPoskestrenScreenState
                         ),
                       ],
                     )
-                  else if (_katalogObat.isNotEmpty)
+                  else
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1732,7 +1875,20 @@ class _PelayananEmrPoskestrenScreenState
                             key: ValueKey('obat-ac-$autoResetEpoch'),
                             katalog: _katalogObat,
                             initialId: null,
-                            onPilih: (o) => setModal(() => obatDipilih = o),
+                            onPilih: (o) => setModal(() {
+                              obatDipilih = o;
+                              teksObatKetik = '${o['nama'] ?? ''}';
+                            }),
+                            onTeksBerubah: (teks) {
+                              teksObatKetik = teks;
+                              if (obatDipilih != null) {
+                                final nm = '${obatDipilih!['nama'] ?? ''}'
+                                    .toLowerCase();
+                                if (!teks.toLowerCase().contains(nm)) {
+                                  obatDipilih = null;
+                                }
+                              }
+                            },
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -1762,62 +1918,11 @@ class _PelayananEmrPoskestrenScreenState
                         ),
                         const SizedBox(width: 8),
                         FilledButton.tonalIcon(
-                          onPressed: () {
-                            if (obatDipilih == null) {
-                              ScaffoldMessenger.of(ctx).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                      'Ketik dan pilih obat dari daftar terlebih dahulu.'),
-                                ),
-                              );
-                              return;
-                            }
-                            final namaObatBaru = '${obatDipilih!['nama'] ?? ''}';
-                            final alergiTeks =
-                                '${pasienTerpilih?['alergi'] ?? pasienTerpilih?['alergiCatatan'] ?? ''}'
-                                    .trim()
-                                    .toLowerCase();
-                            if (alergiTeks.isNotEmpty && alergiTeks != '-') {
-                              final tokenAlergi = alergiTeks
-                                  .split(RegExp(r'[,;/\s]+'))
-                                  .where((t) => t.trim().length >= 4)
-                                  .toList();
-                              final obatLow = namaObatBaru.toLowerCase();
-                              final cocokAlergi = tokenAlergi
-                                  .where((t) => obatLow.contains(t))
-                                  .toList();
-                              if (cocokAlergi.isNotEmpty) {
-                                ScaffoldMessenger.of(ctx).showSnackBar(
-                                  SnackBar(
-                                    backgroundColor: const Color(0xFFDC2626),
-                                    content: Text(
-                                      'PERINGATAN KESELAMATAN PASIEN: Pasien tercatat alergi "${pasienTerpilih?['alergi'] ?? pasienTerpilih?['alergiCatatan']}". Periksa kembali pemberian $namaObatBaru!',
-                                    ),
-                                  ),
-                                );
-                              }
-                            }
-                            final qty =
-                                double.tryParse(qtyObatCtrl.text.trim()) ?? 1;
-                            setModal(() {
-                              resepItems.add({
-                                'item_medis_id': obatDipilih!['id'],
-                                'kode':
-                                    '${obatDipilih!['barcode'] ?? obatDipilih!['kode'] ?? ''}',
-                                'namaObat': namaObatBaru,
-                                'satuan':
-                                    '${obatDipilih!['satuanKemasan'] ?? obatDipilih!['satuan'] ?? 'Tab'}'
-                                            .trim()
-                                            .isEmpty
-                                        ? 'Tab'
-                                        : '${obatDipilih!['satuanKemasan'] ?? obatDipilih!['satuan'] ?? 'Tab'}',
-                                'qty': qty,
-                                'aturanPakai': aturanPakaiCtrl.text.trim(),
-                              });
-                              obatDipilih = null;
-                              autoResetEpoch++;
-                            });
-                          },
+                          onPressed: () => tambahkanObatJadiKeResep(
+                            ctx,
+                            setModal,
+                            izinkanKetikManual: true,
+                          ),
                           icon: const Icon(Icons.add, size: 17),
                           label: const Text('Tambah'),
                         ),
@@ -1879,6 +1984,36 @@ class _PelayananEmrPoskestrenScreenState
                             Text('Pilih diagnosa penyakit standar Kemenkes.')),
                   );
                   return;
+                }
+                // Auto-commit obat yang sedang diketik/dipilih di kotak resep
+                // bila dokter/petugas langsung menekan "Simpan EMR" sebelum
+                // sempat menekan tombol "+ Tambah" (kasus nyata video Bu Yanu).
+                if (modeRacikanManual &&
+                    namaRacikanCtrl.text.trim().isNotEmpty) {
+                  final nm = namaRacikanCtrl.text.trim();
+                  final qty = double.tryParse(qtyObatCtrl.text.trim()) ?? 10;
+                  setModal(() {
+                    resepItems.add({
+                      'kode': 'RACIKAN',
+                      'namaObat': nm.toUpperCase().startsWith('RACIK')
+                          ? nm
+                          : 'RACIKAN: $nm',
+                      'satuan': satuanRacikanCtrl.text.trim().isEmpty
+                          ? 'Bungkus'
+                          : satuanRacikanCtrl.text.trim(),
+                      'qty': qty,
+                      'aturanPakai': aturanPakaiCtrl.text.trim(),
+                    });
+                    namaRacikanCtrl.clear();
+                  });
+                } else if (!modeRacikanManual &&
+                    (obatDipilih != null || teksObatKetik.trim().isNotEmpty)) {
+                  tambahkanObatJadiKeResep(
+                    ctx,
+                    setModal,
+                    izinkanKetikManual: true,
+                    tampilkanPeringatanKosong: false,
+                  );
                 }
                 Navigator.pop(ctx, true);
               },
@@ -2312,6 +2447,47 @@ class _PelayananEmrPoskestrenScreenState
     final kodeJenis =
         jenis == 'SR' ? 'PKS-SR' : (jenis == 'SIS' ? 'PKS-SIS' : 'PKS-SKS');
     final romawiNow = romawiBulan[(DateTime.now().month - 1).clamp(0, 11)];
+    final profilPasien = _cariProfilPasienLengkap(
+      pasienId: kunjungan!['pasienId'] ?? kunjungan!['pasienLinkId'],
+      noRm: '${kunjungan!['noRm'] ?? ''}',
+    );
+    final pasienNested = kunjungan!['pasien'] is Map
+        ? Map<String, dynamic>.from(kunjungan!['pasien'] as Map)
+        : null;
+    String pilihNonKosong(List<Object?> kandidat) {
+      for (final v in kandidat) {
+        final s = '${v ?? ''}'.trim();
+        if (s.isNotEmpty && s != 'null' && s != '-') return s;
+      }
+      return '';
+    }
+
+    final tglLahirEfektif = pilihNonKosong([
+      kunjungan!['tanggalLahir'],
+      kunjungan!['tanggal_lahir'],
+      pasienNested?['tanggalLahir'],
+      profilPasien?['tanggalLahir'],
+    ]);
+    final nikEfektif = pilihNonKosong([
+      kunjungan!['nik'],
+      pasienNested?['nik'],
+      profilPasien?['nik'],
+    ]);
+    final genderEfektif = pilihNonKosong([
+      kunjungan!['gender'],
+      kunjungan!['jenisKelamin'],
+      pasienNested?['gender'],
+      profilPasien?['gender'],
+      'L',
+    ]);
+    final alamatEfektif = pilihNonKosong([
+      kunjungan!['alamat'],
+      pasienNested?['alamat'],
+      profilPasien?['alamat'],
+      kunjungan!['ghurfah'],
+      profilPasien?['ghurfah'],
+    ]);
+
     final rowLokal = <String, dynamic>{
       'id': idLokal,
       'nomorSurat': '001/$kodeJenis/$romawiNow/${DateTime.now().year}',
@@ -2323,11 +2499,12 @@ class _PelayananEmrPoskestrenScreenState
       'namaPasien': kunjungan!['namaPasien'],
       'kategoriPasien': kunjungan!['kategoriPasien'],
       'nis': kunjungan!['nis'],
-      'gender': kunjungan!['gender'],
-      'tanggalLahir': kunjungan!['tanggalLahir'],
+      'nik': nikEfektif,
+      'gender': genderEfektif,
+      'tanggalLahir': tglLahirEfektif,
       'unitDivisi': kunjungan!['unitDivisi'],
       'ghurfah': kunjungan!['ghurfah'],
-      'alamat': kunjungan!['alamat'],
+      'alamat': alamatEfektif,
       'tanggalSurat': DateFormat('yyyy-MM-dd').format(DateTime.now()),
       'tanggalMulai': mulaiCtrl.text.trim(),
       'tanggalSelesai': selesaiIso,
@@ -2355,9 +2532,19 @@ class _PelayananEmrPoskestrenScreenState
         idLokal: idLokal,
         entitas: 'emedik_surat',
       );
+      final dataServer = res['data'] is Map
+          ? Map<String, dynamic>.from(res['data'] as Map)
+          : const <String, dynamic>{};
       final suratCetak = <String, dynamic>{
         ...rowLokal,
+        ...dataServer,
         if (res['nomorSurat'] != null) 'nomorSurat': res['nomorSurat'],
+        if ('${dataServer['tanggalLahir'] ?? ''}'.trim().isEmpty &&
+            tglLahirEfektif.isNotEmpty)
+          'tanggalLahir': tglLahirEfektif,
+        if ('${dataServer['nik'] ?? ''}'.trim().isEmpty &&
+            nikEfektif.isNotEmpty)
+          'nik': nikEfektif,
       };
       setStateIfMounted(() => _tab.index = 2);
       await _muatSemua();
@@ -3064,6 +3251,20 @@ class _PelayananEmrPoskestrenScreenState
                               _chipBadge(
                                 'ID: ${k['nis']}',
                                 Colors.blueGrey,
+                              ),
+                            if ('${k['nik'] ?? (k['pasien'] is Map ? k['pasien']['nik'] : null) ?? _cariProfilPasienLengkap(pasienId: k['pasienId'], noRm: '${k['noRm'] ?? ''}')?['nik'] ?? ''}'
+                                .trim()
+                                .isNotEmpty)
+                              _chipBadge(
+                                'NIK: ${k['nik'] ?? (k['pasien'] is Map ? k['pasien']['nik'] : null) ?? _cariProfilPasienLengkap(pasienId: k['pasienId'], noRm: '${k['noRm'] ?? ''}')?['nik']}',
+                                const Color(0xFF0369A1),
+                              ),
+                            if ('${k['tanggalLahir'] ?? (k['pasien'] is Map ? k['pasien']['tanggalLahir'] : null) ?? _cariProfilPasienLengkap(pasienId: k['pasienId'], noRm: '${k['noRm'] ?? ''}')?['tanggalLahir'] ?? ''}'
+                                .trim()
+                                .isNotEmpty)
+                              _chipBadge(
+                                'Lahir: ${k['tanggalLahir'] ?? (k['pasien'] is Map ? k['pasien']['tanggalLahir'] : null) ?? _cariProfilPasienLengkap(pasienId: k['pasienId'], noRm: '${k['noRm'] ?? ''}')?['tanggalLahir']}',
+                                const Color(0xFF6D28D9),
                               ),
                             if ('${k['ghurfah'] ?? ''}'.trim().isNotEmpty)
                               _chipBadge(
@@ -4041,11 +4242,13 @@ class _ObatAutocomplete extends StatefulWidget {
   final List<Map<String, dynamic>> katalog;
   final int? initialId;
   final ValueChanged<Map<String, dynamic>> onPilih;
+  final ValueChanged<String>? onTeksBerubah;
   const _ObatAutocomplete({
     super.key,
     required this.katalog,
     this.initialId,
     required this.onPilih,
+    this.onTeksBerubah,
   });
 
   @override
@@ -4056,10 +4259,25 @@ class _ObatAutocompleteState extends State<_ObatAutocomplete> {
   final TextEditingController _ctrl = TextEditingController();
   final FocusNode _focus = FocusNode();
   final ValueNotifier<bool> _tampil = ValueNotifier<bool>(false);
+  Timer? _debounceServer;
+  bool _sedangCariServer = false;
   List<Map<String, dynamic>> _saran = [];
+  List<Map<String, dynamic>> _tambahanServer = [];
 
   String _label(Map<String, dynamic> o) =>
       '${o['kode'] ?? o['barcode'] ?? ''} — ${o['nama'] ?? '-'} (Stok: ${o['stok'] ?? 0})';
+
+  List<Map<String, dynamic>> get _gabunganKatalog {
+    if (_tambahanServer.isEmpty) return widget.katalog;
+    final map = <String, Map<String, dynamic>>{};
+    for (final o in widget.katalog) {
+      map['${o['id'] ?? o['kode'] ?? o['nama']}'] = o;
+    }
+    for (final o in _tambahanServer) {
+      map['${o['id'] ?? o['kode'] ?? o['nama']}'] = o;
+    }
+    return map.values.toList();
+  }
 
   @override
   void initState() {
@@ -4071,34 +4289,80 @@ class _ObatAutocompleteState extends State<_ObatAutocomplete> {
         break;
       }
     }
+    if (widget.katalog.isEmpty) {
+      _cariDiServer('');
+    }
   }
 
   @override
   void dispose() {
+    _debounceServer?.cancel();
     _ctrl.dispose();
     _focus.dispose();
     _tampil.dispose();
     super.dispose();
   }
 
-  void _filter(String q) {
+  Future<void> _cariDiServer(String keyword) async {
+    if (!mounted) return;
+    setState(() => _sedangCariServer = true);
+    try {
+      final res = await ApiClient.instance.aksi(
+        'apotik_item_cari',
+        {
+          if (keyword.trim().isNotEmpty) 'keyword': keyword.trim(),
+          'page_size': 100,
+        },
+      ).timeout(const Duration(seconds: 5));
+      final raw = res['data'];
+      if (!mounted) return;
+      if (raw is List && raw.isNotEmpty) {
+        _tambahanServer = raw
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _terapkanFilterLokal(_ctrl.text);
+      }
+    } catch (_) {
+      // Tetap aman saat offline penuh.
+    } finally {
+      if (mounted) setState(() => _sedangCariServer = false);
+    }
+  }
+
+  void _terapkanFilterLokal(String q) {
     final k = q.trim().toLowerCase();
+    final sumber = _gabunganKatalog;
     if (k.isEmpty) {
-      _saran = widget.katalog;
+      _saran = sumber;
     } else {
-      _saran = widget.katalog
+      _saran = sumber
           .where((o) =>
-              '${o['kode'] ?? ''} ${o['barcode'] ?? ''} ${o['nama'] ?? ''}'
+              '${o['kode'] ?? ''} ${o['barcode'] ?? ''} ${o['nama'] ?? ''} ${o['kandungan'] ?? ''}'
                   .toLowerCase()
                   .contains(k))
           .toList();
     }
     _tampil.value = _saran.isNotEmpty;
+    if (mounted) setState(() {});
+  }
+
+  void _filter(String q) {
+    widget.onTeksBerubah?.call(q);
+    _terapkanFilterLokal(q);
+    if (_saran.isEmpty || _gabunganKatalog.isEmpty) {
+      _debounceServer?.cancel();
+      _debounceServer = Timer(
+        const Duration(milliseconds: 220),
+        () => _cariDiServer(q),
+      );
+    }
   }
 
   void _pilih(Map<String, dynamic> o) {
     _ctrl.text = _label(o);
     _tampil.value = false;
+    widget.onTeksBerubah?.call('${o['nama'] ?? ''}');
     widget.onPilih(o);
   }
 
@@ -4113,15 +4377,41 @@ class _ObatAutocompleteState extends State<_ObatAutocomplete> {
           focusNode: _focus,
           decoration: InputDecoration(
             labelText: 'Ketik Nama / Kode Obat Formularium Apotek',
+            hintText: 'Contoh: paracetamol, ibuprofen, cetirizine...',
             isDense: true,
             border: const OutlineInputBorder(),
-            suffixIcon: IconButton(
-              icon: const Icon(Icons.search, size: 18),
-              onPressed: () => _focus.requestFocus(),
-            ),
+            suffixIcon: _sedangCariServer
+                ? const Padding(
+                    padding: EdgeInsets.all(10),
+                    child: SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : IconButton(
+                    tooltip: 'Cari Obat di Formularium Apotek',
+                    icon: const Icon(Icons.search, size: 18),
+                    onPressed: () {
+                      _focus.requestFocus();
+                      _terapkanFilterLokal(_ctrl.text);
+                      if (_saran.isEmpty) {
+                        _cariDiServer(_ctrl.text);
+                      } else {
+                        _tampil.value = true;
+                      }
+                    },
+                  ),
           ),
           onChanged: _filter,
-          onTap: () => _tampil.value = _saran.isNotEmpty,
+          onTap: () {
+            if (_gabunganKatalog.isEmpty) {
+              _cariDiServer(_ctrl.text);
+            } else {
+              _terapkanFilterLokal(_ctrl.text);
+              _tampil.value = _saran.isNotEmpty;
+            }
+          },
           onSubmitted: (_) {
             if (_saran.isNotEmpty) _pilih(_saran.first);
           },
@@ -4129,13 +4419,22 @@ class _ObatAutocompleteState extends State<_ObatAutocomplete> {
         ValueListenableBuilder<bool>(
           valueListenable: _tampil,
           builder: (context, tampil, _) {
-            if (!tampil) return const SizedBox.shrink();
+            if (!tampil || _saran.isEmpty) return const SizedBox.shrink();
             final terbatas = _saran.length > 8 ? 8 : _saran.length;
             return Container(
-              constraints: const BoxConstraints(maxHeight: 180),
+              margin: const EdgeInsets.only(top: 2),
+              constraints: const BoxConstraints(maxHeight: 190),
               decoration: BoxDecoration(
-                border: Border.all(color: Theme.of(context).dividerColor),
-                borderRadius: BorderRadius.circular(4),
+                color: Theme.of(context).cardColor,
+                border: Border.all(color: const Color(0xFF047857)),
+                borderRadius: BorderRadius.circular(6),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.08),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
               ),
               child: ListView.builder(
                 shrinkWrap: true,
@@ -4144,7 +4443,15 @@ class _ObatAutocompleteState extends State<_ObatAutocomplete> {
                   final o = _saran[i];
                   return ListTile(
                     dense: true,
-                    title: Text(_label(o), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    leading: const Icon(Icons.medication_outlined,
+                        size: 17, color: Color(0xFF047857)),
+                    title: Text(
+                      _label(o),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w600),
+                    ),
                     onTap: () => _pilih(o),
                   );
                 },

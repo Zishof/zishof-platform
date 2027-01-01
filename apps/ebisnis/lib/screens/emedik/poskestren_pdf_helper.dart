@@ -46,6 +46,17 @@ class PoskestrenPdfHelper {
     }
   }
 
+  static String _formatTanggalLahirSurat(dynamic v) {
+    final raw = '${v ?? ''}'.trim();
+    if (raw.isEmpty || raw == 'null' || raw == '-') return '-';
+    try {
+      final dt = DateTime.parse(raw.length >= 10 ? raw.substring(0, 10) : raw);
+      return DateFormat('dd MMMM yyyy', 'id_ID').format(dt);
+    } catch (_) {
+      return raw;
+    }
+  }
+
   static pw.Widget _kopPoskestren({String? lokasiCabang}) {
     final judulCabang = (lokasiCabang ?? '').trim().isEmpty
         ? 'POSKESTREN AL-BAHJAH BOGOR'
@@ -163,7 +174,9 @@ class PoskestrenPdfHelper {
     final nomor = _teks(s['nomorSurat'] ?? s['nomor_surat'], defaultNomor);
     final nama = _teks(s['namaPasien'] ?? s['nama_pasien'] ?? s['nama']);
     final noRm = _teks(s['noRm'] ?? s['no_rm']);
-    final tglLahir = _teks(s['tanggalLahir'] ?? s['tanggal_lahir']);
+    final nik = _teks(s['nik'], '');
+    final tglLahir = _formatTanggalLahirSurat(
+        s['tanggalLahir'] ?? s['tanggal_lahir']);
     final genderRaw =
         _teks(s['gender'] ?? s['jenis_kelamin'], 'L').toUpperCase();
     final jk = genderRaw.startsWith('P') || genderRaw.contains('PEREMPUAN')
@@ -249,6 +262,8 @@ class PoskestrenPdfHelper {
               children: [
                 _barisIdentitas('No. Rekam Medis', noRm, boldNilai: true),
                 _barisIdentitas('Nama', nama, boldNilai: true),
+                if (nik.isNotEmpty && nik != '-')
+                  _barisIdentitas('NIK', nik),
                 _barisIdentitas('Tanggal Lahir', tglLahir),
                 _barisIdentitas('Jenis Kelamin', jk),
                 _barisIdentitas('Divisi', divisi),
@@ -396,7 +411,9 @@ class PoskestrenPdfHelper {
     final poli = _teks(s['poliTujuan'] ?? s['poli_tujuan'], '');
     final nama = _teks(s['namaPasien'] ?? s['nama_pasien'] ?? s['nama']);
     final noRm = _teks(s['noRm'] ?? s['no_rm']);
-    final tglLahir = _teks(s['tanggalLahir'] ?? s['tanggal_lahir']);
+    final nik = _teks(s['nik'], '');
+    final tglLahir = _formatTanggalLahirSurat(
+        s['tanggalLahir'] ?? s['tanggal_lahir']);
     final genderRaw =
         _teks(s['gender'] ?? s['jenis_kelamin'], 'L').toUpperCase();
     final jk = genderRaw.startsWith('P') || genderRaw.contains('PEREMPUAN')
@@ -484,6 +501,8 @@ class PoskestrenPdfHelper {
               children: [
                 _barisIdentitas('No. Rekam Medis', noRm, boldNilai: true),
                 _barisIdentitas('Nama', nama, boldNilai: true),
+                if (nik.isNotEmpty && nik != '-')
+                  _barisIdentitas('NIK', nik),
                 _barisIdentitas('Tanggal Lahir', tglLahir),
                 _barisIdentitas('Jenis Kelamin', jk),
                 _barisIdentitas('Devisi', divisi),
@@ -640,9 +659,6 @@ class PoskestrenPdfHelper {
     final nama = _teks(pasien['nama'] ?? pasien['namaPasien']);
     final kategori =
         _teks(pasien['kategori'] ?? pasien['kategoriMember'], 'SANTRI');
-    final nisNik =
-        _teks(pasien['nis'] ?? pasien['nomorIdentitas'] ?? pasien['nik']);
-    final kodeBordir = _teks(pasien['kodeBordir'], '');
     final unit = _teks(pasien['unitDivisi'] ?? pasien['unitPendidikan']);
     final ghurfah = _teks(pasien['ghurfah'] ?? pasien['kamar']);
     final wali = _teks(pasien['namaWali']);
@@ -680,8 +696,19 @@ class PoskestrenPdfHelper {
                       _barisIdentitas('Nomor Rekam Medis', noRm,
                           boldNilai: true),
                       _barisIdentitas('Nama Lengkap', nama, boldNilai: true),
-                      _barisIdentitas('Kategori / NIS-NIK',
-                          '$kategori  |  $nisNik${kodeBordir.isNotEmpty && kodeBordir != '-' ? '  |  Bordir: $kodeBordir' : ''}'),
+                      _barisIdentitas(
+                          'Kategori / ID / NIK',
+                          [
+                            kategori,
+                            if ('${pasien['nis'] ?? ''}'.trim().isNotEmpty)
+                              'ID: ${pasien['nis']}',
+                            if ('${pasien['nik'] ?? ''}'.trim().isNotEmpty)
+                              'NIK: ${pasien['nik']}',
+                            if ('${pasien['tanggalLahir'] ?? ''}'
+                                .trim()
+                                .isNotEmpty)
+                              'Lahir: ${_formatTanggalLahirSurat(pasien['tanggalLahir'])}',
+                          ].join('  |  ')),
                       _barisIdentitas('Unit / Divisi', unit),
                       _barisIdentitas('Ghurfah / Kamar', ghurfah),
                       _barisIdentitas('Wali / Kontak', '$wali ($hpWali)'),

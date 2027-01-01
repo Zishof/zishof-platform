@@ -661,6 +661,7 @@ class _MemberPasienPoskestrenScreenState
         'No. RM',
         'Kategori',
         'NIS / NIP',
+        'NIK (KTP / KK)',
         'Nama Lengkap',
         'Gender',
         'Tanggal Lahir',
@@ -674,6 +675,7 @@ class _MemberPasienPoskestrenScreenState
                 '${p['noRm'] ?? ''}',
                 '${p['kategori'] ?? ''}',
                 '${p['nis'] ?? ''}',
+                '${p['nik'] ?? ''}',
                 '${p['nama'] ?? ''}',
                 '${p['gender'] ?? ''}',
                 '${p['tanggalLahir'] ?? ''}',
@@ -754,7 +756,7 @@ class _MemberPasienPoskestrenScreenState
                   decoration: InputDecoration(
                     prefixIcon: const Icon(Icons.search),
                     hintText:
-                        'Cari No. RM, Nama Santri/Pejuang, NIS, Kode Bordir (BG.B.1-... / 11878), Ghurfah, atau Wali...',
+                        'Cari No. RM, Nama Santri/Pejuang, NIS, NIK Santri (16 digit), Tanggal Lahir, Ghurfah, atau Wali...',
                     isDense: true,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(10),
@@ -931,7 +933,8 @@ class _MemberPasienPoskestrenScreenState
         final noRm = '${p['noRm'] ?? '-'}';
         final nama = '${p['nama'] ?? '-'}';
         final nis = '${p['nis'] ?? ''}'.trim();
-        final kodeBordir = '${p['kodeBordir'] ?? ''}'.trim();
+        final nik = '${p['nik'] ?? ''}'.trim();
+        final tglLahir = '${p['tanggalLahir'] ?? ''}'.trim();
         final unit = '${p['unitDivisi'] ?? '-'}';
         final ghurfah = '${p['ghurfah'] ?? ''}'.trim();
         final wali = '${p['namaWali'] ?? ''}'.trim();
@@ -988,19 +991,19 @@ class _MemberPasienPoskestrenScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Flexible(
-                          child: Text(
-                            nama,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 14,
-                            ),
+                        Text(
+                          nama,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
                           ),
                         ),
-                        if (nis.isNotEmpty) ...[
-                          const SizedBox(width: 8),
+                        if (nis.isNotEmpty)
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 6, vertical: 2),
@@ -1014,27 +1017,45 @@ class _MemberPasienPoskestrenScreenState
                                   fontSize: 11, fontWeight: FontWeight.w600),
                             ),
                           ),
-                        ],
-                        if (kodeBordir.isNotEmpty) ...[
-                          const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: (nik.isNotEmpty
+                                    ? const Color(0xFF0284C7)
+                                    : Colors.grey)
+                                .withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: SelectableText(
+                            'NIK: ${nik.isEmpty ? '-' : nik}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: nik.isNotEmpty
+                                  ? const Color(0xFF0369A1)
+                                  : Colors.black54,
+                            ),
+                          ),
+                        ),
+                        if (tglLahir.isNotEmpty && tglLahir != '-')
                           Container(
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: const Color(0xFF0284C7)
-                                  .withValues(alpha: 0.12),
+                              color: const Color(0xFF7C3AED)
+                                  .withValues(alpha: 0.10),
                               borderRadius: BorderRadius.circular(5),
                             ),
                             child: Text(
-                              'Bordir: $kodeBordir',
+                              'Tgl Lahir: $tglLahir',
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
-                                color: Color(0xFF0369A1),
+                                color: Color(0xFF6D28D9),
                               ),
                             ),
                           ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 3),

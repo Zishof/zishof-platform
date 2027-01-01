@@ -1956,13 +1956,70 @@ class _TabTransaksiPerKasirState extends State<_TabTransaksiPerKasir>
   int get _totalHalaman =>
       _data.isEmpty ? 1 : ((_data.length + _pageSize - 1) ~/ _pageSize);
 
+  /// Menghitung rekapan gabungan seluruh kasir pada periode terpilih yang
+  /// dikelompokkan per metode pembayaran (contoh: Saldo Santri - SMAIQu,
+  /// Saldo Santri - SMPIQu, Tunai, Transfer, Piutang Divisi, dst.).
+  List<Map<String, dynamic>> get _rekapMetodeGabunganSemuaKasir {
+    final peta = <String, Map<String, dynamic>>{};
+    for (final kasir in _data) {
+      final daftar = ((kasir['metodePembayaran'] as List?) ?? const [])
+          .whereType<Map>();
+      for (final m in daftar) {
+        final nama = '${m['nama'] ?? '-'}'.trim();
+        final kunci = nama.isEmpty ? '-' : nama;
+        final jml = (m['jumlahTransaksi'] as num?)?.toInt() ?? 0;
+        final tot = (m['total'] as num?)?.toDouble() ?? 0;
+        final cur = peta[kunci];
+        if (cur == null) {
+          peta[kunci] = <String, dynamic>{
+            'nama': kunci,
+            'jumlahTransaksi': jml,
+            'total': tot,
+          };
+        } else {
+          cur['jumlahTransaksi'] = (cur['jumlahTransaksi'] as int) + jml;
+          cur['total'] = (cur['total'] as double) + tot;
+        }
+      }
+    }
+    final hasil = peta.values.toList()
+      ..sort((a, b) => '${a['nama']}'
+          .toLowerCase()
+          .compareTo('${b['nama']}'.toLowerCase()));
+    return hasil;
+  }
+
+  Map<String, double> get _rekapTotalGabunganSemuaKasir {
+    double modal = 0;
+    double tunai = 0;
+    double nonTunai = 0;
+    double kasSeharusnya = 0;
+    double kasClosing = 0;
+    for (final k in _data) {
+      modal += (k['modalAwal'] as num?)?.toDouble() ?? 0;
+      tunai += (k['totalTunai'] as num?)?.toDouble() ?? 0;
+      nonTunai += (k['totalNonTunai'] as num?)?.toDouble() ?? 0;
+      kasSeharusnya += (k['kasSeharusnya'] as num?)?.toDouble() ?? 0;
+      if (k['closingDikonfirmasi'] == true) {
+        kasClosing += (k['kasClosing'] as num?)?.toDouble() ?? 0;
+      }
+    }
+    return <String, double>{
+      'modalAwal': modal,
+      'totalTunai': tunai,
+      'totalNonTunai': nonTunai,
+      'kasSeharusnya': kasSeharusnya,
+      'kasClosing': kasClosing,
+    };
+  }
+
   Future<DynamicReportData> _reportData() async {
     final rows = _data.map((row) {
       final closingDikonfirmasi = row['closingDikonfirmasi'] == true;
       final methods = ((row['metodePembayaran'] as List?) ?? const [])
           .cast<Map<String, dynamic>>()
           .map((m) =>
-              '${m['nama'] ?? '-'}: ${_formatRupiah.format(m['total'] ?? 0)}')
+              '${m['nama'] ?? '-'}: ${_formatRupiah.format(m['total'] ?? 0)} (${m['jumlahTransaksi'] ?? 0} trx)')
           .join('; ');
       return <String, dynamic>{
         ...row,
@@ -1973,6 +2030,33 @@ class _TabTransaksiPerKasirState extends State<_TabTransaksiPerKasir>
         'selisihLaporan': closingDikonfirmasi ? row['selisih'] ?? 0 : '',
       };
     }).toList();
+    if (_data.isNotEmpty) {
+      final rekapMetode = _rekapMetodeGabunganSemuaKasir;
+      final rekapAngka = _rekapTotalGabunganSemuaKasir;
+      final semuaSudahClosing =
+          _jumlahKasirBelumClosing == 0 && _jumlahKasirSudahClosing > 0;
+      rows.add(<String, dynamic>{
+        'kasir': 'TOTAL GABUNGAN (${_data.length} KASIR)',
+        'jumlahSesi': _data.fold<int>(
+            0, (s, r) => s + ((r['jumlahSesi'] as num?)?.toInt() ?? 0)),
+        'jumlahTransaksi': _jumlahTransaksi,
+        'modalAwal': rekapAngka['modalAwal'] ?? 0,
+        'metodeRingkas': rekapMetode
+            .map((m) =>
+                '${m['nama']}: ${_formatRupiah.format(m['total'] ?? 0)} (${m['jumlahTransaksi']} trx)')
+            .join('; '),
+        'totalTransaksi': _totalTransaksi,
+        'totalTunai': rekapAngka['totalTunai'] ?? 0,
+        'totalNonTunai': rekapAngka['totalNonTunai'] ?? 0,
+        'kasSeharusnya': rekapAngka['kasSeharusnya'] ?? 0,
+        'statusClosing': semuaSudahClosing
+            ? 'Semua closing'
+            : '$_jumlahKasirSudahClosing/${_data.length} closing',
+        'kasClosingLaporan':
+            semuaSudahClosing ? (rekapAngka['kasClosing'] ?? 0) : '',
+        'selisihLaporan': semuaSudahClosing ? _totalSelisih : '',
+      });
+    }
     return DynamicReportData(
       title: 'Transaksi Per Kasir',
       subtitle:
@@ -2021,6 +2105,32 @@ class _TabTransaksiPerKasirState extends State<_TabTransaksiPerKasir>
               : 'Belum dicatat',
           closingDikonfirmasi
               ? _formatRupiah.format(kasir['selisih'] ?? 0)
+              : 'Belum dapat dihitung',
+        ]);
+      }
+      if (_data.isNotEmpty) {
+        final rekapMetode = _rekapMetodeGabunganSemuaKasir;
+        final rekapAngka = _rekapTotalGabunganSemuaKasir;
+        final semuaSudahClosing =
+            _jumlahKasirBelumClosing == 0 && _jumlahKasirSudahClosing > 0;
+        final metodeGabungTeks = rekapMetode
+            .map((m) =>
+                '${m['nama']}: ${_formatRupiah.format(m['total'] ?? 0)} (${m['jumlahTransaksi']} trx)')
+            .join('; ');
+        rows.add([
+          'TOTAL GABUNGAN (${_data.length} KASIR)',
+          '$_jumlahTransaksi',
+          _formatRupiah.format(rekapAngka['modalAwal'] ?? 0),
+          metodeGabungTeks.isEmpty ? '-' : metodeGabungTeks,
+          _formatRupiah.format(rekapAngka['kasSeharusnya'] ?? 0),
+          semuaSudahClosing
+              ? 'Semua closing'
+              : '$_jumlahKasirSudahClosing/${_data.length} closing',
+          semuaSudahClosing
+              ? _formatRupiah.format(rekapAngka['kasClosing'] ?? 0)
+              : 'Belum lengkap',
+          semuaSudahClosing
+              ? _formatRupiah.format(_totalSelisih)
               : 'Belum dapat dihitung',
         ]);
       }
@@ -2487,7 +2597,8 @@ class _TabTransaksiPerKasirState extends State<_TabTransaksiPerKasir>
               child:
                   Center(child: Text('Belum ada transaksi pada periode ini.')),
             )
-          else
+          else ...[
+            _kartuRekapanMetodeGabungan(context),
             ..._dataHalaman.map((kasir) {
               final metode = ((kasir['metodePembayaran'] as List?) ?? [])
                   .cast<Map<String, dynamic>>();
@@ -2588,6 +2699,7 @@ class _TabTransaksiPerKasirState extends State<_TabTransaksiPerKasir>
                 ),
               );
             }),
+          ],
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
             child: Row(
@@ -2614,6 +2726,130 @@ class _TabTransaksiPerKasirState extends State<_TabTransaksiPerKasir>
             ),
           ),
           _AnalitikLaporanFooter(statistik: widget.statistik),
+        ],
+      ),
+    );
+  }
+
+  Widget _kartuRekapanMetodeGabungan(BuildContext context) {
+    final rekapMetode = _rekapMetodeGabunganSemuaKasir;
+    final rekapAngka = _rekapTotalGabunganSemuaKasir;
+    final semuaSudahClosing =
+        _jumlahKasirBelumClosing == 0 && _jumlahKasirSudahClosing > 0;
+    final warnaPrimer = AppColors.primary;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 10, 12, 2),
+      decoration: BoxDecoration(
+        color: AppColors.cardBgOf(context),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: warnaPrimer.withValues(alpha: 0.35),
+          width: 1.2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: warnaPrimer.withValues(alpha: 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: ExpansionTile(
+        initiallyExpanded: true,
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: warnaPrimer.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Icon(
+            Icons.summarize_outlined,
+            color: warnaPrimer,
+            size: 20,
+          ),
+        ),
+        title: Text(
+          'Rekapan Gabungan Semua Kasir (${_data.length} Kasir) per Metode Pembayaran',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+            color: AppColors.textPrimaryOf(context),
+          ),
+        ),
+        subtitle: Wrap(
+          spacing: 10,
+          runSpacing: 4,
+          children: [
+            _angkaLaporan(
+              context,
+              label: 'Total transaksi gabungan seluruh kasir',
+              nilai: '$_jumlahTransaksi transaksi',
+              onTap: () => _bukaRincian(
+                judul: 'Rincian Seluruh Transaksi (${_data.length} Kasir)',
+                komponen: 'jumlah_transaksi',
+              ),
+            ),
+            _angkaLaporan(
+              context,
+              label: 'Total nilai gabungan seluruh kasir',
+              nilai: _formatRupiah.format(_totalTransaksi),
+              style: TextStyle(
+                fontWeight: FontWeight.w800,
+                color: warnaPrimer,
+              ),
+              onTap: () => _bukaRincian(
+                judul: 'Nilai Seluruh Transaksi (${_data.length} Kasir)',
+                komponen: 'total_transaksi',
+              ),
+            ),
+          ],
+        ),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            child: Column(
+              children: [
+                if ((rekapAngka['modalAwal'] ?? 0) > 0)
+                  _barisNilai(
+                    'Total Modal Awal (${_data.length} Kasir)',
+                    rekapAngka['modalAwal'],
+                    komponen: 'modal_awal',
+                  ),
+                ...rekapMetode.map(
+                  (m) => _barisNilai(
+                    '${m['nama'] ?? '-'} (${m['jumlahTransaksi'] ?? 0} trx)',
+                    m['total'],
+                    komponen: 'metode',
+                    metode: '${m['nama'] ?? ''}',
+                  ),
+                ),
+                const Divider(),
+                _barisNilai(
+                  'Total Semua Metode ($_jumlahTransaksi trx)',
+                  _totalTransaksi,
+                  tebal: true,
+                  komponen: 'total_transaksi',
+                ),
+                _barisNilai(
+                  'Total Kas Seharusnya (Tunai + Modal)',
+                  rekapAngka['kasSeharusnya'],
+                  komponen: 'kas_seharusnya',
+                ),
+                if (semuaSudahClosing) ...[
+                  _barisNilai(
+                    'Total Kas Closing',
+                    rekapAngka['kasClosing'],
+                    komponen: 'kas_closing',
+                  ),
+                  _barisNilai(
+                    'Total Selisih',
+                    _totalSelisih,
+                    tebal: true,
+                    komponen: 'selisih',
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );

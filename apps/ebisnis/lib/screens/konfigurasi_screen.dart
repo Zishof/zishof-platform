@@ -217,6 +217,8 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
   final _portPrinterMobileCtrl = TextEditingController(text: '9100');
   bool _bukaLaciMobile = false;
   double _lebarKertasMobile = 58;
+  String _ukuranFontStruk = 'normal';
+  bool _tesStrukWindowsBerjalan = false;
   int? _caraBayarDefaultId;
   FormatNomorStruk _formatNomorStruk = FormatNomorStruk.defaultPos;
   bool _menyimpanPembayaran = false;
@@ -307,6 +309,7 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
             PengaturanLaci.instance.portPrinterMobile.toString();
         _bukaLaciMobile = PengaturanLaci.instance.bukaLaciMobile;
         _lebarKertasMobile = PengaturanStruk.instance.lebarKertasMm;
+        _ukuranFontStruk = PengaturanStruk.instance.ukuranFont;
         _caraBayarDefaultId = PengaturanPembayaran.instance.caraBayarDefaultId;
         _formatNomorStruk = PengaturanNomorStruk.instance.format;
         _kodeDeviceStrukController.text =
@@ -366,12 +369,68 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
 
   Future<void> _simpanLaci() async {
     setStateIfMounted(() => _menyimpanLaci = true);
-    await PengaturanLaci.instance
-        .simpan(namaPrinter: _printerLaci, pinAlternatif: _pinAlternatif);
-    if (mounted) {
-      setStateIfMounted(() => _menyimpanLaci = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pengaturan laci tersimpan.')));
+    try {
+      await PengaturanStruk.instance.simpanKertasDanFont(
+        lebarMm: _lebarKertasMobile,
+        ukuranFont: _ukuranFontStruk,
+      );
+      await PengaturanLaci.instance
+          .simpan(namaPrinter: _printerLaci, pinAlternatif: _pinAlternatif);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Pengaturan printer struk, ukuran font & laci kasir tersimpan.'),
+        ));
+      }
+    } finally {
+      if (mounted) setStateIfMounted(() => _menyimpanLaci = false);
+    }
+  }
+
+  Future<void> _tesCetakStrukWindows() async {
+    setStateIfMounted(() => _tesStrukWindowsBerjalan = true);
+    try {
+      await PengaturanStruk.instance.simpanKertasDanFont(
+        lebarMm: _lebarKertasMobile,
+        ukuranFont: _ukuranFontStruk,
+      );
+      await PengaturanLaci.instance
+          .simpan(namaPrinter: _printerLaci, pinAlternatif: _pinAlternatif);
+      final aktif = await printerKasirAktifTerdeteksi(namaPrinter: _printerLaci);
+      if (!aktif) {
+        throw Exception(
+          'Printer kasir belum terdeteksi aktif di Windows. Pilih printer struk yang menyala terlebih dahulu.',
+        );
+      }
+      final bytes = BluetoothPrinterService.buatBytesTesCetak(
+        namaToko: Sesi.instance.tokoNama,
+        namaPrinter: _printerLaci ?? '(Printer Default Windows)',
+        alamatPrinter: 'USB / Spooler Windows',
+        lebarKertasMm: _lebarKertasMobile,
+        ukuranFont: _ukuranFontStruk,
+        modeDotMatrixTanpaLogo: !Sesi.instance.cetakLogoStruk,
+      );
+      await cetakRawKasir(
+        bytes,
+        namaPrinter: _printerLaci,
+        namaDokumen: 'Tes Ukuran Font Struk',
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Tes cetak struk berhasil dikirim ke printer kasir Windows!'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Tes cetak gagal: $e')),
+        );
+      }
+    } finally {
+      if (mounted) setStateIfMounted(() => _tesStrukWindowsBerjalan = false);
     }
   }
 
@@ -509,7 +568,10 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
     setStateIfMounted(() => _menyimpanLaci = true);
     try {
       final port = int.tryParse(_portPrinterMobileCtrl.text.trim()) ?? 9100;
-      await PengaturanStruk.instance.simpanLebarKertas(_lebarKertasMobile);
+      await PengaturanStruk.instance.simpanKertasDanFont(
+        lebarMm: _lebarKertasMobile,
+        ukuranFont: _ukuranFontStruk,
+      );
       await PengaturanLaci.instance.simpan(
         namaPrinter: _printerLaci,
         pinAlternatif: _pinAlternatif,
@@ -544,6 +606,8 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
             ? _alamatBluetooth
             : '${_ipPrinterMobileCtrl.text.trim()}:${_portPrinterMobileCtrl.text.trim()}',
         lebarKertasMm: _lebarKertasMobile,
+        ukuranFont: _ukuranFontStruk,
+        modeDotMatrixTanpaLogo: !Sesi.instance.cetakLogoStruk,
       );
       if (_modePrinterMobile == 'bluetooth') {
         if (_alamatBluetooth.trim().isEmpty) {
@@ -733,6 +797,30 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
               .toList(),
           onChanged: (v) {
             if (v != null) setStateIfMounted(() => _lebarKertasMobile = v);
+          },
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          value: PengaturanStruk.opsiUkuranFont.contains(_ukuranFontStruk)
+              ? _ukuranFontStruk
+              : 'normal',
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Ukuran Font Tulisan Struk',
+          ),
+          items: PengaturanStruk.opsiUkuranFont
+              .map(
+                (f) => DropdownMenuItem<String>(
+                  value: f,
+                  child: Text(
+                    PengaturanStruk.labelUkuranFont(f),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              )
+              .toList(),
+          onChanged: (v) {
+            if (v != null) setStateIfMounted(() => _ukuranFontStruk = v);
           },
         ),
         if (_modePrinterMobile == 'bluetooth') ...[
@@ -1278,26 +1366,88 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
         if (defaultTargetPlatform == TargetPlatform.windows) ...[
           const SizedBox(height: 16),
           AppFormSection(
-            judul: 'Cash Drawer',
+            judul: 'Printer Struk, Ukuran Font & Cash Drawer',
             deskripsi:
-                'Laci kasir tersambung melalui printer struk thermal. Jika laci tidak terbuka, cek target printer atau coba pin alternatif.',
+                'Atur printer struk thermal/dot-matrix, lebar kertas (58mm/80mm), ukuran font tulisan struk (Normal seperti KantinQu atau Kecil/Ramping), serta laci kasir.',
             children: [
               DropdownButtonFormField<String?>(
                 value: _daftarPrinter.any((p) => p.name == _printerLaci)
                     ? _printerLaci
                     : null,
+                isExpanded: true,
                 dropdownColor: AppColors.cardBgOf(context),
                 style: TextStyle(color: AppColors.textPrimaryOf(context)),
-                decoration: const InputDecoration(labelText: 'Printer Laci'),
+                decoration:
+                    const InputDecoration(labelText: 'Printer Struk & Laci'),
                 items: [
                   const DropdownMenuItem<String?>(
                       value: null,
-                      child: Text('(Ikut printer default Windows)')),
+                      child: Text('(Ikut printer default Windows)',
+                          overflow: TextOverflow.ellipsis)),
                   ..._daftarPrinter.map((p) => DropdownMenuItem<String?>(
                       value: p.name,
-                      child: Text(p.name + (p.isDefault ? ' (default)' : '')))),
+                      child: Text(p.name + (p.isDefault ? ' (default)' : ''),
+                          overflow: TextOverflow.ellipsis))),
                 ],
                 onChanged: (v) => setStateIfMounted(() => _printerLaci = v),
+              ),
+              const SizedBox(height: 14),
+              DropdownButtonFormField<double>(
+                value: PengaturanStruk.opsiLebarKertasMm
+                        .contains(_lebarKertasMobile)
+                    ? _lebarKertasMobile
+                    : 58,
+                isExpanded: true,
+                dropdownColor: AppColors.cardBgOf(context),
+                style: TextStyle(color: AppColors.textPrimaryOf(context)),
+                decoration:
+                    const InputDecoration(labelText: 'Ukuran Kertas Struk'),
+                items: PengaturanStruk.opsiLebarKertasMm
+                    .map(
+                      (mm) => DropdownMenuItem<double>(
+                        value: mm,
+                        child: Text(
+                          mm == 58
+                              ? '58 mm (Standar Printer Thermal Kecil / KantinQu / TokoQu)'
+                              : '${mm.toInt()} mm',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) {
+                    setStateIfMounted(() => _lebarKertasMobile = v);
+                  }
+                },
+              ),
+              const SizedBox(height: 14),
+              DropdownButtonFormField<String>(
+                value: PengaturanStruk.opsiUkuranFont.contains(_ukuranFontStruk)
+                    ? _ukuranFontStruk
+                    : 'normal',
+                isExpanded: true,
+                dropdownColor: AppColors.cardBgOf(context),
+                style: TextStyle(color: AppColors.textPrimaryOf(context)),
+                decoration: const InputDecoration(
+                  labelText: 'Ukuran Font Tulisan Struk',
+                ),
+                items: PengaturanStruk.opsiUkuranFont
+                    .map(
+                      (f) => DropdownMenuItem<String>(
+                        value: f,
+                        child: Text(
+                          PengaturanStruk.labelUkuranFont(f),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) {
+                    setStateIfMounted(() => _ukuranFontStruk = v);
+                  }
+                },
               ),
               const SizedBox(height: 14),
               AppFormSwitchTile(
@@ -1314,9 +1464,18 @@ class _TabIdentitasMesinState extends State<_TabIdentitasMesin> {
                 children: [
                   AppTombolAksi(
                     icon: Icons.save_outlined,
-                    label: 'Simpan Pengaturan Laci',
+                    label: 'Simpan Printer & Ukuran Font',
                     warna: AppColors.teal,
                     onPressed: _menyimpanLaci ? null : _simpanLaci,
+                  ),
+                  AppTombolAksi(
+                    icon: Icons.print_outlined,
+                    label: _tesStrukWindowsBerjalan
+                        ? 'Mencetak...'
+                        : 'Tes Cetak Struk',
+                    warna: AppColors.primary,
+                    onPressed:
+                        _tesStrukWindowsBerjalan ? null : _tesCetakStrukWindows,
                   ),
                   AppTombolAksi(
                     icon: Icons.point_of_sale_outlined,
@@ -1601,7 +1760,8 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
   String? _logoPriceTagPath;
   String _logoStrukMode = 'persegi';
   double _logoStrukSkala = 1;
-  double _lebarKertasStrukMm = 80;
+  double _lebarKertasStrukMm = 58;
+  String _ukuranFontStrukProfil = 'normal';
   double _marginKotakPriceTagMm = 2;
   final _kode = TextEditingController();
   final _nama = TextEditingController();
@@ -1743,6 +1903,7 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
         _logoStrukMode = PengaturanStruk.instance.logoMode;
         _logoStrukSkala = PengaturanStruk.instance.logoSkala;
         _lebarKertasStrukMm = PengaturanStruk.instance.lebarKertasMm;
+        _ukuranFontStrukProfil = PengaturanStruk.instance.ukuranFont;
         _marginKotakPriceTagMm = PengaturanStruk.instance.priceTagMarginKotakMm;
       });
       // Kebijakan sudah nonaktif dari server -> daftar pilihannya ikut dimuat
@@ -1836,10 +1997,16 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
   }
 
   Future<void> _simpanLebarKertasStruk() async {
-    await PengaturanStruk.instance.simpanLebarKertas(_lebarKertasStrukMm);
+    await PengaturanStruk.instance.simpanKertasDanFont(
+      lebarMm: _lebarKertasStrukMm,
+      ukuranFont: _ukuranFontStrukProfil,
+    );
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Ukuran kertas struk tersimpan.')),
+        const SnackBar(
+          content: Text(
+              'Ukuran kertas dan ukuran font tulisan struk tersimpan di perangkat ini.'),
+        ),
       );
     }
   }
@@ -2214,7 +2381,11 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
                 ),
                 const SizedBox(height: 16),
                 DropdownButtonFormField<double>(
-                  value: _lebarKertasStrukMm,
+                  value: PengaturanStruk.opsiLebarKertasMm
+                          .contains(_lebarKertasStrukMm)
+                      ? _lebarKertasStrukMm
+                      : 58,
+                  isExpanded: true,
                   dropdownColor: AppColors.cardBgOf(context),
                   style: TextStyle(color: AppColors.textPrimaryOf(context)),
                   decoration:
@@ -2223,17 +2394,49 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
                       .map(
                         (lebar) => DropdownMenuItem<double>(
                           value: lebar,
-                          child: Text('${lebar.toStringAsFixed(0)} mm'),
+                          child: Text(
+                            lebar == 58
+                                ? '58 mm (Standar Printer Thermal Kecil / KantinQu / TokoQu)'
+                                : '${lebar.toStringAsFixed(0)} mm',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
                       )
                       .toList(),
                   onChanged: (v) => setStateIfMounted(() {
-                    _lebarKertasStrukMm = v ?? 80;
+                    _lebarKertasStrukMm = v ?? 58;
+                  }),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: PengaturanStruk.opsiUkuranFont
+                          .contains(_ukuranFontStrukProfil)
+                      ? _ukuranFontStrukProfil
+                      : 'normal',
+                  isExpanded: true,
+                  dropdownColor: AppColors.cardBgOf(context),
+                  style: TextStyle(color: AppColors.textPrimaryOf(context)),
+                  decoration: const InputDecoration(
+                    labelText: 'Ukuran Font Tulisan Struk',
+                  ),
+                  items: PengaturanStruk.opsiUkuranFont
+                      .map(
+                        (f) => DropdownMenuItem<String>(
+                          value: f,
+                          child: Text(
+                            PengaturanStruk.labelUkuranFont(f),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) => setStateIfMounted(() {
+                    _ukuranFontStrukProfil = v ?? 'normal';
                   }),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Preview dan hasil cetak struk akan mengikuti lebar kertas ini.',
+                  'Pilih "Normal / Standar seperti KantinQu" (32 kolom) atau "Kecil / Ramping" (42 kolom) jika huruf printer masih tampak terlalu besar.',
                   style: TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondaryOf(context),
@@ -2244,7 +2447,7 @@ class _TabProfilTokoState extends State<_TabProfilToko> with JejakGalat {
                   alignment: Alignment.centerLeft,
                   child: AppTombolAksi(
                     icon: Icons.receipt_long_outlined,
-                    label: 'Simpan Ukuran Kertas',
+                    label: 'Simpan Kertas & Ukuran Font',
                     warna: AppColors.teal,
                     onPressed: _simpanLebarKertasStruk,
                   ),

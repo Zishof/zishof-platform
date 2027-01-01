@@ -653,7 +653,9 @@ class StrukScreen extends StatelessWidget {
   }
 
   Uint8List _strukEscPos(Uint8List? logo) {
-    final columns = PengaturanStruk.instance.lebarKertasMm <= 58 ? 32 : 42;
+    final ukuranFont = PengaturanStruk.instance.ukuranFont;
+    final columns = PengaturanStruk.instance.jumlahKolomEscPos();
+    final modeDotMatrix = !Sesi.instance.cetakLogoStruk;
     final out = BytesBuilder(copy: false);
     const codec = Latin1Codec(allowInvalid: true);
 
@@ -703,18 +705,28 @@ class StrukScreen extends StatelessWidget {
       out.addByte(0x0A);
     }
 
+    void setFontStyle({bool bold = false}) {
+      command(PengaturanStruk.bytesPilihModeFontEscPos(
+        ukuranFont: ukuranFont,
+        bold: bold,
+        modeDotMatrixTanpaLogo: modeDotMatrix,
+      ));
+    }
+
     void centered(String value, {bool bold = false}) {
-      command([0x1B, 0x61, 0x01, 0x1B, 0x45, bold ? 0x01 : 0x00]);
+      command([0x1B, 0x61, 0x01]);
+      setFontStyle(bold: bold);
       for (final line in wrap(value)) {
         text(line);
       }
-      command([0x1B, 0x45, 0x00, 0x1B, 0x61, 0x00]);
+      setFontStyle(bold: false);
+      command([0x1B, 0x61, 0x00]);
     }
 
     void pair(String label, String value, {bool bold = false}) {
       final left = clean(label);
       final right = clean(value);
-      command([0x1B, 0x45, bold ? 0x01 : 0x00]);
+      setFontStyle(bold: bold);
       final sisa = columns - left.length;
       if (sisa >= right.length + 1) {
         // Nilai angka selalu dipisah minimal SATU spasi dari label; bila muat,
@@ -731,10 +743,11 @@ class StrukScreen extends StatelessWidget {
           text(line.padLeft(columns));
         }
       }
-      command([0x1B, 0x45, 0x00]);
+      setFontStyle(bold: false);
     }
 
     void info(String label, String value) {
+      setFontStyle(bold: false);
       final prefix = '${clean(label).padRight(9)}: ';
       final valueWidth = columns - prefix.length;
       final lines = wrap(value, valueWidth);
@@ -743,11 +756,17 @@ class StrukScreen extends StatelessWidget {
       }
     }
 
-    command([0x1B, 0x40, 0x1B, 0x74, 0x00]); // INIT + CP437.
+    command(PengaturanStruk.bytesInitFontEscPos(
+      ukuranFont: ukuranFont,
+      modeDotMatrixTanpaLogo: modeDotMatrix,
+    ));
     if (logo != null && logo.isNotEmpty) {
       command([0x1B, 0x61, 0x01]);
       command(logo);
       text('');
+      // Re-assert mode font setelah perintah raster GS v 0 agar sebagian
+      // firmware printer thermal tidak mereset pitch kembali ke NVRAM default.
+      setFontStyle(bold: false);
     }
     centered(
         Sesi.instance.tokoNama.isEmpty ? 'Nama Toko' : Sesi.instance.tokoNama,
@@ -792,11 +811,11 @@ class StrukScreen extends StatelessWidget {
       if (_sembunyikanHarga) {
         pair('${row['nama'] ?? ''}', '${_formatQty(_qty(row))}x', bold: true);
       } else {
-        command([0x1B, 0x45, 0x01]);
+        setFontStyle(bold: true);
         for (final line in wrap('${row['nama'] ?? ''}')) {
           text(line);
         }
-        command([0x1B, 0x45, 0x00]);
+        setFontStyle(bold: false);
         pair('${_formatQty(_qty(row))}x @${_formatAngka.format(_harga(row))}',
             _formatUang(_subtotalBaris(row)));
         if (_diskonBaris(row) > 0) {
@@ -858,9 +877,7 @@ class StrukScreen extends StatelessWidget {
     if (barcode.isNotEmpty && !Sesi.instance.cetakLogoStruk) {
       // Mode teks-saja: dot-matrix tidak mengenal GS k (barcode) sehingga
       // tercetak "BI{B...". Ganti dengan nomor nota bercetak tebal (ESC E).
-      command([0x1B, 0x45, 0x01]);
-      centered(barcode);
-      command([0x1B, 0x45, 0x00]);
+      centered(barcode, bold: true);
     } else if (barcode.isNotEmpty && barcodeBytes.length <= 255) {
       command([0x1B, 0x61, 0x01, 0x1D, 0x48, 0x02, 0x1D, 0x68, 0x38]);
       command([0x1D, 0x6B, 0x49, barcodeBytes.length]);
@@ -878,11 +895,13 @@ class StrukScreen extends StatelessWidget {
 
   double _tinggiStrukPdfMm() {
     final lebarKertasMm = PengaturanStruk.instance.lebarKertasMm;
-    final charsPerLine = lebarKertasMm <= 58
+    final skalaFont = PengaturanStruk.instance.skalaFontVisual;
+    final baseChars = lebarKertasMm <= 58
         ? 22
         : lebarKertasMm <= 72
             ? 27
             : 32;
+    final charsPerLine = (baseChars / skalaFont).round().clamp(16, 48);
     final logoSkala = PengaturanStruk.instance.logoSkala.clamp(0.8, 1.8);
 
     int jumlahBaris(String nilai) {
@@ -894,7 +913,7 @@ class StrukScreen extends StatelessWidget {
 
     // Tinggi roll harus finite. Sebagian driver thermal Windows memotong PDF
     // dengan tinggi tak hingga, jadi tinggi dihitung longgar dari isi struk.
-    var tinggi = 118.0 + (logoSkala - 1) * 12;
+    var tinggi = (118.0 * skalaFont) + (logoSkala - 1) * 12;
 
     tinggi += (jumlahBaris(Sesi.instance.tokoNama) - 1) * 4.5;
     tinggi += (jumlahBaris(Sesi.instance.tokoAlamat) - 1) * 4.2;
@@ -936,10 +955,11 @@ class StrukScreen extends StatelessWidget {
   Future<pw.Document> _buatDokumenStrukPdf() async {
     final logo = await _logoPdf();
     final lebarKertasMm = PengaturanStruk.instance.lebarKertasMm;
+    final skalaFont = PengaturanStruk.instance.skalaFontVisual;
     final tinggiIsiMm = _tinggiStrukPdfMm();
     final doc = pw.Document(
       theme: pw.ThemeData(
-        defaultTextStyle: const pw.TextStyle(fontSize: 9),
+        defaultTextStyle: pw.TextStyle(fontSize: 9 * skalaFont),
       ),
     );
 
@@ -1078,7 +1098,8 @@ class StrukScreen extends StatelessWidget {
   Future<void> cetakLangsung([BuildContext? konteks]) => _cetakStruk(konteks);
 
   /// Mencetak salinan operasional untuk dapur pada printer struk yang sama.
-  /// Mode cetak ulang mencegah laci kas terbuka untuk dokumen dapur.
+  /// Mode cetak ulang mencegah laci kas terbuka untuk dokumen dapur, sambil
+  /// meneruskan nama kasir aktif/transaksi agar tidak tertulis "Kasir tidak tercatat".
   Future<void> _cetakTiketDapur(BuildContext context) => StrukScreen(
         kode: kode,
         waktu: waktu,
@@ -1091,15 +1112,22 @@ class StrukScreen extends StatelessWidget {
         tersinkron: tersinkron,
         statusLabel: statusLabel,
         pelanggan: pelanggan,
+        kodeBordir: kodeBordir,
+        uangDiterima: uangDiterima,
+        kembalian: kembalian,
+        saldo: saldo,
         nomorAntrian: nomorAntrian,
         catatanPesanan: catatanPesanan,
         jenisKonsumsi: jenisKonsumsi,
+        kasirTransaksi: _labelKasir(),
+        tanpaHarga: tanpaHarga,
         bukaLaciSaatCetak: false,
         modeCetakUlang: true,
         jenisDokumen: 'TIKET DAPUR',
       )._cetakStruk(context);
 
   pw.Widget _strukPdf(pw.ImageProvider? logo) {
+    final sf = PengaturanStruk.instance.skalaFontVisual;
     // Column harus menjadi widget langsung milik MultiPage agar dapat dipecah
     // antarhalaman. Default style dipasang pada Document di _cetakStruk;
     // membungkus Column dengan DefaultTextStyle akan membuatnya tidak bisa
@@ -1114,27 +1142,29 @@ class StrukScreen extends StatelessWidget {
         pw.Text(
           Sesi.instance.tokoNama.isEmpty ? 'Nama Toko' : Sesi.instance.tokoNama,
           textAlign: pw.TextAlign.center,
-          style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+          style: pw.TextStyle(
+              fontSize: 12 * sf, fontWeight: pw.FontWeight.bold),
         ),
         pw.SizedBox(height: 2),
         if (Sesi.instance.tokoAlamat.trim().isNotEmpty)
           pw.Text(
             Sesi.instance.tokoAlamat,
             textAlign: pw.TextAlign.center,
-            style: const pw.TextStyle(fontSize: 8),
+            style: pw.TextStyle(fontSize: 8 * sf),
           ),
         if (Sesi.instance.tokoTelp.isNotEmpty)
           pw.Text(
             Sesi.instance.tokoTelp,
             textAlign: pw.TextAlign.center,
-            style: const pw.TextStyle(fontSize: 8),
+            style: pw.TextStyle(fontSize: 8 * sf),
           ),
         if (jenisDokumen != null && jenisDokumen!.trim().isNotEmpty) ...[
           pw.SizedBox(height: 4),
           pw.Text(
             jenisDokumen!.trim().toUpperCase(),
             textAlign: pw.TextAlign.center,
-            style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),
+            style: pw.TextStyle(
+                fontSize: 10 * sf, fontWeight: pw.FontWeight.bold),
           ),
         ],
         _garisPdf(),
@@ -1142,8 +1172,8 @@ class StrukScreen extends StatelessWidget {
         if (nomorAntrian != null && nomorAntrian!.trim().isNotEmpty)
           pw.Text('ANTRIAN ${nomorAntrian!.trim()}',
               textAlign: pw.TextAlign.center,
-              style:
-                  pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold)),
+              style: pw.TextStyle(
+                  fontSize: 15 * sf, fontWeight: pw.FontWeight.bold)),
         _infoPdf('Tanggal', waktu),
         _infoPdf('Kasir', _labelKasir()),
         _infoPdf('Pelanggan', _labelPelanggan()),
@@ -1165,7 +1195,8 @@ class StrukScreen extends StatelessWidget {
         if (_sembunyikanHarga)
           _totalPdf('Total Pakaian', '$_jumlahItem potong', besar: true)
         else ...[
-          pw.Text('$_jumlahItem item', style: const pw.TextStyle(fontSize: 9)),
+          pw.Text('$_jumlahItem item',
+              style: pw.TextStyle(fontSize: 9 * sf)),
           pw.SizedBox(height: 4),
           _totalPdf('Subtotal', _formatUang(_subtotal)),
           if (_totalDiskonCetak > 0)
@@ -1194,14 +1225,14 @@ class StrukScreen extends StatelessWidget {
               ? 'Ucapan Terima kasih yang sudah ada'
               : Sesi.instance.pesanTerimaKasih,
           textAlign: pw.TextAlign.center,
-          style: const pw.TextStyle(fontSize: 8),
+          style: pw.TextStyle(fontSize: 8 * sf),
         ),
         if (!tersinkron) ...[
           pw.SizedBox(height: 4),
           pw.Text(
             'Transaksi tersimpan offline dan akan disinkronkan otomatis.',
             textAlign: pw.TextAlign.center,
-            style: const pw.TextStyle(fontSize: 8),
+            style: pw.TextStyle(fontSize: 8 * sf),
           ),
         ],
         pw.SizedBox(height: 8),
@@ -1357,16 +1388,19 @@ class StrukScreen extends StatelessWidget {
           ),
           if (_diskonBaris(i) > 0)
             pw.Text('Diskon -${_formatUang(_diskonBaris(i))}',
-                style: const pw.TextStyle(fontSize: 8)),
+                style: pw.TextStyle(
+                    fontSize: 8 * PengaturanStruk.instance.skalaFontVisual)),
           if (_cashbackBaris(i) > 0)
             pw.Text('Cashback +${_formatUang(_cashbackBaris(i))}',
-                style: const pw.TextStyle(fontSize: 8)),
+                style: pw.TextStyle(
+                    fontSize: 8 * PengaturanStruk.instance.skalaFontVisual)),
         ],
       ),
     );
   }
 
   pw.Widget _totalPdf(String label, String value, {bool besar = false}) {
+    final sf = PengaturanStruk.instance.skalaFontVisual;
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 1),
       child: pw.Row(
@@ -1376,7 +1410,7 @@ class StrukScreen extends StatelessWidget {
               '$label :',
               textAlign: pw.TextAlign.right,
               style: pw.TextStyle(
-                fontSize: besar ? 13 : 9,
+                fontSize: (besar ? 13 : 9) * sf,
                 fontWeight: besar ? pw.FontWeight.bold : pw.FontWeight.normal,
               ),
             ),
@@ -1388,7 +1422,7 @@ class StrukScreen extends StatelessWidget {
               value,
               textAlign: pw.TextAlign.right,
               style: pw.TextStyle(
-                fontSize: besar ? 13 : 9,
+                fontSize: (besar ? 13 : 9) * sf,
                 fontWeight: besar ? pw.FontWeight.bold : pw.FontWeight.normal,
               ),
             ),
@@ -2030,19 +2064,24 @@ class _StrukPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      elevation: 5,
-      color: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 20, 14, 20),
-        child: DefaultTextStyle(
-          style: const TextStyle(
-            color: Color(0xFF1F2937),
-            fontSize: 13,
-            height: 1.15,
-          ),
-          child: Column(
+    final sf = PengaturanStruk.instance.skalaFontVisual;
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(
+        textScaler: TextScaler.linear(sf),
+      ),
+      child: Card(
+        elevation: 5,
+        color: Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 20, 14, 20),
+          child: DefaultTextStyle(
+            style: const TextStyle(
+              color: Color(0xFF1F2937),
+              fontSize: 13,
+              height: 1.15,
+            ),
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (Sesi.instance.cetakLogoStruk) ...const [
@@ -2218,6 +2257,7 @@ class _StrukPreview extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
   }
 }

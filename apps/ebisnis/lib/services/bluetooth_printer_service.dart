@@ -370,47 +370,76 @@ class BluetoothPrinterService {
     required String namaPrinter,
     required String alamatPrinter,
     required double lebarKertasMm,
+    String? ukuranFont,
+    bool modeDotMatrixTanpaLogo = false,
   }) {
-    final cols = lebarKertasMm <= 58 ? 32 : 42;
+    final fontEfektif = ukuranFont ?? PengaturanStruk.instance.ukuranFont;
+    final cols = PengaturanStruk.hitungKolomEscPos(
+      lebarKertasMm: lebarKertasMm,
+      ukuranFont: fontEfektif,
+    );
     const codec = Latin1Codec(allowInvalid: true);
     final out = BytesBuilder(copy: false);
     void cmd(List<int> b) => out.add(b);
+    void setFont({bool bold = false}) =>
+        cmd(PengaturanStruk.bytesPilihModeFontEscPos(
+          ukuranFont: fontEfektif,
+          bold: bold,
+          modeDotMatrixTanpaLogo: modeDotMatrixTanpaLogo,
+        ));
     void line(String s) {
       out.add(codec.encode(_bersihAscii(s)));
       out.addByte(0x0A);
     }
 
     final waktu = DateFormat('dd-MM-yyyy HH:mm:ss').format(DateTime.now());
-    cmd([0x1B, 0x40, 0x1B, 0x74, 0x00]);
-    cmd([0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01]);
+    cmd(PengaturanStruk.bytesInitFontEscPos(
+      ukuranFont: fontEfektif,
+      modeDotMatrixTanpaLogo: modeDotMatrixTanpaLogo,
+    ));
+    cmd([0x1B, 0x61, 0x01]);
+    setFont(bold: true);
     line(namaToko.trim().isEmpty ? 'TES PRINTER POS' : namaToko.trim());
-    cmd([0x1B, 0x45, 0x00]);
-    line('TES CETAK BLUETOOTH THERMAL');
+    setFont(bold: false);
+    line('TES CETAK PRINTER STRUK');
     cmd([0x1B, 0x61, 0x00]);
     line('-' * cols);
     line('Printer : $namaPrinter');
-    line('MAC     : $alamatPrinter');
+    if (alamatPrinter.trim().isNotEmpty) {
+      line('Alamat  : $alamatPrinter');
+    }
     line('Kertas  : ${lebarKertasMm.toInt()} mm ($cols kolom)');
+    line('Font    : ${fontEfektif.toUpperCase()}');
     line('Waktu   : $waktu');
     line('-' * cols);
     cmd([0x1B, 0x61, 0x01]);
-    line('Koneksi Bluetooth siap digunakan!');
+    line('Ukuran font struk siap digunakan!');
     cmd([0x1B, 0x61, 0x00]);
     cmd([0x1B, 0x64, 0x04]);
     cmd([0x1D, 0x56, 0x42, 0x00]);
     return out.takeBytes();
   }
 
-  /// Menghasilkan byte ESC/POS untuk Laporan Shift Berjalan / Laporan Tutup Kas pada Tablet Bluetooth.
+  /// Menghasilkan byte ESC/POS untuk Laporan Shift Berjalan / Laporan Tutup Kas pada Tablet Bluetooth / Desktop.
   static Uint8List buatBytesLaporanTutupKas(
     Map<String, dynamic> laporan, {
     required double lebarKertasMm,
     bool shiftBerjalan = false,
+    String? ukuranFont,
   }) {
-    final cols = lebarKertasMm <= 58 ? 32 : 42;
+    final fontEfektif = ukuranFont ?? PengaturanStruk.instance.ukuranFont;
+    final cols = PengaturanStruk.hitungKolomEscPos(
+      lebarKertasMm: lebarKertasMm,
+      ukuranFont: fontEfektif,
+    );
     const codec = Latin1Codec(allowInvalid: true);
     final out = BytesBuilder(copy: false);
     void cmd(List<int> b) => out.add(b);
+    void setFont({bool bold = false}) =>
+        cmd(PengaturanStruk.bytesPilihModeFontEscPos(
+          ukuranFont: fontEfektif,
+          bold: bold,
+        ));
     void line(String s) {
       out.add(codec.encode(s));
       out.addByte(0x0A);
@@ -421,14 +450,14 @@ class BluetoothPrinterService {
     void pair(String kiri, String kanan, {bool bold = false}) {
       final l = _bersihAscii(kiri);
       final r = _bersihAscii(kanan);
-      cmd([0x1B, 0x45, bold ? 0x01 : 0x00]);
+      setFont(bold: bold);
       if (l.length + r.length + 1 <= cols) {
         line(l + (' ' * (cols - l.length - r.length)) + r);
       } else {
         line(l.length > cols ? l.substring(0, cols) : l);
         line(r.padLeft(cols));
       }
-      cmd([0x1B, 0x45, 0x00]);
+      setFont(bold: false);
     }
 
     final judul = shiftBerjalan ? 'LAPORAN SHIFT' : 'LAPORAN TUTUP KAS';
@@ -436,11 +465,13 @@ class BluetoothPrinterService {
     final kasKeluar =
         laporan.containsKey('kasKeluar') ? angka('kasKeluar') : angka('biaya');
 
-    cmd([0x1B, 0x40, 0x1B, 0x74, 0x00]);
-    cmd([0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01]);
+    cmd(PengaturanStruk.bytesInitFontEscPos(ukuranFont: fontEfektif));
+    cmd([0x1B, 0x61, 0x01]);
+    setFont(bold: true);
     line(teks('namaToko').isEmpty ? judul : teks('namaToko'));
     line(judul);
-    cmd([0x1B, 0x45, 0x00, 0x1B, 0x61, 0x00]);
+    setFont(bold: false);
+    cmd([0x1B, 0x61, 0x00]);
     line('-' * cols);
     line('Kasir : ${teks('namaKasir')}');
     line('Buka  : ${teks('waktuBuka').replaceFirst('T', ' ')}');
@@ -511,11 +542,21 @@ class BluetoothPrinterService {
   static Uint8List buatBytesRekapPenjualanItem(
     Map<String, dynamic> dataLaporan, {
     required double lebarKertasMm,
+    String? ukuranFont,
   }) {
-    final cols = lebarKertasMm <= 58 ? 32 : 42;
+    final fontEfektif = ukuranFont ?? PengaturanStruk.instance.ukuranFont;
+    final cols = PengaturanStruk.hitungKolomEscPos(
+      lebarKertasMm: lebarKertasMm,
+      ukuranFont: fontEfektif,
+    );
     const codec = Latin1Codec(allowInvalid: true);
     final out = BytesBuilder(copy: false);
     void cmd(List<int> b) => out.add(b);
+    void setFont({bool bold = false}) =>
+        cmd(PengaturanStruk.bytesPilihModeFontEscPos(
+          ukuranFont: fontEfektif,
+          bold: bold,
+        ));
     void line(String s) {
       out.add(codec.encode(s));
       out.addByte(0x0A);
@@ -524,14 +565,14 @@ class BluetoothPrinterService {
     void pair(String kiri, String kanan, {bool bold = false}) {
       final l = _bersihAscii(kiri);
       final r = _bersihAscii(kanan);
-      cmd([0x1B, 0x45, bold ? 0x01 : 0x00]);
+      setFont(bold: bold);
       if (l.length + r.length + 1 <= cols) {
         line(l + (' ' * (cols - l.length - r.length)) + r);
       } else {
         line(l.length > cols ? l.substring(0, cols) : l);
         line(r.padLeft(cols));
       }
-      cmd([0x1B, 0x45, 0x00]);
+      setFont(bold: false);
     }
 
     final namaToko = _bersihAscii('${dataLaporan['tokoNama'] ?? 'TOKOQU'}');
@@ -547,11 +588,13 @@ class BluetoothPrinterService {
         .map((e) => Map<String, dynamic>.from(e))
         .toList();
 
-    cmd([0x1B, 0x40, 0x1B, 0x74, 0x00]);
-    cmd([0x1B, 0x61, 0x01, 0x1B, 0x45, 0x01]);
+    cmd(PengaturanStruk.bytesInitFontEscPos(ukuranFont: fontEfektif));
+    cmd([0x1B, 0x61, 0x01]);
+    setFont(bold: true);
     line(namaToko.isEmpty ? 'TOKOQU' : namaToko.toUpperCase());
     line('REKAP PENJUALAN ITEM HARIAN');
-    cmd([0x1B, 0x45, 0x00, 0x1B, 0x61, 0x00]);
+    setFont(bold: false);
+    cmd([0x1B, 0x61, 0x00]);
     line('-' * cols);
     line('Tanggal : $tanggal');
     line('Kasir   : $kasir');
@@ -562,10 +605,10 @@ class BluetoothPrinterService {
       final sat = _bersihAscii('${items[i]['satuan'] ?? 'Pcs'}');
       final hrg = (items[i]['hargaRata'] as num?)?.toDouble() ?? 0;
       final tot = (items[i]['total'] as num?)?.toDouble() ?? 0;
-      cmd([0x1B, 0x45, 0x01]);
+      setFont(bold: true);
       final judul = '${i + 1}. $nm';
       line(judul.length > cols ? judul.substring(0, cols) : judul);
-      cmd([0x1B, 0x45, 0x00]);
+      setFont(bold: false);
       pair('  ${_fmtAngka.format(qty)} $sat x ${_fmtAngka.format(hrg)}',
           _fmtRp.format(tot));
     }
