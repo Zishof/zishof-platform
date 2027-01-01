@@ -2522,23 +2522,49 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
               })
           .toList();
       final catatan = _catatanPesananController.text.trim();
-      final res = await ApiClient.instance.aksi('laundry_simpan_penitipan', {
-        'memberId': _memberTerpilih!.id,
-        'namaPemilik': _memberTerpilih!.nama,
-        'keterangan': catatan,
-        'items': itemsPayload,
-      });
-      final nomorNota = '${res['nomorNota'] ?? await _buatKodeUnik()}';
-      final ghurfah = '${res['ghurfah'] ?? ''}'.trim();
+      final sekarang = DateTime.now();
+      final kunciMutasi =
+          'laundry_masuk:${_memberTerpilih!.id}:${sekarang.microsecondsSinceEpoch}';
+      final nomorNotaCadangan =
+          'LND-${DateFormat('yyMMdd-HHmmss').format(sekarang)}-${(sekarang.microsecond % 900) + 100}';
+      final bordirMember = _memberTerpilih!.nomorBordir.trim();
+      final ghurfahMember = _memberTerpilih!.ghurfah.trim();
+      final res = await MasterOffline.simpanAtauAntre(
+        'laundry_simpan_penitipan',
+        {
+          'memberId': _memberTerpilih!.id,
+          'namaPemilik': _memberTerpilih!.nama,
+          if (bordirMember.isNotEmpty) 'nomorBordir': bordirMember,
+          if (ghurfahMember.isNotEmpty) 'ghurfah': ghurfahMember,
+          if (Sesi.instance.tokoId != null) 'tokoId': Sesi.instance.tokoId,
+          'keterangan': catatan,
+          'items': itemsPayload,
+        },
+        kunci: kunciMutasi,
+      );
+      final tersinkronLangsung = res['offline'] != true;
+      final nomorNotaServer = '${res['nomorNota'] ?? ''}'.trim();
+      final nomorNota =
+          nomorNotaServer.isNotEmpty ? nomorNotaServer : nomorNotaCadangan;
+      final ghurfah = '${res['ghurfah'] ?? ghurfahMember}'.trim();
       final detail = res['data'] is Map
           ? Map<String, dynamic>.from(res['data'] as Map)
           : const <String, dynamic>{};
-      final rawBordir =
-          '${res['nomorBordir'] ?? detail['nomorBordir'] ?? res['nis'] ?? _memberTerpilih?.kode ?? ''}'
+      final rawBordir = [
+        '${res['nomorBordir'] ?? ''}'.trim(),
+        '${detail['nomorBordir'] ?? ''}'.trim(),
+        bordirMember,
+        '${res['nis'] ?? ''}'.trim(),
+        _memberTerpilih?.kode.trim() ?? '',
+      ].firstWhere((s) => s.isNotEmpty && s != '-', orElse: () => '');
+      final kodeBordir = rawBordir.isEmpty ? null : rawBordir;
+      final estOffline = DateFormat('dd-MM-yyyy').format(
+        sekarang.add(
+            Duration(days: Sesi.instance.laundryBatasAmbilHari.clamp(1, 14))),
+      );
+      final targetAmbil =
+          '${detail['tanggalAmbilTarget'] ?? (tersinkronLangsung ? '' : estOffline)}'
               .trim();
-      final kodeBordir =
-          (rawBordir.isEmpty || rawBordir == '-') ? null : rawBordir;
-      final targetAmbil = '${detail['tanggalAmbilTarget'] ?? ''}'.trim();
       final itemStruk = widget.keranjang
           .map((i) => {
                 'nama': i.produk.nama,
@@ -2567,11 +2593,11 @@ class _PanelKeranjangState extends State<PanelKeranjang> {
       final strukRoute = MaterialPageRoute(
         builder: (_) => StrukScreen(
           kode: nomorNota,
-          waktu: _formatWaktuServer(DateTime.now()),
+          waktu: _formatWaktuServer(sekarang),
           item: itemStruk,
           total: 0,
           metode: 'LAUNDRY PONDOK',
-          tersinkron: true,
+          tersinkron: tersinkronLangsung,
           bukaLaciSaatCetak: false,
           tanpaHarga: true,
           pelanggan: pelangganLabel,
@@ -5060,6 +5086,12 @@ class _DialogPilihMemberState extends State<_DialogPilihMember> {
                           leading: const Icon(Icons.person),
                           title: Text(a.nama),
                           subtitle: Text([
+                            if (a.nomorBordir.trim().isNotEmpty &&
+                                a.nomorBordir.trim() != '-')
+                              'Bordir: ${a.nomorBordir.trim()}',
+                            if (a.ghurfah.trim().isNotEmpty &&
+                                a.ghurfah.trim() != '-')
+                              a.ghurfah.trim(),
                             if (a.tipeNama.trim().isNotEmpty &&
                                 a.tipeNama.trim() != '-')
                               a.tipeNama.trim(),

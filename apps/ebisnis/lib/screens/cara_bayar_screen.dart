@@ -562,10 +562,14 @@ class _FormCaraBayarState extends State<_FormCaraBayar> with JejakGalat {
   }
 
   void _tegakkanAturanKasbon() {
-    if (_metodeKasbon && (_wajibPilihMember != true || !_masukSebagaiHutang)) {
+    if (_metodeKasbon &&
+        (_wajibPilihMember != true ||
+            !_masukSebagaiHutang ||
+            _memotongDeposit)) {
       setStateIfMounted(() {
         _wajibPilihMember = true;
         _masukSebagaiHutang = true;
+        _memotongDeposit = false;
       });
     }
   }
@@ -598,8 +602,20 @@ class _FormCaraBayarState extends State<_FormCaraBayar> with JejakGalat {
     _keterangan = TextEditingController(text: '${c?['keterangan'] ?? ''}');
     _manual = c == null ? true : (c['manual'] != false);
     _online = c?['online'] == true;
-    _memotongDeposit = c?['memotongDeposit'] == true;
-    _masukSebagaiHutang = _metodeKasbon || c?['masukSebagaiHutang'] == true;
+    final rawPotong = c?['memotongDeposit'] == true;
+    final rawHutang = _metodeKasbon || c?['masukSebagaiHutang'] == true;
+    if (_metodeKasbon) {
+      _masukSebagaiHutang = true;
+      _memotongDeposit = false;
+    } else if (rawPotong && rawHutang) {
+      // Saling eksklusif: bila data lama kadung menyalakan keduanya, utamakan
+      // Memotong Deposit dan matikan Piutang Customer agar saldo member terpotong.
+      _memotongDeposit = true;
+      _masukSebagaiHutang = false;
+    } else {
+      _memotongDeposit = rawPotong;
+      _masukSebagaiHutang = rawHutang;
+    }
     _wajibPilihMember = _metodeKasbon
         ? true
         : c == null || c['wajibPilihMember'] == null
@@ -674,14 +690,17 @@ class _FormCaraBayarState extends State<_FormCaraBayar> with JejakGalat {
           break;
         }
       }
-      final masukHutangEfektif = _metodeKasbon ? true : _masukSebagaiHutang;
+      final memotongDepositKirim = _metodeKasbon ? false : _memotongDeposit;
+      final masukHutangEfektif = _metodeKasbon
+          ? true
+          : (memotongDepositKirim ? false : _masukSebagaiHutang);
       final wajibPilihMemberRaw = _metodeKasbon ? true : _wajibPilihMember;
       final eksternalNonDeposit = CaraBayar.adalahMetodeEksternalNonDeposit(
         '${_kode.text.trim()} ${_nama.text.trim()}',
         online: _online,
       );
       final memotongDepositEfektif = !masukHutangEfektif &&
-          (_memotongDeposit ||
+          (memotongDepositKirim ||
               (!_online && !_manual && !eksternalNonDeposit));
       final wajibPilihMemberEfektif =
           (masukHutangEfektif || memotongDepositEfektif)
@@ -694,7 +713,7 @@ class _FormCaraBayarState extends State<_FormCaraBayar> with JejakGalat {
         'keterangan': _keterangan.text.trim(),
         'manual': _manual,
         'online': _online,
-        'memotongDeposit': _memotongDeposit,
+        'memotongDeposit': memotongDepositKirim,
         'masukSebagaiHutang': masukHutangEfektif,
         'wajibPilihMember': wajibPilihMemberRaw,
         'wajibPilihMemberEfektif': wajibPilihMemberEfektif,
@@ -787,6 +806,31 @@ class _FormCaraBayarState extends State<_FormCaraBayar> with JejakGalat {
             icon: Icons.payments_outlined,
             errorText: _pesanError,
             errorDetail: detailUntuk(_pesanError),
+            actions: [
+              OutlinedButton.icon(
+                onPressed:
+                    _menyimpan ? null : () => Navigator.of(context).pop(false),
+                icon: const Icon(Icons.close, size: 18),
+                label: const Text('Batal'),
+              ),
+              ElevatedButton.icon(
+                onPressed: _menyimpan ? null : _simpan,
+                icon: _menyimpan
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.save_outlined, size: 18),
+                label: const Text('Simpan'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                ),
+              ),
+            ],
             children: [
               AppFormSection(
                 judul: 'Identitas',
@@ -851,11 +895,16 @@ class _FormCaraBayarState extends State<_FormCaraBayar> with JejakGalat {
                     ),
                   AppFormSwitchTile(
                       title: 'Memotong Deposit',
-                      subtitle:
-                          'Transaksi dgn metode ini memotong saldo tabungan anggota.',
+                      subtitle: _metodeKasbon
+                          ? 'Metode Kasbon otomatis dicatat sebagai piutang customer sehingga tidak memotong saldo deposit.'
+                          : 'Transaksi dgn metode ini memotong saldo tabungan/voucher anggota (otomatis mematikan Piutang Customer).',
                       value: _memotongDeposit,
-                      onChanged: (v) =>
-                          setStateIfMounted(() => _memotongDeposit = v)),
+                      onChanged: _metodeKasbon
+                          ? null
+                          : (v) => setStateIfMounted(() {
+                                _memotongDeposit = v;
+                                if (v) _masukSebagaiHutang = false;
+                              })),
                 ],
               ),
               AppFormSection(
@@ -865,12 +914,14 @@ class _FormCaraBayarState extends State<_FormCaraBayar> with JejakGalat {
                     title: 'Masukkan sebagai Piutang Customer',
                     subtitle: _metodeKasbon
                         ? 'Semua Kasbon otomatis dicatat sebagai piutang customer dan dibatasi oleh "Maksimal Boleh Utang" pada Tipe Member.'
-                        : 'Transaksi dgn metode ini dicatat sebagai HUTANG pelanggan (piutang toko), bukan lunas. Dibatasi oleh field "Maksimal Boleh Utang" pada Tipe Member.',
+                        : 'Transaksi dgn metode ini dicatat sebagai HUTANG pelanggan (piutang toko), bukan potong saldo/lunas. Dibatasi oleh "Maksimal Boleh Utang" pada Tipe Member.',
                     value: _masukSebagaiHutang,
                     onChanged: _metodeKasbon
                         ? null
-                        : (v) =>
-                            setStateIfMounted(() => _masukSebagaiHutang = v),
+                        : (v) => setStateIfMounted(() {
+                              _masukSebagaiHutang = v;
+                              if (v) _memotongDeposit = false;
+                            }),
                   ),
                 ],
               ),
@@ -1031,31 +1082,6 @@ class _FormCaraBayarState extends State<_FormCaraBayar> with JejakGalat {
                       value: _aktif,
                       onChanged: (v) => setStateIfMounted(() => _aktif = v)),
                 ],
-              ),
-            ],
-            actions: [
-              OutlinedButton.icon(
-                onPressed:
-                    _menyimpan ? null : () => Navigator.of(context).pop(false),
-                icon: const Icon(Icons.close, size: 18),
-                label: const Text('Batal'),
-              ),
-              ElevatedButton.icon(
-                onPressed: _menyimpan ? null : _simpan,
-                icon: _menyimpan
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.save_outlined, size: 18),
-                label: const Text('Simpan'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                ),
               ),
             ],
           ),

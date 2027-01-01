@@ -69,11 +69,20 @@ class _DashboardLaundryScreenState extends State<DashboardLaundryScreen> {
   @override
   void initState() {
     super.initState();
+    MasterOffline.status.addListener(_saatStatusSinkronBerubah);
     _muatLocalFirst();
+  }
+
+  void _saatStatusSinkronBerubah() {
+    final fase = MasterOffline.status.value.fase;
+    if (fase == FaseSinkron.baruTersinkron || fase == FaseSinkron.diam) {
+      _muatLocalFirst(sembunyiLoading: true);
+    }
   }
 
   @override
   void dispose() {
+    MasterOffline.status.removeListener(_saatStatusSinkronBerubah);
     _cariCtrl.dispose();
     super.dispose();
   }
@@ -1876,38 +1885,97 @@ class _DialogPenerimaanLaundryState extends State<_DialogPenerimaanLaundry> {
 
   Future<void> _cariMember(String q) async {
     setStateIfMounted(() => _mencariMember = true);
+    final bersih = q.trim();
     try {
-      final res = await ApiClient.instance.aksi('cari_member', {
-        'keyword': q.trim(),
-        'q': q.trim(),
-        'limit': 40,
-      });
-      final raw = (res['data'] ?? res['members'] ?? res['anggota']) as List?;
-      final list = (raw ?? const [])
+      Map<String, dynamic> res;
+      if (bersih.isEmpty) {
+        res = await ApiClient.instance.aksi('anggota_transaksi_terbaru', {
+          if (Sesi.instance.idTokoTerpilih != null)
+            'id_toko': Sesi.instance.idTokoTerpilih,
+          'limit': 20,
+        });
+      } else {
+        res = await ApiClient.instance.aksi('cari_member', {
+          'keyword': bersih,
+          'q': bersih,
+          if (Sesi.instance.idTokoTerpilih != null)
+            'id_toko': Sesi.instance.idTokoTerpilih,
+          'limit': 40,
+        });
+      }
+      final raw =
+          (res['member'] ?? res['data'] ?? res['members'] ?? res['anggota'])
+              as List?;
+      var list = (raw ?? const [])
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
+      if (list.isEmpty && bersih.isEmpty) {
+        final cacheAwal =
+            await CoreDb.instance.cariAnggotaCache('', limit: 25);
+        list = cacheAwal
+            .map((b) => <String, dynamic>{
+                  'id': b['id'],
+                  'nama': b['nama'],
+                  'kode': b['kode'],
+                  'kodeIdentitas': b['kode_identitas'],
+                  'nomorBordir': b['nomor_bordir'],
+                  'ghurfah': b['ghurfah'],
+                  'tipeNama': b['tipe_nama'],
+                  'jenisNama': b['jenis_nama'],
+                  'unit': b['unit'],
+                })
+            .toList();
+      }
       setStateIfMounted(() {
         _hasilMember = list;
         _mencariMember = false;
       });
     } catch (_) {
-      setStateIfMounted(() => _mencariMember = false);
+      try {
+        final cache =
+            await CoreDb.instance.cariAnggotaCache(bersih, limit: 30);
+        final listCache = cache
+            .map((b) => <String, dynamic>{
+                  'id': b['id'],
+                  'nama': b['nama'],
+                  'kode': b['kode'],
+                  'kodeIdentitas': b['kode_identitas'],
+                  'nomorBordir': b['nomor_bordir'],
+                  'ghurfah': b['ghurfah'],
+                  'tipeNama': b['tipe_nama'],
+                  'jenisNama': b['jenis_nama'],
+                  'unit': b['unit'],
+                })
+            .toList();
+        setStateIfMounted(() {
+          _hasilMember = listCache;
+          _mencariMember = false;
+        });
+      } catch (_) {
+        setStateIfMounted(() => _mencariMember = false);
+      }
     }
   }
 
   void _pilihMember(Map<String, dynamic> m) {
     final nama = '${m['nama'] ?? ''}'.trim();
-    final kode =
-        '${m['nomorBordir'] ?? m['nomorIndukSantri'] ?? m['kode'] ?? ''}'
-            .trim();
+    final bordirAsli = [
+      '${m['nomorBordir'] ?? ''}'.trim(),
+      '${m['nomorIndukSantri'] ?? ''}'.trim(),
+      '${m['nomor_bordir'] ?? ''}'.trim(),
+    ].firstWhere((s) => s.isNotEmpty && s != '-', orElse: () => '');
+    final kodeFallback =
+        '${m['nis'] ?? m['kodePegawai'] ?? m['kode'] ?? ''}'.trim();
+    final kode = bordirAsli.isNotEmpty ? bordirAsli : kodeFallback;
     final ghurfah = '${m['ghurfah'] ?? m['asrama'] ?? ''}'.trim();
     final tipe =
-        '${m['kategoriNama'] ?? m['tipe'] ?? m['jenis'] ?? ''}'.toUpperCase();
+        '${m['tipeNama'] ?? m['kategoriNama'] ?? m['tipe'] ?? m['jenisNama'] ?? m['jenis'] ?? ''}'
+            .toUpperCase();
     setState(() {
       _memberTerpilih = m;
       _namaUmumCtrl.text = nama;
-      if (kode.isNotEmpty) _bordirCtrl.text = kode;
+      _bordirCtrl.text = kode;
       if (ghurfah.isNotEmpty) _ghurfahCtrl.text = ghurfah;
       if (tipe.contains('PEJUANG') ||
           tipe.contains('PEGAWAI') ||
@@ -1953,8 +2021,10 @@ class _DialogPenerimaanLaundryState extends State<_DialogPenerimaanLaundry> {
 
     setState(() => _menyimpan = true);
     final sekarang = DateTime.now();
-    final nomorNotaLokal =
-        'LND-${DateFormat('yyMMdd-HHmmss').format(sekarang)}';
+    final kunciMutasi =
+        'laundry_masuk:${sekarang.microsecondsSinceEpoch}';
+    final nomorNotaCadangan =
+        'LND-${DateFormat('yyMMdd-HHmmss').format(sekarang)}-${(sekarang.microsecond % 900) + 100}';
     final estSelesai = sekarang.add(
       Duration(days: Sesi.instance.laundryBatasAmbilHari.clamp(1, 14)),
     );
@@ -1965,7 +2035,6 @@ class _DialogPenerimaanLaundryState extends State<_DialogPenerimaanLaundry> {
       'kategori': _kategoriPelanggan,
       'nomorBordir': _bordirCtrl.text.trim(),
       'ghurfah': _ghurfahCtrl.text.trim(),
-      'nomorNota': nomorNotaLokal,
       'keterangan': _catatanCtrl.text.trim(),
       if (Sesi.instance.tokoId != null) 'tokoId': Sesi.instance.tokoId,
       'items': items,
@@ -1975,15 +2044,18 @@ class _DialogPenerimaanLaundryState extends State<_DialogPenerimaanLaundry> {
       final res = await MasterOffline.simpanAtauAntre(
         'laundry_simpan_penitipan',
         payload,
-        kunci: 'laundry_masuk:$nomorNotaLokal',
+        kunci: kunciMutasi,
       );
       final detailServer = res['data'] is Map
           ? Map<String, dynamic>.from(res['data'] as Map)
           : null;
+      final nomorNotaFinal =
+          '${res['nomorNota'] ?? detailServer?['nomorNota'] ?? ''}'.trim();
       final hasilRow = detailServer ??
           <String, dynamic>{
             'id': MasterOffline.idSementaraBaru(),
-            'nomorNota': nomorNotaLokal,
+            'nomorNota':
+                nomorNotaFinal.isNotEmpty ? nomorNotaFinal : nomorNotaCadangan,
             'kodeCabang': Sesi.instance.tokoNama.isNotEmpty
                 ? Sesi.instance.tokoNama
                 : 'LND-01',

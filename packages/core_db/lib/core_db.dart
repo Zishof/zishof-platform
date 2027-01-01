@@ -242,7 +242,7 @@ class CoreDb {
     final database = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 23,
+        version: 24,
         // PENTING (Desktop FFI): CoreDb.instance sudah menjaga satu koneksi per
         // isolate melalui `_db` dan `_openingDb`. Memakai `singleInstance: true`
         // pada `sqflite_common_ffi` mengaktifkan `DatabaseTracker` yang mencatat
@@ -710,6 +710,8 @@ class CoreDb {
       ['maksimal_transaksi_mingguan', 'REAL DEFAULT 0'],
       ['maksimal_transaksi_bulanan', 'REAL DEFAULT 0'],
       ['tidak_dapat_diskon', 'INTEGER DEFAULT 0'],
+      ['nomor_bordir', 'TEXT'],
+      ['ghurfah', 'TEXT'],
     ];
     for (final k in kolomAnggota) {
       await _tambahKolomJikaBelumAda(db, 'anggota_cache', k[0], k[1]);
@@ -924,6 +926,11 @@ class CoreDb {
       await _tambahKolomJikaBelumAda(
           db, 'anggota_cache', 'tidak_dapat_diskon', 'INTEGER DEFAULT 0');
     }
+    if (versiLama < 24) {
+      for (final kolom in const ['nomor_bordir', 'ghurfah']) {
+        await _tambahKolomJikaBelumAda(db, 'anggota_cache', kolom, 'TEXT');
+      }
+    }
   }
 
   /// Pemetaan id sementara (negatif, dibuat klien saat offline) -> id server.
@@ -1049,6 +1056,8 @@ class CoreDb {
         maksimal_transaksi_mingguan REAL DEFAULT 0,
         maksimal_transaksi_bulanan REAL DEFAULT 0,
         tidak_dapat_diskon INTEGER DEFAULT 0,
+        nomor_bordir TEXT,
+        ghurfah TEXT,
         foto_url TEXT
       )
     ''');
@@ -2210,11 +2219,12 @@ class CoreDb {
     final stem =
         (lower.length >= 6 && lower.endsWith('ah')) ? lower.substring(0, lower.length - 1) : lower;
     final rapat = stem.replaceAll(RegExp(r'[-\s]+'), '');
-    final args = <Object?>[kw, kw, kw, kw, kw, kw, kw, kw];
+    final args = <Object?>[kw, kw, kw, kw, kw, kw, kw, kw, kw, kw];
     final buf = StringBuffer(
       'nama LIKE ? OR kode LIKE ? OR kode_identitas LIKE ? '
       'OR hp LIKE ? OR telp LIKE ? OR email LIKE ? '
-      'OR COALESCE(unit,\'\') LIKE ? OR COALESCE(tipe_nama,\'\') LIKE ?',
+      'OR COALESCE(unit,\'\') LIKE ? OR COALESCE(tipe_nama,\'\') LIKE ? '
+      'OR COALESCE(nomor_bordir,\'\') LIKE ? OR COALESCE(ghurfah,\'\') LIKE ?',
     );
     if (stem.length >= 4 && stem != bersih.toLowerCase()) {
       buf.write(' OR nama LIKE ?');

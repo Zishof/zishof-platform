@@ -886,6 +886,8 @@ class Anggota {
   final int? fotoUkuran;
   final bool tidakDapatDiskon;
   final bool tipeTidakDapatDiskon;
+  final String nomorBordir;
+  final String ghurfah;
 
   Anggota({
     required this.id,
@@ -919,6 +921,8 @@ class Anggota {
     this.fotoUkuran,
     this.tidakDapatDiskon = false,
     this.tipeTidakDapatDiskon = false,
+    this.nomorBordir = '',
+    this.ghurfah = '',
   });
 
   factory Anggota.fromJson(Map<String, dynamic> j) => Anggota(
@@ -957,6 +961,10 @@ class Anggota {
         tidakDapatDiskon:
             j['tidakDapatDiskon'] == true || j['tidak_dapat_diskon'] == true,
         tipeTidakDapatDiskon: j['tipeTidakDapatDiskon'] == true,
+        nomorBordir:
+            '${j['nomorBordir'] ?? j['nomorIndukSantri'] ?? j['nomor_bordir'] ?? ''}'
+                .trim(),
+        ghurfah: '${j['ghurfah'] ?? j['asrama'] ?? ''}'.trim(),
       );
 
   /// Dari baris cache lokal (anggota_cache, kolom snake_case SQLite) -- dipakai
@@ -986,6 +994,8 @@ class Anggota {
         minSaldo: 0,
         fotoUrl: (b['foto_url'] ?? '') as String,
         tidakDapatDiskon: (b['tidak_dapat_diskon'] as int? ?? 0) == 1,
+        nomorBordir: '${b['nomor_bordir'] ?? ''}'.trim(),
+        ghurfah: '${b['ghurfah'] ?? ''}'.trim(),
       );
 
   /// Baris utk `CoreDb.upsertAnggotaCache` dari respons `anggota_sync_list`.
@@ -1015,6 +1025,10 @@ class Anggota {
             (j['tidakDapatDiskon'] == true || j['tidak_dapat_diskon'] == true)
                 ? 1
                 : 0,
+        'nomor_bordir':
+            '${j['nomorBordir'] ?? j['nomorIndukSantri'] ?? j['nomor_bordir'] ?? ''}'
+                .trim(),
+        'ghurfah': '${j['ghurfah'] ?? j['asrama'] ?? ''}'.trim(),
         'foto_url': j['fotoUrl'],
       };
 }

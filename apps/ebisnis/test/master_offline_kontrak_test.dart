@@ -860,4 +860,24 @@ void main() {
             "master:laporan_katalog:\${widget.aksiKatalog}:\$scopePengguna"),
         reason: 'katalog hasil filter role tidak boleh dipakai silang akun');
   });
+
+  test('cara bayar menegakkan saling eksklusif potong deposit vs piutang customer', () {
+    final source =
+        rapat(File('lib/screens/cara_bayar_screen.dart').readAsStringSync());
+    expect(source, contains(rapat('if (v) _masukSebagaiHutang = false;')));
+    expect(source, contains(rapat('if (v) _memotongDeposit = false;')));
+    expect(source, contains(rapat('memotongDepositKirim ? false : _masukSebagaiHutang')));
+  });
+
+  test('penitipan laundry kasir & dialog memakai MasterOffline + nomor bordir otoritatif', () {
+    final keranjang =
+        rapat(File('lib/screens/keranjang_screen.dart').readAsStringSync());
+    expect(keranjang, contains(rapat("MasterOffline.simpanAtauAntre('laundry_simpan_penitipan'")));
+    expect(keranjang, contains(rapat('bordirMember')));
+    final dash = rapat(
+        File('lib/screens/laundry/dashboard_laundry_screen.dart')
+            .readAsStringSync());
+    expect(dash, contains(rapat("res['member'] ?? res['data']")));
+    expect(dash, contains(rapat('MasterOffline.status.addListener')));
+  });
 }
