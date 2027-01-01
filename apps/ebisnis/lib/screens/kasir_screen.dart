@@ -5384,6 +5384,17 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
     final produkRefundQty =
         ((lapBerjalan['produkRefundQty'] as num?)?.toDouble() ?? 0).round();
     final waktuBuka = _waktuBukaFormatted;
+    final rincianPerTanggal =
+        ((lapBerjalan['rincianPerTanggal'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+    final sesiLintasHari = lapBerjalan['sesiLintasHari'] == true ||
+        rincianPerTanggal.length > 1;
+    final tunaiHariIni =
+        (lapBerjalan['penjualanTunaiHariIni'] as num?)?.toDouble() ?? 0;
+    final tunaiHariSebelumnya =
+        (lapBerjalan['penjualanTunaiHariSebelumnya'] as num?)?.toDouble() ?? 0;
     return AlertDialog(
       title: Wrap(
         alignment: WrapAlignment.spaceBetween,
@@ -5437,6 +5448,111 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
                           fontWeight: FontWeight.w600,
                           fontSize: 13)),
                 ),
+              if (sesiLintasHari && rincianPerTanggal.isNotEmpty) ...[
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFF59E0B)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.info_outline,
+                              size: 17, color: Color(0xFFB45309)),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Shift Lintas Hari (${rincianPerTanggal.length} Tanggal)',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF92400E),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Shift ini dibuka sebelum hari ini dan belum ditutup kemarin, sehingga Penjualan Tunai menghitung akumulasi seluruh hari sejak shift dibuka '
+                        '(Hari sebelumnya: ${_formatRupiah.format(tunaiHariSebelumnya)} + Hari ini: ${_formatRupiah.format(tunaiHariIni)}).',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xFF78350F),
+                          height: 1.3,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      for (final rt in rincianPerTanggal)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 1.5),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                '• ${rt['tanggal'] ?? '-'}${rt['hariIni'] == true ? ' (Hari Ini)' : ''} · ${rt['jumlahTransaksi'] ?? 0} trx',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: rt['hariIni'] == true
+                                      ? FontWeight.w800
+                                      : FontWeight.w600,
+                                  color: const Color(0xFF78350F),
+                                ),
+                              ),
+                              Text(
+                                'Tunai ${_formatRupiah.format((rt['penjualanTunai'] as num?)?.toDouble() ?? 0)}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: rt['hariIni'] == true
+                                      ? FontWeight.w800
+                                      : FontWeight.w700,
+                                  color: const Color(0xFF78350F),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (tunaiHariSebelumnya > 0) ...[
+                        const SizedBox(height: 6),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              foregroundColor: const Color(0xFF92400E),
+                              side: const BorderSide(color: Color(0xFFD97706)),
+                            ),
+                            onPressed: () {
+                              setState(() {
+                                _tampilFormMutasi = true;
+                                _jenisMutasi = 'KELUAR';
+                                if (_kategoriPilihan.contains('Lain-lain')) {
+                                  _kategoriTerpilih = 'Lain-lain';
+                                }
+                                _nominalMutasiController.text =
+                                    tunaiHariSebelumnya.toStringAsFixed(0);
+                                _catatanMutasiController.text =
+                                    'Setoran uang tunai shift hari sebelumnya';
+                              });
+                            },
+                            icon: const Icon(Icons.outbox_outlined, size: 15),
+                            label: Text(
+                              'Uang kemarin (${_formatRupiah.format(tunaiHariSebelumnya)}) sudah disetor? Catat Kas Keluar',
+                              style: const TextStyle(fontSize: 11.2),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
               Row(children: [
                 _kartuStat('Modal Awal', _formatRupiah.format(modalAwal)),
                 const SizedBox(width: 8),

@@ -75,7 +75,9 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
   List<Map<String, dynamic>> _soList = [];
 
   final TextEditingController _cariBahanCtrl = TextEditingController();
+  final TextEditingController _cariMenuCtrl = TextEditingController();
   String _filterKategoriBahan = 'SEMUA';
+  String _filterKategoriMenu = 'SEMUA';
   String _filterJenisSo = 'SEMUA';
 
   String get _bundleCacheKey =>
@@ -99,6 +101,7 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
   @override
   void dispose() {
     _cariBahanCtrl.dispose();
+    _cariMenuCtrl.dispose();
     _tab.dispose();
     super.dispose();
   }
@@ -959,247 +962,889 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
     }
   }
 
+  String _formatQtyResep(num? raw, {int maxDigits = 4}) {
+    final v = (raw ?? 0).toDouble();
+    if (v.abs() < 0.0000005) return '0';
+    // Tampilkan angka bersih tanpa trailing zero berlebihan (mis. 35, 0.25, 0.0007)
+    var s = v.toStringAsFixed(maxDigits);
+    if (s.contains('.')) {
+      s = s.replaceFirst(RegExp(r'0+$'), '');
+      if (s.endsWith('.')) {
+        s = s.substring(0, s.length - 1);
+      }
+    }
+    return s.replaceAll('.', ',');
+  }
+
+  String _namaKategoriMenu(String kode) {
+    final k = kode.trim().toUpperCase();
+    for (final g in _kategoriGizi) {
+      if ('${g['kode'] ?? ''}'.trim().toUpperCase() == k) {
+        final nama = '${g['nama'] ?? ''}'.trim();
+        return nama.isEmpty ? k : nama;
+      }
+    }
+    switch (k) {
+      case 'PROTEIN':
+        return 'Protein';
+      case 'KARBO':
+        return 'Karbohidrat';
+      case 'SERAT':
+        return 'Serat / Sayur';
+      case 'BUAH':
+        return 'Buah';
+      case 'SUSU':
+        return 'Susu & Olahan';
+      case 'BUMBU':
+        return 'Bumbu & Rempah';
+      case 'LEMAK':
+        return 'Lemak & Minyak';
+      default:
+        return kode.trim().isEmpty ? 'Menu Umum' : kode.trim();
+    }
+  }
+
+  List<Map<String, String>> _opsiKategoriMenuLengkap({String? kodeTambahan}) {
+    final hasil = <Map<String, String>>[];
+    final seen = <String>{};
+    void tambah(String kode, String nama) {
+      final k = kode.trim().toUpperCase();
+      if (k.isEmpty || !seen.add(k)) return;
+      hasil.add({
+        'kode': k,
+        'nama': nama.trim().isEmpty ? k : nama.trim(),
+      });
+    }
+
+    for (final g in _kategoriGizi) {
+      tambah('${g['kode'] ?? ''}', '${g['nama'] ?? ''}');
+    }
+    // Pastikan kategori standar & kategori menu catering tetap tersedia meski cache awal kosong
+    const bawaan = <List<String>>[
+      ['PROTEIN', 'Protein / Lauk Utama'],
+      ['KARBO', 'Karbohidrat'],
+      ['SERAT', 'Serat / Sayuran'],
+      ['PAKET_LENGKAP', 'Paket Menu Lengkap'],
+      ['LAUK_PENDAMPING', 'Lauk Pendamping'],
+      ['SUP_BERKUAH', 'Sup & Masakan Berkuah'],
+      ['BUAH', 'Buah'],
+      ['SUSU', 'Susu & Olahan'],
+      ['BUMBU', 'Bumbu Dasar & Sambal'],
+      ['LEMAK', 'Lemak & Minyak'],
+      ['SNACK_MINUMAN', 'Snack & Minuman'],
+    ];
+    for (final b in bawaan) {
+      tambah(b[0], b[1]);
+    }
+    for (final m in _menuList) {
+      final km = '${m['kategoriGizi'] ?? ''}'.trim();
+      if (km.isNotEmpty) {
+        tambah(km, _namaKategoriMenu(km));
+      }
+    }
+    if (kodeTambahan != null && kodeTambahan.trim().isNotEmpty) {
+      tambah(kodeTambahan, _namaKategoriMenu(kodeTambahan));
+    }
+    return hasil;
+  }
+
+  int _estimasiDefaultPorsiHarian() {
+    if (_porsiTarget.isEmpty) return 100;
+    int maxOrang = 0;
+    for (final r in _porsiTarget) {
+      if (r['aktif'] == false) continue;
+      maxOrang += ((r['jumlahOrang'] as num?)?.toInt() ?? 0);
+    }
+    return maxOrang > 0 ? maxOrang : 100;
+  }
+
+  Future<Map<String, String>?> _dialogTambahKategoriMenuBaru() async {
+    final namaCtrl = TextEditingController();
+    final ketCtrl = TextEditingController();
+    final hasil = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Tambah Kategori Menu Catering Baru'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: namaCtrl,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Nama Kategori Menu *',
+                  hintText: 'Contoh: Lauk Ayam, Tumisan, Paket Spesial, Sambal',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: ketCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Keterangan (Opsional)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final nama = namaCtrl.text.trim();
+              if (nama.isEmpty) return;
+              var kode = nama
+                  .toUpperCase()
+                  .replaceAll(RegExp(r'[^A-Z0-9]+'), '_')
+                  .replaceAll(RegExp(r'^_+|_+$'), '');
+              if (kode.isEmpty) kode = 'MENU_BARU';
+              if (kode.length > 36) kode = kode.substring(0, 36);
+              Navigator.pop(ctx, {
+                'kode': kode,
+                'nama': nama,
+                'keterangan': ketCtrl.text.trim(),
+              });
+            },
+            child: const Text('Simpan Kategori'),
+          ),
+        ],
+      ),
+    );
+    if (hasil == null || !mounted) return null;
+
+    final idLokal = MasterOffline.idSementaraBaru();
+    final rowKat = <String, dynamic>{
+      'id': idLokal,
+      'kode': hasil['kode']!,
+      'nama': hasil['nama']!,
+      'urutan': _kategoriGizi.length + 1,
+      'keterangan': hasil['keterangan'] ?? '',
+    };
+    setStateIfMounted(() {
+      final idx = _kategoriGizi.indexWhere((g) =>
+          '${g['kode']}'.toUpperCase() == hasil['kode']!.toUpperCase());
+      if (idx >= 0) {
+        _kategoriGizi[idx] = rowKat;
+      } else {
+        _kategoriGizi.add(rowKat);
+      }
+    });
+    await _simpanSnapshotBundleLokal();
+    if (!mounted) return hasil;
+
+    try {
+      await prosesSimpanMaster(
+        context,
+        aksi: 'dapur_kategori_menu_simpan',
+        body: {
+          'kode': hasil['kode'],
+          'nama': hasil['nama'],
+          'urutan': _kategoriGizi.length + 1,
+          'keterangan': hasil['keterangan'] ?? '',
+        },
+        kunci: 'dapur_kat_menu:${hasil['kode']}',
+        idLokal: idLokal,
+      );
+    } catch (_) {
+      // Tetap tersimpan lokal & akan tersinkron dari outbox atau saat simpan menu
+    }
+    return hasil;
+  }
+
   Future<void> _dialogMasterMenuDanResep({Map<String, dynamic>? menuAwal}) async {
     final namaCtrl = TextEditingController(text: '${menuAwal?['nama'] ?? ''}');
-    String gizi = '${menuAwal?['kategoriGizi'] ?? 'PROTEIN'}';
-    String waktu = '${menuAwal?['jenisWaktu'] ?? 'SIANG'}';
+    String gizi = '${menuAwal?['kategoriGizi'] ?? 'PROTEIN'}'.trim();
+    if (gizi.isEmpty) gizi = 'PROTEIN';
+    // Pertahankan nilai jenisWaktu lama bila mengedit menu existing, namun tidak ditampilkan
+    // di form Master Menu karena waktu makan diatur pada Jadwal Menu Harian.
+    final String waktu = '${menuAwal?['jenisWaktu'] ?? ''}'.trim();
+    final int basisAwalRaw = (menuAwal?['porsiBasis'] as num?)?.toInt() ?? 0;
+    final int basisAwal = basisAwalRaw > 0
+        ? basisAwalRaw
+        : (menuAwal == null ? 100 : 1);
+    final porsiBasisCtrl = TextEditingController(text: '$basisAwal');
     final ketCtrl =
         TextEditingController(text: '${menuAwal?['keterangan'] ?? ''}');
-    final resepItems = <Map<String, dynamic>>[
-      for (final r in ((menuAwal?['resep'] as List?) ?? const []))
-        if (r is Map) Map<String, dynamic>.from(r),
-    ];
+
+    final resepItems = <Map<String, dynamic>>[];
+    for (final r in ((menuAwal?['resep'] as List?) ?? const [])) {
+      if (r is! Map) continue;
+      final item = Map<String, dynamic>.from(r);
+      final qPerPorsi =
+          ((item['qtyPerPorsi'] ?? item['qty_per_porsi']) as num?)
+                  ?.toDouble() ??
+              0.0;
+      final basisItemLama =
+          ((item['porsiBasis'] ?? item['porsi_basis']) as num?)?.toInt() ??
+              basisAwal;
+      final qBasisRaw =
+          ((item['qtyBasis'] ?? item['qty_basis']) as num?)?.toDouble() ?? 0.0;
+      double qBasis;
+      if (qBasisRaw > 0 && basisItemLama == basisAwal) {
+        qBasis = qBasisRaw;
+      } else {
+        qBasis = qPerPorsi * basisAwal;
+      }
+      item['qtyBasis'] = qBasis;
+      item['qty_basis'] = qBasis;
+      item['porsiBasis'] = basisAwal;
+      item['porsi_basis'] = basisAwal;
+      item['qtyPerPorsi'] = basisAwal > 0 ? (qBasis / basisAwal) : qPerPorsi;
+      item['qty_per_porsi'] = item['qtyPerPorsi'];
+      resepItems.add(item);
+    }
 
     Map<String, dynamic>? bahanPilih =
         _bahanStok.isNotEmpty ? _bahanStok.first : null;
-    final qtyPorsiCtrl = TextEditingController(text: '0.10');
-    String? fotoMenu;
+    final cariBahanModalCtrl = TextEditingController();
+    final qtyBasisInputCtrl = TextEditingController();
+    final ketBahanCtrl = TextEditingController();
+    String? fotoMenu = menuAwal?['foto']?.toString();
+    String? pesanValidasiModal;
+
+    int bacaPorsiBasis() {
+      final parsed = int.tryParse(
+              porsiBasisCtrl.text.trim().replaceAll('.', '').replaceAll(',', '')) ??
+          0;
+      return parsed > 0 ? parsed : 1;
+    }
+
+    void tambahBahanKeResep(StateSetter setModal) {
+      if (bahanPilih == null) {
+        setModal(() => pesanValidasiModal = 'Pilih bahan/bumbu terlebih dahulu.');
+        return;
+      }
+      final basisNow = bacaPorsiBasis();
+      final qBasis = double.tryParse(
+              qtyBasisInputCtrl.text.trim().replaceAll(',', '.')) ??
+          0.0;
+      if (qBasis <= 0) {
+        setModal(() => pesanValidasiModal =
+            'Isi jumlah pemakaian bahan untuk $basisNow porsi (lebih dari 0).');
+        return;
+      }
+      final bId = bahanPilih!['id'];
+      final satuan = '${bahanPilih!['satuan'] ?? 'kg'}';
+      final harga = (bahanPilih!['hargaSatuan'] as num?)?.toDouble() ?? 0.0;
+      final ketItem = ketBahanCtrl.text.trim();
+
+      setModal(() {
+        pesanValidasiModal = null;
+        final existingIdx = resepItems.indexWhere(
+            (x) => '${x['bahanId'] ?? x['bahan_id']}' == '$bId');
+        if (existingIdx >= 0) {
+          final prev =
+              (resepItems[existingIdx]['qtyBasis'] as num?)?.toDouble() ?? 0.0;
+          final gabung = prev + qBasis;
+          final perPorsi = gabung / basisNow;
+          resepItems[existingIdx] = {
+            ...resepItems[existingIdx],
+            'qtyBasis': gabung,
+            'qty_basis': gabung,
+            'porsiBasis': basisNow,
+            'porsi_basis': basisNow,
+            'qtyPerPorsi': perPorsi,
+            'qty_per_porsi': perPorsi,
+            'hargaSatuan': harga,
+            if (ketItem.isNotEmpty) 'keterangan': ketItem,
+          };
+        } else {
+          final perPorsi = qBasis / basisNow;
+          resepItems.add({
+            'bahanId': bId,
+            'bahan_id': bId,
+            'namaBahan': bahanPilih!['nama'],
+            'kategoriBahan': bahanPilih!['kategori'] ?? '',
+            'qtyBasis': qBasis,
+            'qty_basis': qBasis,
+            'porsiBasis': basisNow,
+            'porsi_basis': basisNow,
+            'qtyPerPorsi': perPorsi,
+            'qty_per_porsi': perPorsi,
+            'satuan': satuan,
+            'hargaSatuan': harga,
+            'keterangan': ketItem,
+          });
+        }
+        qtyBasisInputCtrl.clear();
+        ketBahanCtrl.clear();
+      });
+    }
+
+    final targetHarianPondok = _estimasiDefaultPorsiHarian();
+    final presetPorsi = <int>{1, 10, 50, 100, 250, targetHarianPondok, 350, 500}
+        .where((p) => p > 0)
+        .toList()
+      ..sort();
 
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: Text(menuAwal == null
-              ? 'Tambah Master Menu (Kategori Gizi) & Resep'
-              : 'Ubah Master Menu & Komposisi Resep'),
-          content: SizedBox(
-            width: 660,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: namaCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Nama Menu Masakan *',
-                      hintText:
-                          'Contoh: Ayam Goreng Lengkuas + Sayur Sop Wortel Buncis',
-                      border: OutlineInputBorder(),
+        builder: (ctx, setModal) {
+          final opsiKategori = _opsiKategoriMenuLengkap(kodeTambahan: gizi);
+          final porsiBasisNow = bacaPorsiBasis();
+          final kataCari = cariBahanModalCtrl.text.trim().toLowerCase();
+          final bahanTersaring = _bahanStok.where((b) {
+            if (kataCari.isEmpty) return true;
+            return '${b['nama']} ${b['kategori']} ${b['satuan']}'
+                .toLowerCase()
+                .contains(kataCari);
+          }).toList();
+          if (bahanPilih != null &&
+              !bahanTersaring.any((b) => b['id'] == bahanPilih!['id'])) {
+            bahanPilih = bahanTersaring.isNotEmpty ? bahanTersaring.first : null;
+          } else if (bahanPilih == null && bahanTersaring.isNotEmpty) {
+            bahanPilih = bahanTersaring.first;
+          }
+
+          double totalBiayaBatch = 0;
+          for (final item in resepItems) {
+            final qb = (item['qtyBasis'] as num?)?.toDouble() ?? 0.0;
+            double harga = (item['hargaSatuan'] as num?)?.toDouble() ?? 0.0;
+            if (harga <= 0) {
+              for (final b in _bahanStok) {
+                if ('${b['id']}' == '${item['bahanId'] ?? item['bahan_id']}') {
+                  harga = (b['hargaSatuan'] as num?)?.toDouble() ?? 0.0;
+                  break;
+                }
+              }
+            }
+            totalBiayaBatch += (qb * harga);
+          }
+          final biayaPerPorsi =
+              porsiBasisNow > 0 ? (totalBiayaBatch / porsiBasisNow) : 0.0;
+
+          return AlertDialog(
+            title: Text(menuAwal == null
+                ? 'Tambah Master Menu Catering & Komposisi Resep'
+                : 'Ubah Master Menu Catering & Komposisi Resep'),
+            content: SizedBox(
+              width: 760,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: namaCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama Menu Masakan *',
+                        hintText:
+                            'Contoh: Ayam Goreng Lengkuas / Sop Sayur / Nasi Kebuli',
+                        border: OutlineInputBorder(),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: gizi,
-                          decoration: const InputDecoration(
-                            labelText: 'Kategori Gizi (Protein/Karbo/Serat) *',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                                value: 'PROTEIN', child: Text('PROTEIN')),
-                            DropdownMenuItem(
-                                value: 'KARBO', child: Text('KARBOHIDRAT')),
-                            DropdownMenuItem(
-                                value: 'SERAT', child: Text('SERAT / SAYUR')),
-                            DropdownMenuItem(
-                                value: 'BUAH', child: Text('BUAH')),
-                            DropdownMenuItem(
-                                value: 'SUSU', child: Text('SUSU & OLAHAN')),
-                            DropdownMenuItem(
-                                value: 'BUMBU', child: Text('BUMBU & REMPAH')),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setModal(() => gizi = v);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: waktu,
-                          decoration: const InputDecoration(
-                            labelText: 'Rekomendasi Waktu Makan',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: const [
-                            DropdownMenuItem(value: 'PAGI', child: Text('PAGI')),
-                            DropdownMenuItem(
-                                value: 'SIANG', child: Text('SIANG')),
-                            DropdownMenuItem(
-                                value: 'MALAM', child: Text('MALAM')),
-                            DropdownMenuItem(
-                                value: 'SNACK', child: Text('SNACK')),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setModal(() => waktu = v);
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: ketCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Catatan Gizi / Standar Penyajian',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const Divider(height: 22),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () async {
-                            final picked = await FilePicker.platform.pickFiles(
-                              type: FileType.image,
-                            );
-                            if (picked != null && picked.files.isNotEmpty) {
-                              setModal(() => fotoMenu = picked.files.first.path);
-                            }
-                          },
-                          icon: const Icon(Icons.image),
-                          label: const Text('Pilih Foto Menu'),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Komposisi Resep Bahan Produksi per 1 Porsi Makan:',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 8),
-                  if (_bahanStok.isNotEmpty)
+                    const SizedBox(height: 10),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           flex: 3,
-                          child: DropdownButtonFormField<int>(
-                            value: (bahanPilih?['id'] as num?)?.toInt(),
+                          child: DropdownButtonFormField<String>(
+                            value: gizi,
                             isExpanded: true,
                             decoration: const InputDecoration(
-                              labelText: 'Pilih Bahan Produksi',
-                              isDense: true,
+                              labelText: 'Kategori Menu *',
                               border: OutlineInputBorder(),
                             ),
-                            items: _bahanStok
-                                .map((b) => DropdownMenuItem<int>(
-                                      value: (b['id'] as num?)?.toInt(),
+                            items: opsiKategori
+                                .map((kat) => DropdownMenuItem<String>(
+                                      value: kat['kode'],
                                       child: Text(
-                                        '${b['nama']} (${b['satuan']})',
+                                        '${kat['nama']} (${kat['kode']})',
                                         overflow: TextOverflow.ellipsis,
                                       ),
                                     ))
                                 .toList(),
-                            onChanged: (id) {
-                              for (final b in _bahanStok) {
-                                if ((b['id'] as num?)?.toInt() == id) {
-                                  setModal(() => bahanPilih = b);
-                                  break;
-                                }
-                              }
+                            onChanged: (v) {
+                              if (v != null) setModal(() => gizi = v);
                             },
                           ),
                         ),
                         const SizedBox(width: 8),
                         SizedBox(
-                          width: 135,
+                          height: 54,
+                          child: Tooltip(
+                            message: 'Buat kategori menu sendiri',
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final baru =
+                                    await _dialogTambahKategoriMenuBaru();
+                                if (baru != null) {
+                                  setModal(() => gizi = baru['kode']!);
+                                }
+                              },
+                              icon: const Icon(Icons.add, size: 18),
+                              label: const Text('+ Kategori'),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          flex: 2,
                           child: TextField(
-                            controller: qtyPorsiCtrl,
-                            keyboardType: const TextInputType.numberWithOptions(
-                                decimal: true),
+                            controller: porsiBasisCtrl,
+                            keyboardType: TextInputType.number,
+                            onChanged: (_) {
+                              final bBaru = bacaPorsiBasis();
+                              setModal(() {
+                                for (var i = 0; i < resepItems.length; i++) {
+                                  final qb = (resepItems[i]['qtyBasis'] as num?)
+                                          ?.toDouble() ??
+                                      0.0;
+                                  final perPorsi = qb / bBaru;
+                                  resepItems[i] = {
+                                    ...resepItems[i],
+                                    'porsiBasis': bBaru,
+                                    'porsi_basis': bBaru,
+                                    'qtyPerPorsi': perPorsi,
+                                    'qty_per_porsi': perPorsi,
+                                  };
+                                }
+                              });
+                            },
+                            decoration: const InputDecoration(
+                              labelText: 'Resep Ini Untuk Berapa Porsi? *',
+                              suffixText: 'porsi',
+                              helperText:
+                                  'Misal: 100 atau 350 porsi sekali masak',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text(
+                          'Pilih cepat basis porsi:',
+                          style: TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
+                        for (final p in presetPorsi)
+                          ActionChip(
+                            visualDensity: VisualDensity.compact,
+                            backgroundColor: porsiBasisNow == p
+                                ? const Color(0xFF047857)
+                                    .withValues(alpha: 0.16)
+                                : null,
+                            label: Text(
+                              '$p Porsi',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: porsiBasisNow == p
+                                    ? FontWeight.w800
+                                    : FontWeight.w500,
+                                color: porsiBasisNow == p
+                                    ? const Color(0xFF047857)
+                                    : null,
+                              ),
+                            ),
+                            onPressed: () {
+                              porsiBasisCtrl.text = '$p';
+                              setModal(() {
+                                for (var i = 0; i < resepItems.length; i++) {
+                                  final qb = (resepItems[i]['qtyBasis'] as num?)
+                                          ?.toDouble() ??
+                                      0.0;
+                                  final perPorsi = qb / p;
+                                  resepItems[i] = {
+                                    ...resepItems[i],
+                                    'porsiBasis': p,
+                                    'porsi_basis': p,
+                                    'qtyPerPorsi': perPorsi,
+                                    'qty_per_porsi': perPorsi,
+                                  };
+                                }
+                              });
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: ketCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Catatan Menu / Standar Penyajian',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            final picked = await FilePicker.platform.pickFiles(
+                              type: FileType.image,
+                            );
+                            if (picked != null && picked.files.isNotEmpty) {
+                              setModal(
+                                  () => fotoMenu = picked.files.first.path);
+                            }
+                          },
+                          icon: Icon(
+                            fotoMenu != null && fotoMenu!.isNotEmpty
+                                ? Icons.check_circle_outline
+                                : Icons.image_outlined,
+                            size: 18,
+                          ),
+                          label: Text(fotoMenu != null && fotoMenu!.isNotEmpty
+                              ? 'Foto Terpilih'
+                              : 'Foto Menu'),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 22),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF047857).withValues(alpha: 0.07),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color:
+                              const Color(0xFF047857).withValues(alpha: 0.25),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.soup_kitchen_outlined,
+                              color: Color(0xFF047857), size: 20),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Komposisi Resep Bahan & Bumbu untuk $porsiBasisNow Porsi Makan '
+                              '(tambahkan semua bahan utama + bumbu seperti ayam, garam, bawang putih, lengkuas, minyak, dll. — '
+                              'sistem otomatis menghitung takaran per 1 porsi).',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          TextButton.icon(
+                            onPressed: () async {
+                              await _dialogTambahBahanBaku();
+                              setModal(() {
+                                if (bahanPilih == null &&
+                                    _bahanStok.isNotEmpty) {
+                                  bahanPilih = _bahanStok.last;
+                                }
+                              });
+                            },
+                            icon: const Icon(Icons.add_box_outlined, size: 16),
+                            label: const Text('+ Bahan/Bumbu Baru'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 210,
+                          child: TextField(
+                            controller: cariBahanModalCtrl,
+                            onChanged: (_) => setModal(() {}),
+                            decoration: InputDecoration(
+                              prefixIcon: const Icon(Icons.search, size: 18),
+                              hintText: 'Cari ayam, garam, bawang...',
+                              isDense: true,
+                              border: const OutlineInputBorder(),
+                              suffixIcon: cariBahanModalCtrl.text.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      icon: const Icon(Icons.clear, size: 16),
+                                      onPressed: () {
+                                        cariBahanModalCtrl.clear();
+                                        setModal(() {});
+                                      },
+                                    ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: bahanTersaring.isEmpty
+                              ? const Text(
+                                  'Bahan belum ada di daftar. Klik "+ Bahan/Bumbu Baru" di kanan atas.',
+                                  style: TextStyle(fontSize: 12.5),
+                                )
+                              : DropdownButtonFormField<int>(
+                                  value: (bahanPilih?['id'] as num?)?.toInt(),
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText:
+                                        'Pilih Bahan Utama / Bumbu Produksi',
+                                    isDense: true,
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  items: bahanTersaring
+                                      .map((b) => DropdownMenuItem<int>(
+                                            value: (b['id'] as num?)?.toInt(),
+                                            child: Text(
+                                              '${b['nama']} (${b['satuan']})',
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ))
+                                      .toList(),
+                                  onChanged: (id) {
+                                    for (final b in bahanTersaring) {
+                                      if ((b['id'] as num?)?.toInt() == id) {
+                                        setModal(() => bahanPilih = b);
+                                        break;
+                                      }
+                                    }
+                                  },
+                                ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        SizedBox(
+                          width: 210,
+                          child: TextField(
+                            controller: qtyBasisInputCtrl,
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                                    decimal: true),
+                            onSubmitted: (_) => tambahBahanKeResep(setModal),
                             decoration: InputDecoration(
                               labelText:
-                                  'Takaran (${bahanPilih?['satuan'] ?? 'kg'})/porsi',
+                                  'Jumlah utk $porsiBasisNow porsi (${bahanPilih?['satuan'] ?? 'kg'}) *',
+                              hintText: 'Misal: 35 atau 0,25',
                               isDense: true,
                               border: const OutlineInputBorder(),
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
-                        FilledButton.tonalIcon(
-                          onPressed: () {
-                            if (bahanPilih == null) return;
-                            final q = double.tryParse(qtyPorsiCtrl.text
-                                    .trim()
-                                    .replaceAll(',', '.')) ??
-                                0.05;
-                            setModal(() {
-                              resepItems.add({
-                                'bahanId': bahanPilih!['id'],
-                                'bahan_id': bahanPilih!['id'],
-                                'namaBahan': bahanPilih!['nama'],
-                                'qtyPerPorsi': q,
-                                'qty_per_porsi': q,
-                                'satuan': bahanPilih!['satuan'],
-                              });
-                            });
-                          },
-                          icon: const Icon(Icons.add, size: 17),
-                          label: const Text('Tambah'),
+                        Expanded(
+                          child: TextField(
+                            controller: ketBahanCtrl,
+                            onSubmitted: (_) => tambahBahanKeResep(setModal),
+                            decoration: const InputDecoration(
+                              labelText:
+                                  'Catatan Takaran (opsional, mis. bumbu halus / marinasi)',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF047857),
+                          ),
+                          onPressed: () => tambahBahanKeResep(setModal),
+                          icon: const Icon(Icons.add, size: 18),
+                          label: const Text('Tambah Bahan'),
                         ),
                       ],
                     ),
-                  if (resepItems.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    ...resepItems.asMap().entries.map((e) => ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          title: Text(
-                            '${e.value['namaBahan']} — ${e.value['qtyPerPorsi']} ${e.value['satuan']} / porsi',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline,
-                                color: Colors.red),
-                            onPressed: () =>
-                                setModal(() => resepItems.removeAt(e.key)),
-                          ),
-                        )),
+                    if (pesanValidasiModal != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        pesanValidasiModal!,
+                        style: const TextStyle(
+                          color: Colors.red,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    if (resepItems.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.grey.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          'Belum ada bahan/bumbu ditambahkan. Pilih bahan di atas, isi takaran total untuk $porsiBasisNow porsi '
+                          '(contoh: Ayam Potongan 35 kg, Bawang Putih 1,2 kg, Garam 0,35 kg, Lengkuas 0,8 kg), lalu klik "Tambah Bahan" berulang kali.',
+                          style: const TextStyle(fontSize: 12.5),
+                        ),
+                      )
+                    else ...[
+                      Container(
+                        decoration: BoxDecoration(
+                          border: Border.all(
+                              color: Colors.grey.withValues(alpha: 0.3)),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Column(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF047857)
+                                    .withValues(alpha: 0.1),
+                                borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(7)),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Daftar Bahan & Bumbu Resep (${resepItems.length} bahan — untuk $porsiBasisNow porsi)',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ),
+                                  if (totalBiayaBatch > 0)
+                                    Text(
+                                      'Est. HPP: ${_rpDapur.format(biayaPerPorsi)}/porsi (${_rpDapur.format(totalBiayaBatch)} / $porsiBasisNow porsi)',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 12,
+                                        color: Color(0xFF047857),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            ...resepItems.asMap().entries.map((e) {
+                              final item = e.value;
+                              final sat = '${item['satuan'] ?? 'kg'}';
+                              final qb = (item['qtyBasis'] as num?)
+                                      ?.toDouble() ??
+                                  0.0;
+                              final qp = porsiBasisNow > 0
+                                  ? (qb / porsiBasisNow)
+                                  : ((item['qtyPerPorsi'] as num?)
+                                          ?.toDouble() ??
+                                      0.0);
+                              final ketB =
+                                  '${item['keterangan'] ?? ''}'.trim();
+                              return ListTile(
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 0),
+                                leading: CircleAvatar(
+                                  radius: 13,
+                                  backgroundColor: const Color(0xFF047857)
+                                      .withValues(alpha: 0.14),
+                                  child: Text(
+                                    '${e.key + 1}',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: Color(0xFF047857),
+                                    ),
+                                  ),
+                                ),
+                                title: Text(
+                                  '${item['namaBahan']} — ${_formatQtyResep(qb, maxDigits: 3)} $sat '
+                                  '(utk $porsiBasisNow porsi)',
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700),
+                                ),
+                                subtitle: Text(
+                                  'Otomatis per 1 porsi: ${_formatQtyResep(qp, maxDigits: 5)} $sat/porsi'
+                                  '${ketB.isNotEmpty ? '  •  $ketB' : ''}',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                trailing: IconButton(
+                                  tooltip: 'Hapus bahan dari resep',
+                                  icon: const Icon(Icons.delete_outline,
+                                      color: Colors.red, size: 20),
+                                  onPressed: () => setModal(
+                                      () => resepItems.removeAt(e.key)),
+                                ),
+                              );
+                            }),
+                          ],
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Batal')),
-            FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Simpan Menu & Resep')),
-          ],
-        ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Batal')),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF047857),
+                ),
+                onPressed: () {
+                  if (namaCtrl.text.trim().isEmpty) {
+                    setModal(() =>
+                        pesanValidasiModal = 'Nama Menu Masakan wajib diisi.');
+                    return;
+                  }
+                  // Auto-commit: bila staf sudah mengisi angka takaran bahan di input
+                  // tetapi langsung klik "Simpan Menu & Resep" tanpa klik "Tambah Bahan",
+                  // otomatis masukkan bahan tersebut ke daftar resep!
+                  final pendingQty = double.tryParse(
+                          qtyBasisInputCtrl.text.trim().replaceAll(',', '.')) ??
+                      0.0;
+                  if (pendingQty > 0 && bahanPilih != null) {
+                    tambahBahanKeResep(setModal);
+                  }
+                  Navigator.pop(ctx, true);
+                },
+                icon: const Icon(Icons.save_outlined, size: 18),
+                label: const Text('Simpan Menu & Resep'),
+              ),
+            ],
+          );
+        },
       ),
     );
     if (ok != true || !mounted || namaCtrl.text.trim().isEmpty) return;
 
+    final porsiBasisFinal = bacaPorsiBasis();
+    final resepTersimpan = resepItems.map((item) {
+      final qb = (item['qtyBasis'] as num?)?.toDouble() ?? 0.0;
+      final qp = porsiBasisFinal > 0 ? (qb / porsiBasisFinal) : qb;
+      return <String, dynamic>{
+        ...item,
+        'porsiBasis': porsiBasisFinal,
+        'porsi_basis': porsiBasisFinal,
+        'qtyBasis': qb,
+        'qty_basis': qb,
+        'qtyPerPorsi': qp,
+        'qty_per_porsi': qp,
+      };
+    }).toList();
+
     final id =
         (menuAwal?['id'] as num?)?.toInt() ?? MasterOffline.idSementaraBaru();
+    final namaKategoriLabel = _namaKategoriMenu(gizi);
     final rowLokal = <String, dynamic>{
       'id': id,
       'nama': namaCtrl.text.trim(),
       'kategoriGizi': gizi,
       'jenisWaktu': waktu,
+      'porsiBasis': porsiBasisFinal,
       'keterangan': ketCtrl.text.trim(),
       'foto': fotoMenu,
-      'jumlahBahanResep': resepItems.length,
-      'resep': resepItems,
+      'jumlahBahanResep': resepTersimpan.length,
+      'resep': resepTersimpan,
     };
 
     setStateIfMounted(() {
@@ -1221,10 +1866,12 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
           if (id > 0) 'id': id,
           'nama': namaCtrl.text.trim(),
           'kategori_gizi': gizi,
+          'nama_kategori_gizi': namaKategoriLabel,
           'jenis_waktu': waktu,
+          'porsi_basis': porsiBasisFinal,
           'keterangan': ketCtrl.text.trim(),
           'foto': fotoMenu,
-          'resep': resepItems,
+          'resep': resepTersimpan,
         },
         kunci: 'dapur_menu:$id',
         idLokal: id < 0 ? id : null,
@@ -1236,47 +1883,142 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
     }
   }
 
-  /// Dialog **Pengajuan PO Catering ke Bagian Purchasing** (mendukung multi-item bahan produksi).
+  /// Dialog **Tambah Bahan Produksi / Bumbu Baru** (tersimpan lokal-first & tersinkron ke `dapur_bahan_simpan`).
   Future<void> _dialogTambahBahanBaku() async {
     final ctrlNama = TextEditingController();
-    final ctrlSatuan = TextEditingController(text: 'KG');
+    String kategoriBahan = 'BUMBU & REMPAH';
+    final ctrlSatuan = TextEditingController(text: 'kg');
     final ctrlHarga = TextEditingController();
     final r = await showDialog<Map<String, String>>(
       context: context,
-      builder: (dctx) => AlertDialog(
-        title: const Text('Tambah Bahan Baku'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(controller: ctrlNama, decoration: const InputDecoration(labelText: 'Nama Bahan')),
-            TextField(controller: ctrlSatuan, decoration: const InputDecoration(labelText: 'Satuan')),
-            TextField(controller: ctrlHarga, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Harga Satuan')),
+      builder: (dctx) => StatefulBuilder(
+        builder: (dctx, setModal) => AlertDialog(
+          title: const Text('Tambah Bahan Produksi / Bumbu Dapur'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: ctrlNama,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Nama Bahan / Bumbu *',
+                    hintText: 'Contoh: Garam Halus, Bawang Putih, Lengkuas',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  value: kategoriBahan,
+                  decoration: const InputDecoration(
+                    labelText: 'Kelompok Bahan',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                        value: 'SAYURAN & PROTEIN',
+                        child: Text('Sayuran & Lauk Protein')),
+                    DropdownMenuItem(
+                        value: 'BUMBU & REMPAH',
+                        child: Text('Bumbu & Rempah Dapur')),
+                    DropdownMenuItem(
+                        value: 'SEMBAKO', child: Text('Sembako & Bahan Kering')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setModal(() => kategoriBahan = v);
+                  },
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: ctrlSatuan,
+                        decoration: const InputDecoration(
+                          labelText: 'Satuan (kg / gram / liter / bks)',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: ctrlHarga,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Harga Satuan (Rp)',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(dctx),
+                child: const Text('Batal')),
+            FilledButton(
+              onPressed: () {
+                if (ctrlNama.text.trim().isEmpty) return;
+                Navigator.pop(dctx, <String, String>{
+                  'nama': ctrlNama.text.trim(),
+                  'kategori': kategoriBahan,
+                  'satuan': ctrlSatuan.text.trim().isEmpty
+                      ? 'kg'
+                      : ctrlSatuan.text.trim(),
+                  'harga': ctrlHarga.text.trim(),
+                });
+              },
+              child: const Text('Simpan Bahan'),
+            ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dctx), child: const Text('Batal')),
-          TextButton(
-            onPressed: () {
-              if (ctrlNama.text.trim().isEmpty) return;
-              Navigator.pop(dctx, <String, String>{
-                'nama': ctrlNama.text.trim(),
-                'satuan': ctrlSatuan.text.trim().isEmpty ? 'KG' : ctrlSatuan.text.trim(),
-                'harga': ctrlHarga.text.trim(),
-              });
-            },
-            child: const Text('Simpan'),
-          ),
-        ],
       ),
     );
-    if (r == null) return;
+    if (r == null || !mounted) return;
+    final idLokal = MasterOffline.idSementaraBaru();
+    final harga = double.tryParse(r['harga'] ?? '') ?? 0;
     final bahan = <String, dynamic>{
-      'id': -DateTime.now().microsecondsSinceEpoch,
+      'id': idLokal,
+      'kategori': r['kategori'] ?? 'BUMBU & REMPAH',
       'nama': r['nama'],
       'satuan': r['satuan'],
-      'hargaSatuan': double.tryParse(r['harga'] ?? '') ?? 0,
+      'qtyRab': 0.0,
+      'hargaSatuan': harga,
+      'jumlahRab': 0.0,
+      'stokMinimum': 0.0,
+      'stokSistem': 0.0,
+      'statusStok': 'HABIS',
+      'aktif': true,
     };
-    if (!_bahanStok.any((e) => e['nama'] == r['nama'])) _bahanStok.add(bahan);
+    setStateIfMounted(() {
+      if (!_bahanStok.any((e) =>
+          '${e['nama']}'.trim().toLowerCase() ==
+          '${r['nama']}'.trim().toLowerCase())) {
+        _bahanStok.add(bahan);
+      }
+    });
+    await _simpanSnapshotBundleLokal();
+    if (!mounted) return;
+    try {
+      await prosesSimpanMaster(
+        context,
+        aksi: 'dapur_bahan_simpan',
+        body: {
+          'kategori': r['kategori'] ?? 'BUMBU & REMPAH',
+          'nama': r['nama'],
+          'satuan': r['satuan'],
+          'harga_satuan': harga,
+        },
+        kunci: 'dapur_bahan:$idLokal',
+        idLokal: idLokal,
+      );
+      await _muatBundleLocalFirst();
+    } catch (_) {}
   }
 
   Future<void> _dialogBuatPoPurchasing() async {
@@ -2710,60 +3452,180 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
   }
 
   Widget _tabMasterMenuDanResep() {
+    final opsiKategori = _opsiKategoriMenuLengkap();
+    final kataCari = _cariMenuCtrl.text.trim().toLowerCase();
+    final menuTersaring = _menuList.where((m) {
+      final kodeKat = '${m['kategoriGizi'] ?? ''}'.trim().toUpperCase();
+      if (_filterKategoriMenu != 'SEMUA' && kodeKat != _filterKategoriMenu) {
+        return false;
+      }
+      if (kataCari.isEmpty) return true;
+      final resepStr = (((m['resep'] as List?) ?? const []))
+          .whereType<Map>()
+          .map((r) => '${r['namaBahan'] ?? ''}')
+          .join(' ');
+      return '${m['nama']} $kodeKat ${_namaKategoriMenu(kodeKat)} $resepStr'
+          .toLowerCase()
+          .contains(kataCari);
+    }).toList();
+
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: 12),
       children: [
         Wrap(
           spacing: 8,
           runSpacing: 8,
-          children: _kategoriGizi
-              .map((g) => Chip(
-                    avatar: const Icon(Icons.eco_outlined,
-                        size: 16, color: Color(0xFF047857)),
-                    label: Text('${g['kode']} — ${g['nama']}'),
-                  ))
-              .toList(),
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            ChoiceChip(
+              label: Text('Semua Kategori (${_menuList.length})'),
+              selected: _filterKategoriMenu == 'SEMUA',
+              onSelected: (_) =>
+                  setStateIfMounted(() => _filterKategoriMenu = 'SEMUA'),
+            ),
+            for (final kat in opsiKategori)
+              Builder(builder: (_) {
+                final kode = kat['kode']!;
+                final jml = _menuList
+                    .where((m) =>
+                        '${m['kategoriGizi'] ?? ''}'.trim().toUpperCase() ==
+                        kode)
+                    .length;
+                if (jml == 0 &&
+                    !_kategoriGizi.any(
+                        (g) => '${g['kode']}'.trim().toUpperCase() == kode)) {
+                  return const SizedBox.shrink();
+                }
+                return ChoiceChip(
+                  avatar: const Icon(Icons.restaurant_outlined,
+                      size: 15, color: Color(0xFF047857)),
+                  label: Text('${kat['nama']} ($jml)'),
+                  selected: _filterKategoriMenu == kode,
+                  onSelected: (_) =>
+                      setStateIfMounted(() => _filterKategoriMenu = kode),
+                );
+              }),
+            ActionChip(
+              avatar: const Icon(Icons.add, size: 16, color: Color(0xFF047857)),
+              label: const Text('+ Kategori Menu Baru'),
+              onPressed: () async {
+                final baru = await _dialogTambahKategoriMenuBaru();
+                if (baru != null) {
+                  setStateIfMounted(
+                      () => _filterKategoriMenu = baru['kode']!);
+                }
+              },
+            ),
+          ],
         ),
         const SizedBox(height: 12),
         AppSectionCard(
           judul:
-              'Data Master Menu Kategori Protein, Karbohidrat, Serat & Komposisi Resep (${_menuList.length})',
-          aksiJudul: FilledButton.icon(
-            onPressed: () => _dialogMasterMenuDanResep(),
-            icon: const Icon(Icons.restaurant_menu_outlined, size: 17),
-            label: const Text('+ Master Menu & Resep'),
-          ),
-          child: _menuList.isEmpty
-              ? const Text('Belum ada master menu terdaftar.')
-              : Column(
-                  children: _menuList.map((m) {
-                    final resep = ((m['resep'] as List?) ?? const [])
-                        .whereType<Map>()
-                        .toList();
-                    return ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor:
-                            const Color(0xFF047857).withValues(alpha: 0.12),
-                        child: const Icon(Icons.dinner_dining_outlined,
-                            color: Color(0xFF047857)),
-                      ),
-                      title: Text(
-                        '[${m['kategoriGizi']}] ${m['nama']}',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(
-                        resep.isEmpty
-                            ? 'Waktu: ${m['jenisWaktu']}  •  Klik pensil untuk mengisi takaran bahan resep/porsi'
-                            : 'Waktu: ${m['jenisWaktu']}  •  Resep (${resep.length} bahan): '
-                                '${resep.map((r) => '${r['namaBahan']} (${r['qtyPerPorsi']} ${r['satuan']})').join(', ')}',
-                      ),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.edit_outlined),
-                        onPressed: () => _dialogMasterMenuDanResep(menuAwal: m),
-                      ),
-                    );
-                  }).toList(),
+              'Data Master Menu Catering, Kategori Menu & Komposisi Resep (${menuTersaring.length})',
+          aksiJudul: Wrap(
+            spacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _dialogTambahKategoriMenuBaru,
+                icon: const Icon(Icons.category_outlined, size: 17),
+                label: const Text('+ Kategori Menu'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF047857),
                 ),
+                onPressed: () => _dialogMasterMenuDanResep(),
+                icon: const Icon(Icons.restaurant_menu_outlined, size: 17),
+                label: const Text('+ Master Menu & Resep'),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _cariMenuCtrl,
+                onChanged: (_) => setStateIfMounted(() {}),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search),
+                  hintText:
+                      'Cari nama menu, kategori menu, atau bahan/bumbu di dalam resep...',
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                  suffixIcon: _cariMenuCtrl.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.clear, size: 18),
+                          onPressed: () {
+                            _cariMenuCtrl.clear();
+                            setStateIfMounted(() {});
+                          },
+                        ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (menuTersaring.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text('Belum ada master menu pada kategori/pencarian ini.'),
+                )
+              else
+                ...menuTersaring.map((m) {
+                  final resep = ((m['resep'] as List?) ?? const [])
+                      .whereType<Map>()
+                      .toList();
+                  final kodeKat = '${m['kategoriGizi'] ?? 'PROTEIN'}';
+                  final labelKat = _namaKategoriMenu(kodeKat);
+                  final porsiBasis =
+                      ((m['porsiBasis'] as num?)?.toInt() ?? 0) > 0
+                          ? (m['porsiBasis'] as num).toInt()
+                          : 1;
+                  final ringkasanBahan = resep.map((r) {
+                    final sat = '${r['satuan'] ?? 'kg'}';
+                    final qp =
+                        ((r['qtyPerPorsi'] ?? r['qty_per_porsi']) as num?)
+                                ?.toDouble() ??
+                            0.0;
+                    final qbRaw =
+                        ((r['qtyBasis'] ?? r['qty_basis']) as num?)
+                                ?.toDouble() ??
+                            0.0;
+                    final qb = qbRaw > 0 ? qbRaw : (qp * porsiBasis);
+                    if (porsiBasis > 1) {
+                      return '${r['namaBahan']} (${_formatQtyResep(qb, maxDigits: 3)} $sat)';
+                    }
+                    return '${r['namaBahan']} (${_formatQtyResep(qp, maxDigits: 4)} $sat)';
+                  }).join(', ');
+
+                  final ketMenu = '${m['keterangan'] ?? ''}'.trim();
+                  return ListTile(
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    leading: CircleAvatar(
+                      backgroundColor:
+                          const Color(0xFF047857).withValues(alpha: 0.12),
+                      child: const Icon(Icons.dinner_dining_outlined,
+                          color: Color(0xFF047857)),
+                    ),
+                    title: Text(
+                      '[$labelKat] ${m['nama']}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      resep.isEmpty
+                          ? 'Kategori: $labelKat  •  Basis: $porsiBasis porsi  •  Klik pensil untuk mengisi komposisi bahan & bumbu resep'
+                          : 'Basis resep: $porsiBasis porsi  •  Komposisi (${resep.length} bahan & bumbu): $ringkasanBahan'
+                              '${ketMenu.isNotEmpty ? '  •  $ketMenu' : ''}',
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Ubah kategori menu, basis porsi & bahan resep',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () => _dialogMasterMenuDanResep(menuAwal: m),
+                    ),
+                  );
+                }),
+            ],
+          ),
         ),
       ],
     );

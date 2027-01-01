@@ -153,6 +153,16 @@ class LaporanTutupKasDialog extends StatelessWidget {
                       _rupiahLaporanKas.format(_angka('modalAwal'))),
                   _baris('Penjualan Tunai',
                       _rupiahLaporanKas.format(_angka('penjualanTunai'))),
+                  if (((laporan['rincianPerTanggal'] as List?)?.length ?? 0) >
+                      1)
+                    for (final rt
+                        in ((laporan['rincianPerTanggal'] as List?) ?? const [])
+                            .whereType<Map>()
+                            .map((e) => Map<String, dynamic>.from(e)))
+                      _baris(
+                        '  * Tunai ${rt['tanggal'] ?? '-'}',
+                        _rupiahLaporanKas.format(rt['penjualanTunai'] ?? 0),
+                      ),
                   if (_angka('returTunai') > 0)
                     _baris('Retur Tunai',
                         _rupiahLaporanKas.format(_angka('returTunai'))),

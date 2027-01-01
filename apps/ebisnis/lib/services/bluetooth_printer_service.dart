@@ -483,6 +483,16 @@ class BluetoothPrinterService {
     line('-' * cols);
     pair('Modal Awal', _fmtRp.format(angka('modalAwal')));
     pair('Penjualan Tunai', _fmtRp.format(angka('penjualanTunai')));
+    final rincianTgl = ((laporan['rincianPerTanggal'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    if (rincianTgl.length > 1) {
+      for (final rt in rincianTgl) {
+        pair('  * Tunai ${_bersihAscii('${rt['tanggal'] ?? '-'}')}',
+            _fmtRp.format(rt['penjualanTunai'] ?? 0));
+      }
+    }
     if (angka('returTunai') > 0) {
       pair('Retur Tunai', _fmtRp.format(angka('returTunai')));
     }

@@ -107,6 +107,14 @@ Future<(pw.Document, PdfPageFormat)> buatPdfLaporanTutupKas(
       pw.Divider(thickness: 0.5),
       baris('Modal Awal', rupiah.format(angka('modalAwal'))),
       baris('Penjualan Tunai', rupiah.format(angka('penjualanTunai'))),
+      if (((laporan['rincianPerTanggal'] as List?)?.length ?? 0) > 1)
+        ...((laporan['rincianPerTanggal'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .map((rt) => baris(
+                  '  * Tunai ${rt['tanggal'] ?? '-'}',
+                  rupiah.format(rt['penjualanTunai'] ?? 0),
+                )),
       if (angka('returTunai') > 0)
         baris('Retur Tunai', rupiah.format(angka('returTunai'))),
       baris('Kas Masuk', rupiah.format(kasMasuk)),

@@ -517,6 +517,9 @@ if (-not $SkipTests) {
         if (Test-Path -LiteralPath 'test\struk_ukuran_font_escpos_test.dart') {
             $daftarBerkasTes += 'test/struk_ukuran_font_escpos_test.dart'
         }
+        if (Test-Path -LiteralPath 'test\dapur_resep_batch_dan_shift_lintas_hari_test.dart') {
+            $daftarBerkasTes += 'test/dapur_resep_batch_dan_shift_lintas_hari_test.dart'
+        }
         foreach ($vk in $varianList) {
             Write-Host "   -> Menguji kontrak varian [$vk] ($($daftarBerkasTes.Count) suite)..." -ForegroundColor Cyan
             $testCode = Invoke-NativeCommand -AllowNonZeroExit -Command {
