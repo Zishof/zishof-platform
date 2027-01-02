@@ -1665,6 +1665,9 @@ class _KasirScreenState extends State<KasirScreen> {
             hasilTutup['penjualanTunaiKoreksi'];
         payloadTutup['alasan_koreksi'] = hasilTutup['alasanKoreksi'];
       }
+      if (hasilTutup['kontrolAyam'] is Map) {
+        payloadTutup['kontrol_ayam'] = hasilTutup['kontrolAyam'];
+      }
       final hasil =
           await ApiClient.instance.aksi('sesi_kas_tutup', payloadTutup);
       if (kodeLokal != null) await CoreDb.instance.tutupSesiKasLokal(kodeLokal);
@@ -5085,9 +5088,26 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
   final _alasanKoreksiController = TextEditingController();
   final _nominalMutasiController = TextEditingController();
   final _catatanMutasiController = TextEditingController();
+  final _gorengBagAcController = TextEditingController();
+  final _gorengBagAbController = TextEditingController();
+  final _gorengBagAkController = TextEditingController();
+  final _gorengPcsAbController = TextEditingController();
+  final _gorengPcsAkController = TextEditingController();
+  final _sisaSayapController = TextEditingController();
+  final _sisaPahaBawahController = TextEditingController();
+  final _sisaDadaController = TextEditingController();
+  final _sisaPahaAtasController = TextEditingController();
+  final _sisaNasiController = TextEditingController();
+  final _sisaCabeController = TextEditingController();
+  final _sisaTomatController = TextEditingController();
+  final _buangKertasController = TextEditingController();
+  final _buangNasiController = TextEditingController();
+  final _buangLainController = TextEditingController();
   String _jenisMutasi = 'KELUAR';
   String _kategoriTerpilih = _kategoriDefault.first;
   bool _tampilFormMutasi = false;
+  bool _tampilKontrolAyam = false;
+  bool _menyimpanKontrolAyam = false;
   bool _modeKoreksi = false;
   Uint8List? _buktiBytes;
   String? _buktiNamaFile;
@@ -5129,7 +5149,102 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
         TextEditingController(text: penjualanTunai.toStringAsFixed(0));
     _modalAwalController.addListener(_perbaruiTampilanKoreksi);
     _penjualanTunaiController.addListener(_perbaruiTampilanKoreksi);
+    final kaRaw = (_statusAktif['kontrolAyam'] ?? ringkasan['kontrolAyam']);
+    if (kaRaw is Map) {
+      _isiControllerKontrolAyam(Map<String, dynamic>.from(kaRaw));
+      if (kaRaw['adaIsian'] == true) {
+        _tampilKontrolAyam = true;
+      }
+    }
     unawaited(_pulihkanMutasiDanBuktiLokal());
+  }
+
+  String _fmtAngkaInput(Object? v) {
+    final d = (v as num?)?.toDouble() ?? 0.0;
+    if (d <= 0) return '';
+    return d == d.roundToDouble() ? d.toInt().toString() : d.toString();
+  }
+
+  double _bacaAngkaCtrl(TextEditingController c) {
+    final t = c.text.trim().replaceAll(',', '.');
+    final v = double.tryParse(t) ?? 0.0;
+    return v < 0 ? 0.0 : v;
+  }
+
+  void _isiControllerKontrolAyam(Map<String, dynamic> ka) {
+    _gorengBagAcController.text = _fmtAngkaInput(ka['gorengBagAc']);
+    _gorengBagAbController.text = _fmtAngkaInput(ka['gorengBagAb']);
+    _gorengBagAkController.text = _fmtAngkaInput(ka['gorengBagAk']);
+    _gorengPcsAbController.text = _fmtAngkaInput(ka['gorengPcsAb']);
+    _gorengPcsAkController.text = _fmtAngkaInput(ka['gorengPcsAk']);
+    _sisaSayapController.text = _fmtAngkaInput(ka['sisaSayap']);
+    _sisaPahaBawahController.text = _fmtAngkaInput(ka['sisaPahaBawah']);
+    _sisaDadaController.text = _fmtAngkaInput(ka['sisaDada']);
+    _sisaPahaAtasController.text = _fmtAngkaInput(ka['sisaPahaAtas']);
+    _sisaNasiController.text = _fmtAngkaInput(ka['sisaNasi']);
+    _sisaCabeController.text = _fmtAngkaInput(ka['sisaCabeSachet']);
+    _sisaTomatController.text = _fmtAngkaInput(ka['sisaTomatSachet']);
+    _buangKertasController.text = _fmtAngkaInput(ka['terbuangKertasNasi']);
+    _buangNasiController.text = _fmtAngkaInput(ka['terbuangNasi']);
+    _buangLainController.text = '${ka['terbuangLain'] ?? ''}'.trim();
+  }
+
+  Map<String, dynamic> _bangunMapKontrolAyam() {
+    final bagAc = _bacaAngkaCtrl(_gorengBagAcController);
+    final bagAb = _bacaAngkaCtrl(_gorengBagAbController);
+    final bagAk = _bacaAngkaCtrl(_gorengBagAkController);
+    final pcsAb = _bacaAngkaCtrl(_gorengPcsAbController);
+    final pcsAk = _bacaAngkaCtrl(_gorengPcsAkController);
+    final sisaSayap = _bacaAngkaCtrl(_sisaSayapController);
+    final sisaPahaBwh = _bacaAngkaCtrl(_sisaPahaBawahController);
+    final sisaDada = _bacaAngkaCtrl(_sisaDadaController);
+    final sisaPahaAts = _bacaAngkaCtrl(_sisaPahaAtasController);
+    final sisaNasi = _bacaAngkaCtrl(_sisaNasiController);
+    final sisaCabe = _bacaAngkaCtrl(_sisaCabeController);
+    final sisaTomat = _bacaAngkaCtrl(_sisaTomatController);
+    final buangKertas = _bacaAngkaCtrl(_buangKertasController);
+    final buangNasi = _bacaAngkaCtrl(_buangNasiController);
+    final buangLain = _buangLainController.text.trim();
+    final gorengPotAb = (bagAc * 5) + (bagAb * 9) + pcsAb;
+    final gorengPotAk = (bagAc * 4) + (bagAk * 9) + pcsAk;
+    final gorengPot = gorengPotAb + gorengPotAk;
+    final sisaAb = sisaDada + sisaPahaAts;
+    final sisaAk = sisaSayap + sisaPahaBwh;
+    final sisaPot = sisaAb + sisaAk;
+    final adaIsian = gorengPot > 0 ||
+        sisaPot > 0 ||
+        sisaNasi > 0 ||
+        sisaCabe > 0 ||
+        sisaTomat > 0 ||
+        buangKertas > 0 ||
+        buangNasi > 0 ||
+        buangLain.isNotEmpty;
+    return <String, dynamic>{
+      'gorengBagAc': bagAc,
+      'gorengBagAb': bagAb,
+      'gorengBagAk': bagAk,
+      'gorengPcsAb': pcsAb,
+      'gorengPcsAk': pcsAk,
+      'sisaSayap': sisaSayap,
+      'sisaPahaBawah': sisaPahaBwh,
+      'sisaDada': sisaDada,
+      'sisaPahaAtas': sisaPahaAts,
+      'sisaNasi': sisaNasi,
+      'sisaCabeSachet': sisaCabe,
+      'sisaTomatSachet': sisaTomat,
+      'terbuangKertasNasi': buangKertas,
+      'terbuangNasi': buangNasi,
+      'terbuangLain': buangLain,
+      'totalGorengBag': bagAc + bagAb + bagAk,
+      'totalGorengPcs': pcsAb + pcsAk,
+      'totalGorengPotongAb': gorengPotAb,
+      'totalGorengPotongAk': gorengPotAk,
+      'totalGorengPotong': gorengPot,
+      'totalSisaPotongAb': sisaAb,
+      'totalSisaPotongAk': sisaAk,
+      'totalSisaPotong': sisaPot,
+      'adaIsian': adaIsian,
+    };
   }
 
   /// Memulihkan catatan mutasi kas & foto bukti struk yang masih menunggu di
@@ -5178,9 +5293,32 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
           });
         } catch (_) {}
       }
+      final outboxAyam = await CoreDb.instance.outboxMasterAktif(
+        aksi: 'sesi_kas_kontrol_ayam_simpan',
+        awalanKunci: 'sesi_kas_kontrol_ayam:',
+      );
+      Map<String, dynamic>? kaPending;
+      if (outboxAyam.isNotEmpty) {
+        try {
+          final pKa = jsonDecode('${outboxAyam.last['payload_json'] ?? '{}'}')
+              as Map<String, dynamic>;
+          if (pKa['kontrol_ayam'] is Map) {
+            kaPending = Map<String, dynamic>.from(pKa['kontrol_ayam'] as Map);
+          }
+        } catch (_) {}
+      }
       if (!mounted) return;
-      if (tambahan.isNotEmpty || _buktiLokalCache.isNotEmpty) {
+      if (tambahan.isNotEmpty ||
+          _buktiLokalCache.isNotEmpty ||
+          kaPending != null) {
         setState(() {
+          if (kaPending != null) {
+            _isiControllerKontrolAyam(kaPending);
+            _statusAktif['kontrolAyam'] = _bangunMapKontrolAyam();
+            if (_bangunMapKontrolAyam()['adaIsian'] == true) {
+              _tampilKontrolAyam = true;
+            }
+          }
           if (tambahan.isNotEmpty) {
             _daftarMutasi = [..._daftarMutasi, ...tambahan];
             final lapBaru = _bangunLaporanBerjalan();
@@ -5310,6 +5448,21 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
     _alasanKoreksiController.dispose();
     _nominalMutasiController.dispose();
     _catatanMutasiController.dispose();
+    _gorengBagAcController.dispose();
+    _gorengBagAbController.dispose();
+    _gorengBagAkController.dispose();
+    _gorengPcsAbController.dispose();
+    _gorengPcsAkController.dispose();
+    _sisaSayapController.dispose();
+    _sisaPahaBawahController.dispose();
+    _sisaDadaController.dispose();
+    _sisaPahaAtasController.dispose();
+    _sisaNasiController.dispose();
+    _sisaCabeController.dispose();
+    _sisaTomatController.dispose();
+    _buangKertasController.dispose();
+    _buangNasiController.dispose();
+    _buangLainController.dispose();
     super.dispose();
   }
 
@@ -5364,7 +5517,67 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
           0,
       'produkRefundQty':
           _statusAktif['produkRefundQty'] ?? dasar['produkRefundQty'] ?? 0,
+      'kontrolAyam': _bangunMapKontrolAyam(),
     };
+  }
+
+  Future<void> _simpanKontrolAyamShift() async {
+    final ka = _bangunMapKontrolAyam();
+    final kunciSesi = '${_statusAktif['kodeSesiKas'] ?? _statusAktif['idSesiKas'] ?? Sesi.instance.tokoId ?? 0}';
+    setStateIfMounted(() {
+      _menyimpanKontrolAyam = true;
+      _error = null;
+    });
+    try {
+      final res = await prosesSimpanMaster(
+        context,
+        aksi: 'sesi_kas_kontrol_ayam_simpan',
+        kunci: 'sesi_kas_kontrol_ayam:$kunciSesi',
+        body: {
+          'id_toko': Sesi.instance.tokoId,
+          'id_sesi': _statusAktif['idSesiKas'],
+          'kode_sesi': _statusAktif['kodeSesiKas'],
+          'id_perangkat': IdentitasMesin.instance.idMesin,
+          'nama_perangkat': IdentitasMesin.instance.namaMesin,
+          'kontrol_ayam': ka,
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _statusAktif['kontrolAyam'] = res['kontrolAyam'] is Map
+            ? Map<String, dynamic>.from(res['kontrolAyam'] as Map)
+            : ka;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text(
+            'Kontrol Goreng Ayam, Sisa Warmer & Waste shift tersimpan.'),
+      ));
+    } catch (e) {
+      if (mounted) {
+        setStateIfMounted(
+            () => _error = 'Gagal menyimpan kontrol goreng ayam: $e');
+      }
+    } finally {
+      if (mounted) {
+        setStateIfMounted(() => _menyimpanKontrolAyam = false);
+      }
+    }
+  }
+
+  Widget _inputAngkaKontrol(String label, TextEditingController ctrl) {
+    return SizedBox(
+      width: 126,
+      child: TextField(
+        controller: ctrl,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        onChanged: (_) => setState(() {}),
+        decoration: InputDecoration(
+          labelText: label,
+          isDense: true,
+          border: const OutlineInputBorder(),
+        ),
+      ),
+    );
   }
 
   Future<void> _simpanMutasiKas() async {
@@ -5566,9 +5779,11 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
         return;
       }
     }
+    final kaTutup = _bangunMapKontrolAyam();
     Navigator.of(context).pop(<String, dynamic>{
       'uangFisik': uangFisik,
       'keterangan': _keteranganController.text.trim(),
+      if (kaTutup['adaIsian'] == true) 'kontrolAyam': kaTutup,
       if (modalAwalKoreksi != null) 'modalAwalKoreksi': modalAwalKoreksi,
       if (penjualanTunaiKoreksi != null)
         'penjualanTunaiKoreksi': penjualanTunaiKoreksi,
@@ -6111,6 +6326,153 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
                   ],
                 ),
               ),
+              const SizedBox(height: 10),
+              Builder(builder: (context) {
+                final kaLive = _bangunMapKontrolAyam();
+                final gorengPot =
+                    ((kaLive['totalGorengPotong'] as num?)?.toDouble() ?? 0)
+                        .round();
+                final sisaPot =
+                    ((kaLive['totalSisaPotong'] as num?)?.toDouble() ?? 0)
+                        .round();
+                return Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.pageBgOf(context),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.borderOf(context)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      InkWell(
+                        onTap: () => setState(
+                            () => _tampilKontrolAyam = !_tampilKontrolAyam),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.restaurant_outlined, size: 18),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                kaLive['adaIsian'] == true
+                                    ? 'Goreng Ayam & Sisa Warmer ($gorengPot Pot · Sisa $sisaPot)'
+                                    : 'Goreng Ayam, Sisa Warmer & Waste Shift',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700, fontSize: 13),
+                              ),
+                            ),
+                            Text(
+                              _tampilKontrolAyam ? 'Tutup' : '+ Isi',
+                              style: TextStyle(
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12.5),
+                            ),
+                            Icon(
+                              _tampilKontrolAyam
+                                  ? Icons.expand_less
+                                  : Icons.chevron_right,
+                              size: 18,
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_tampilKontrolAyam) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          '1. Total Goreng Ayam Shift (= $gorengPot Potong: AB ${((kaLive['totalGorengPotongAb'] as num?)?.toDouble() ?? 0).round()}, AK ${((kaLive['totalGorengPotongAk'] as num?)?.toDouble() ?? 0).round()})',
+                          style: const TextStyle(
+                              fontSize: 11.8, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _inputAngkaKontrol(
+                                'Bag AC (5AB+4AK)', _gorengBagAcController),
+                            _inputAngkaKontrol(
+                                'Bag AB (9AB)', _gorengBagAbController),
+                            _inputAngkaKontrol(
+                                'Bag AK (9AK)', _gorengBagAkController),
+                            _inputAngkaKontrol(
+                                'Pcs AB', _gorengPcsAbController),
+                            _inputAngkaKontrol(
+                                'Pcs AK', _gorengPcsAkController),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          '2. Sisa Ayam di Warmer (= $sisaPot Potong: AB ${((kaLive['totalSisaPotongAb'] as num?)?.toDouble() ?? 0).round()}, AK ${((kaLive['totalSisaPotongAk'] as num?)?.toDouble() ?? 0).round()})',
+                          style: const TextStyle(
+                              fontSize: 11.8, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _inputAngkaKontrol(
+                                'Sayap (pcs)', _sisaSayapController),
+                            _inputAngkaKontrol(
+                                'Paha Bawah', _sisaPahaBawahController),
+                            _inputAngkaKontrol(
+                                'Dada (pcs)', _sisaDadaController),
+                            _inputAngkaKontrol(
+                                'Paha Atas', _sisaPahaAtasController),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          '3. Sisa Bahan Kunci & Barang Terbuang (Waste)',
+                          style: TextStyle(
+                              fontSize: 11.8, fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _inputAngkaKontrol(
+                                'Sisa Nasi (prs)', _sisaNasiController),
+                            _inputAngkaKontrol(
+                                'Sisa Cabe (pcs)', _sisaCabeController),
+                            _inputAngkaKontrol(
+                                'Sisa Tomat (pcs)', _sisaTomatController),
+                            _inputAngkaKontrol(
+                                'Waste Kertas', _buangKertasController),
+                            _inputAngkaKontrol(
+                                'Waste Nasi', _buangNasiController),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _buangLainController,
+                          decoration: const InputDecoration(
+                            labelText:
+                                'Catatan Saldo Ayam / Barang Terbuang Lain',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: _menyimpanKontrolAyam
+                                ? null
+                                : _simpanKontrolAyamShift,
+                            icon: const Icon(Icons.save_outlined, size: 17),
+                            label: const Text(
+                                'Simpan Kontrol Goreng Ayam & Warmer'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              }),
               if (widget.bolehKoreksiNominal) ...[
                 const SizedBox(height: 8),
                 Align(

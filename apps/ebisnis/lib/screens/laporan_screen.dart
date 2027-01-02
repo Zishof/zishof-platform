@@ -110,6 +110,12 @@ class _LaporanScreenState extends State<LaporanScreen> with JejakGalat {
       'produk': true,
       'kategoriProduk': true,
     };
+    const itemSetoranHarian = <String, dynamic>{
+      'id': 'laporan_setoran_harian_outlet',
+      'judul': 'Form Setoran, Kas Shift & Penggunaan Barang Harian',
+      'ket':
+          'Padanan 100% 3-Blok Lembar Laporan Harian Keuangan & Dapur Outlet (DR Semplak): Blok 1A/1B Form Setoran per Shift + Total Gabungan Seluruh Shift (Omzet, Split Non-Tunai, Kas Keluar + Foto Struk, Lebih/Kurang, Sisa Tunai Disetorkan), Blok 2 Form Total Goreng Ayam Bag/Pcs, Sisa Warmer & Waste, serta Blok 3 Penggunaan Seluruh Bahan Baku (Out & Saldo).',
+    };
     const itemKasKeluarHarian = <String, dynamic>{
       'id': 'laporan_kas_keluar_harian',
       'judul': 'Laporan Harian Kas & Pengeluaran Per Kasir & Outlet',
@@ -147,6 +153,19 @@ class _LaporanScreenState extends State<LaporanScreen> with JejakGalat {
         itemsRaw = [Map<String, dynamic>.from(itemPosisi), ...itemsRaw];
       }
       if (targetKatKas.contains(namaKat)) {
+        final idxSetor = itemsRaw.indexWhere(
+            (it) => '${it['id'] ?? ''}' == 'laporan_setoran_harian_outlet');
+        if (idxSetor >= 0) {
+          itemsRaw[idxSetor] = <String, dynamic>{
+            ...itemsRaw[idxSetor],
+            ...itemSetoranHarian,
+          };
+        } else {
+          itemsRaw = [
+            Map<String, dynamic>.from(itemSetoranHarian),
+            ...itemsRaw,
+          ];
+        }
         if (!itemsRaw.any(
             (it) => '${it['id'] ?? ''}' == 'rincian_kas_keluar_harian')) {
           itemsRaw = [

@@ -317,6 +317,44 @@ class LaporanTutupKasDialog extends StatelessWidget {
                   _baris('Total Penjualan',
                       _rupiahLaporanKas.format(_angka('totalTransaksi')),
                       tebal: true),
+                  if (laporan['kontrolAyam'] is Map &&
+                      (laporan['kontrolAyam'] as Map)['adaIsian'] == true) ...[
+                    const Divider(),
+                    const Text('GORENG AYAM & SISA WARMER',
+                        style: TextStyle(fontWeight: FontWeight.bold)),
+                    Builder(builder: (context) {
+                      final ka =
+                          Map<String, dynamic>.from(laporan['kontrolAyam'] as Map);
+                      final gBag =
+                          (ka['totalGorengBag'] as num?)?.toDouble() ?? 0;
+                      final gPcs =
+                          (ka['totalGorengPcs'] as num?)?.toDouble() ?? 0;
+                      final gPot =
+                          ((ka['totalGorengPotong'] as num?)?.toDouble() ?? 0)
+                              .round();
+                      final sPot =
+                          ((ka['totalSisaPotong'] as num?)?.toDouble() ?? 0)
+                              .round();
+                      final wKertas =
+                          ((ka['terbuangKertasNasi'] as num?)?.toDouble() ?? 0)
+                              .round();
+                      final wNasi =
+                          (ka['terbuangNasi'] as num?)?.toDouble() ?? 0;
+                      final wLain = '${ka['terbuangLain'] ?? ''}'.trim();
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _baris('Total Goreng',
+                              '${gBag == gBag.roundToDouble() ? gBag.toInt() : gBag} Bag + ${gPcs.round()} Pcs ($gPot Pot)'),
+                          _baris('Sisa Warmer',
+                              '$sPot Pot (AB:${((ka['totalSisaPotongAb'] as num?)?.toDouble() ?? 0).round()} AK:${((ka['totalSisaPotongAk'] as num?)?.toDouble() ?? 0).round()})'),
+                          if (wKertas > 0 || wNasi > 0 || wLain.isNotEmpty)
+                            _baris('Barang Terbuang',
+                                'Kertas:$wKertas, Nasi:$wNasi${wLain.isNotEmpty ? ' ($wLain)' : ''}'),
+                        ],
+                      );
+                    }),
+                  ],
                 ]),
           ),
         ),

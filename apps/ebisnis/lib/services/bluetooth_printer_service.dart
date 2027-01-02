@@ -543,6 +543,32 @@ class BluetoothPrinterService {
     if (metode.isNotEmpty) line('-' * cols);
     pair('Jml Transaksi', '${angka('jumlahTransaksi')}', bold: true);
     pair('Total Penjualan', _fmtRp.format(angka('totalTransaksi')), bold: true);
+    if (laporan['kontrolAyam'] is Map &&
+        (laporan['kontrolAyam'] as Map)['adaIsian'] == true) {
+      final ka = Map<String, dynamic>.from(laporan['kontrolAyam'] as Map);
+      final gBag = (ka['totalGorengBag'] as num?)?.toDouble() ?? 0;
+      final gPcs = ((ka['totalGorengPcs'] as num?)?.toDouble() ?? 0).round();
+      final gPot = ((ka['totalGorengPotong'] as num?)?.toDouble() ?? 0).round();
+      final sPot = ((ka['totalSisaPotong'] as num?)?.toDouble() ?? 0).round();
+      final sAb =
+          ((ka['totalSisaPotongAb'] as num?)?.toDouble() ?? 0).round();
+      final sAk =
+          ((ka['totalSisaPotongAk'] as num?)?.toDouble() ?? 0).round();
+      final wK =
+          ((ka['terbuangKertasNasi'] as num?)?.toDouble() ?? 0).round();
+      final wN = (ka['terbuangNasi'] as num?)?.toDouble() ?? 0;
+      final wL = _bersihAscii('${ka['terbuangLain'] ?? ''}').trim();
+      line('-' * cols);
+      setFont(bold: true);
+      line('GORENG AYAM & SISA WARMER');
+      setFont(bold: false);
+      pair('Total Goreng',
+          '${gBag == gBag.roundToDouble() ? gBag.toInt() : gBag}Bg+${gPcs}Pc (${gPot}Pt)');
+      pair('Sisa Warmer', '${sPot}Pt (AB:$sAb AK:$sAk)');
+      if (wK > 0 || wN > 0 || wL.isNotEmpty) {
+        pair('Terbuang', 'Kr:$wK Ns:$wN${wL.isNotEmpty ? ' $wL' : ''}');
+      }
+    }
     cmd([0x1B, 0x64, 0x04]);
     cmd([0x1D, 0x56, 0x42, 0x00]);
     return out.takeBytes();

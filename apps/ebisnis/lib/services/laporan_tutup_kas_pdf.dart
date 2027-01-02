@@ -156,6 +156,38 @@ Future<(pw.Document, PdfPageFormat)> buatPdfLaporanTutupKas(
       baris('Jml Transaksi', angka('jumlahTransaksi').toString(), tebal: true),
       baris('Total Penjualan', rupiah.format(angka('totalTransaksi')),
           tebal: true),
+      if (laporan['kontrolAyam'] is Map &&
+          (laporan['kontrolAyam'] as Map)['adaIsian'] == true) ...[
+        pw.Divider(thickness: 0.5),
+        pw.Text('GORENG AYAM & SISA WARMER',
+            style: pw.TextStyle(
+                fontSize: ukuranFont, fontWeight: pw.FontWeight.bold)),
+        ...(() {
+          final ka = Map<String, dynamic>.from(laporan['kontrolAyam'] as Map);
+          final gBag = (ka['totalGorengBag'] as num?)?.toDouble() ?? 0;
+          final gPcs = ((ka['totalGorengPcs'] as num?)?.toDouble() ?? 0).round();
+          final gPot =
+              ((ka['totalGorengPotong'] as num?)?.toDouble() ?? 0).round();
+          final sPot =
+              ((ka['totalSisaPotong'] as num?)?.toDouble() ?? 0).round();
+          final sAb =
+              ((ka['totalSisaPotongAb'] as num?)?.toDouble() ?? 0).round();
+          final sAk =
+              ((ka['totalSisaPotongAk'] as num?)?.toDouble() ?? 0).round();
+          final wK =
+              ((ka['terbuangKertasNasi'] as num?)?.toDouble() ?? 0).round();
+          final wN = (ka['terbuangNasi'] as num?)?.toDouble() ?? 0;
+          final wL = '${ka['terbuangLain'] ?? ''}'.trim();
+          return <pw.Widget>[
+            baris('Total Goreng',
+                '${gBag == gBag.roundToDouble() ? gBag.toInt() : gBag} Bag+$gPcs Pcs ($gPot Pot)'),
+            baris('Sisa Warmer', '$sPot Pot (AB:$sAb AK:$sAk)'),
+            if (wK > 0 || wN > 0 || wL.isNotEmpty)
+              baris('Terbuang',
+                  'Krt:$wK Ns:$wN${wL.isNotEmpty ? ' ($wL)' : ''}'),
+          ];
+        })(),
+      ],
     ]),
   ));
   await dokumen.save();
