@@ -157,7 +157,17 @@ Keduanya ditandatangani **debug key** (UAT), bukan keystore rilis.
 
 ---
 
-## 8. Tautan
+## 8. Komunikasi & keputusan dengan tim DKB (grup WA)
+
+| Tanggal | Isi | Hasil |
+| :--- | :--- | :--- |
+| 31-12 (pagi) | Draf WA rilis v1.34.199+365 (perbaikan printer Bluetooth + panduan menu closing shift/tarik data + akun uji `niken_semplak`/`hendar_semplak`) | Terkirim ke grup |
+| 31-12 (siang) | Draf WA 8 pertanyaan (siapa mencatat, ambang approval, bukti, dampak ke kas, kategori, pelaporan, Kas Kecil, offline) | Dijawab tim: 1) a dan b; 2) a; 3) a; 4) a; 5) 14 kategori; 6) spv & akuntan, harian, per kasir & per outlet; 7) tidak; 8) ya |
+| 31-12 (sore) | Draf WA pengumuman rilis v1.34.200+366 (14 kategori + tautan APK) | Terkirim ke grup |
+
+Keputusan yang mengikat: tanpa ambang & tanpa approval; bukti wajib semua; kas keluar selalu mengurangi kas seharusnya; Kas Kecil tidak dipakai; tablet harus bisa offline. Rincian pada `docs/pos/ANALISIS-KAS-HARIAN-DKB.md` bab 9. Teks lengkap draf WA tersimpan di riwayat sesi Hermes (tidak di repo).
+
+## 9. Tautan
 
 - Release 366: https://github.com/Zishof/zishof-platform/releases/tag/dkb-v1.34.200-build366
 - APK 366: https://github.com/Zishof/zishof-platform/releases/download/dkb-v1.34.200-build366/dkb-1.34.200.apk
