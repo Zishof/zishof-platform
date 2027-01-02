@@ -1472,32 +1472,39 @@ class _PelayananResepPoskestrenViewState
             Material(
               color: AppColors.cardBgOf(context),
               borderRadius: BorderRadius.circular(10),
-              child: TabBar(
-                controller: _tab,
-                labelColor: const Color(0xFF047857),
-                indicatorColor: const Color(0xFF047857),
-                tabs: [
-                  Tab(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.schedule, size: 17),
-                        const SizedBox(width: 6),
-                        Text('Antrean Menunggu (${menunggu.length})'),
-                      ],
-                    ),
-                  ),
-                  Tab(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.check_circle_outline, size: 17),
-                        const SizedBox(width: 6),
-                        Text('Sudah Dilayani (${selesai.length})'),
-                      ],
-                    ),
-                  ),
-                ],
+              child: Builder(
+                builder: (ctx) {
+                  final sempit = MediaQuery.sizeOf(ctx).width < 460;
+                  return TabBar(
+                    controller: _tab,
+                    isScrollable: sempit,
+                    tabAlignment: sempit ? TabAlignment.start : null,
+                    labelColor: const Color(0xFF047857),
+                    indicatorColor: const Color(0xFF047857),
+                    tabs: [
+                      Tab(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.schedule, size: 17),
+                            const SizedBox(width: 6),
+                            Text('Antrean Menunggu (${menunggu.length})'),
+                          ],
+                        ),
+                      ),
+                      Tab(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.check_circle_outline, size: 17),
+                            const SizedBox(width: 6),
+                            Text('Sudah Dilayani (${selesai.length})'),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
             const SizedBox(height: 10),

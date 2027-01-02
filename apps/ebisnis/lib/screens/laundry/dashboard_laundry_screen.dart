@@ -1017,7 +1017,9 @@ class _DashboardLaundryScreenState extends State<DashboardLaundryScreen> {
                 physics: const NeverScrollableScrollPhysics(),
                 mainAxisSpacing: 10,
                 crossAxisSpacing: 10,
-                childAspectRatio: kolom == 6 ? 1.55 : 1.85,
+                childAspectRatio: kolom == 6
+                    ? 1.55
+                    : (lebar < 420 ? 1.42 : 1.85),
                 children: [
                   _kartuKpiTahapan(
                     judul: 'TOTAL TRANSAKSI',
@@ -1401,8 +1403,8 @@ class _DashboardLaundryScreenState extends State<DashboardLaundryScreen> {
                           const Text(' data', style: TextStyle(fontSize: 12.5)),
                         ],
                       ),
-                      SizedBox(
-                        width: 340,
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 340),
                         child: TextField(
                           controller: _cariCtrl,
                           onChanged: (_) => setState(() {}),
@@ -2091,7 +2093,12 @@ class _DialogPenerimaanLaundryState extends State<_DialogPenerimaanLaundry> {
 
   @override
   Widget build(BuildContext context) {
+    final isMobileDialog = MediaQuery.sizeOf(context).width < 600;
     return Dialog(
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isMobileDialog ? 12 : 40,
+        vertical: 16,
+      ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 860, maxHeight: 720),
@@ -2213,86 +2220,159 @@ class _DialogPenerimaanLaundryState extends State<_DialogPenerimaanLaundry> {
                       ],
 
                       // Baris Identitas Pelanggan, Kategori, Nomor Bordir, Ghurfah
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 4,
-                            child: TextField(
-                              controller: _namaUmumCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Nama Pelanggan / Santri *',
+                      if (isMobileDialog) ...[
+                        TextField(
+                          controller: _namaUmumCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Nama Pelanggan / Santri *',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        DropdownButtonFormField<String>(
+                          value: _kategoriPelanggan,
+                          isDense: true,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Kategori',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                                value: 'SANTRI', child: Text('SANTRI')),
+                            DropdownMenuItem(
+                                value: 'PEJUANG', child: Text('PEJUANG')),
+                            DropdownMenuItem(
+                                value: 'UMUM', child: Text('UMUM')),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _kategoriPelanggan = v);
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _bordirCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Nomor Bordir',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _ghurfahCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Ghurfah / Kamar',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _catatanCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Catatan Cucian',
+                            isDense: true,
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ] else ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              flex: 4,
+                              child: TextField(
+                                controller: _namaUmumCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Nama Pelanggan / Santri *',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              flex: 2,
+                              child: DropdownButtonFormField<String>(
+                                value: _kategoriPelanggan,
                                 isDense: true,
-                                border: OutlineInputBorder(),
+                                decoration: const InputDecoration(
+                                  labelText: 'Kategori',
+                                  border: OutlineInputBorder(),
+                                ),
+                                items: const [
+                                  DropdownMenuItem(
+                                      value: 'SANTRI', child: Text('SANTRI')),
+                                  DropdownMenuItem(
+                                      value: 'PEJUANG', child: Text('PEJUANG')),
+                                  DropdownMenuItem(
+                                      value: 'UMUM', child: Text('UMUM')),
+                                ],
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setState(() => _kategoriPelanggan = v);
+                                  }
+                                },
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            flex: 2,
-                            child: DropdownButtonFormField<String>(
-                              value: _kategoriPelanggan,
-                              isDense: true,
-                              decoration: const InputDecoration(
-                                labelText: 'Kategori',
-                                border: OutlineInputBorder(),
-                              ),
-                              items: const [
-                                DropdownMenuItem(
-                                    value: 'SANTRI', child: Text('SANTRI')),
-                                DropdownMenuItem(
-                                    value: 'PEJUANG', child: Text('PEJUANG')),
-                                DropdownMenuItem(
-                                    value: 'UMUM', child: Text('UMUM')),
-                              ],
-                              onChanged: (v) {
-                                if (v != null) {
-                                  setState(() => _kategoriPelanggan = v);
-                                }
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _bordirCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Nomor Bordir (opsional)',
-                                isDense: true,
-                                border: OutlineInputBorder(),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _bordirCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Nomor Bordir (opsional)',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: _ghurfahCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Ghurfah / Kamar (opsional)',
-                                isDense: true,
-                                border: OutlineInputBorder(),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _ghurfahCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Ghurfah / Kamar (opsional)',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: _catatanCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Catatan Cucian',
-                                isDense: true,
-                                border: OutlineInputBorder(),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextField(
+                                controller: _catatanCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: 'Catatan Cucian',
+                                  isDense: true,
+                                  border: OutlineInputBorder(),
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
+                      ],
 
                       const SizedBox(height: 14),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
                             'Pilih Jenis & Jumlah Pakaian (Total: $_totalPotong potong)',
@@ -2301,9 +2381,8 @@ class _DialogPenerimaanLaundryState extends State<_DialogPenerimaanLaundry> {
                               fontSize: 13.5,
                             ),
                           ),
-                          const Spacer(),
                           SizedBox(
-                            width: 220,
+                            width: isMobileDialog ? double.infinity : 220,
                             child: TextField(
                               controller: _itemBaruCtrl,
                               onSubmitted: (v) {

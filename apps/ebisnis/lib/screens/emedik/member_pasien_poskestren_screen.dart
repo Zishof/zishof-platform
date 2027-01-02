@@ -53,6 +53,7 @@ class _MemberPasienPoskestrenScreenState
 
   bool _memuat = true;
   bool _dariCache = false;
+  bool _infoStandarRmTerbukaMobile = false;
   String? _error;
   List<Map<String, dynamic>> _semuaPasien = [];
 
@@ -227,275 +228,275 @@ class _MemberPasienPoskestrenScreenState
     final simpan = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          title: Text(
-            modeUbah
-                ? 'Ubah Data Pasien Poskestren'
-                : 'Pendaftaran Member / Pasien Baru',
-          ),
-          content: SizedBox(
-            width: 640,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+        builder: (ctx, setModal) {
+          final isMobileModal = MediaQuery.sizeOf(ctx).width < 600;
+          final fieldKategori = DropdownButtonFormField<String>(
+            value: kategori,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Kategori Member *',
+              border: OutlineInputBorder(),
+            ),
+            items: const [
+              DropdownMenuItem(
+                value: 'SANTRI',
+                child: Text('Santri (SMP / SMA)'),
+              ),
+              DropdownMenuItem(
+                value: 'PEJUANG',
+                child: Text('Pejuang (Asatidz, Guru & Staf)'),
+              ),
+              DropdownMenuItem(
+                value: 'UMUM',
+                child: Text('Pasien Umum / Warga Luar'),
+              ),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              setModal(() {
+                kategori = v;
+                if (!modeUbah) {
+                  if (v == 'SANTRI') {
+                    unitCtrl.text = jenjang == 'SMA'
+                        ? 'SMAIQu Al-Bahjah Bogor'
+                        : 'SMPIQu Al-Bahjah Bogor';
+                  } else if (v == 'PEJUANG') {
+                    unitCtrl.text = 'Pejuang Al-Bahjah Bogor';
+                  } else {
+                    unitCtrl.text = 'Pasien Umum / Warga Luar';
+                  }
+                }
+              });
+            },
+          );
+          final fieldJenjang = DropdownButtonFormField<String>(
+            value: jenjang,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Jenjang (Kode RM)',
+              border: OutlineInputBorder(),
+            ),
+            items: const [
+              DropdownMenuItem(value: 'SMP', child: Text('SMP (01)')),
+              DropdownMenuItem(value: 'SMA', child: Text('SMA (02)')),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              setModal(() {
+                jenjang = v;
+                unitCtrl.text = v == 'SMA'
+                    ? 'SMAIQu Al-Bahjah Bogor'
+                    : 'SMPIQu Al-Bahjah Bogor';
+              });
+            },
+          );
+          final fieldNis = TextField(
+            controller: nisCtrl,
+            decoration: InputDecoration(
+              labelText: kategori == 'SANTRI'
+                  ? 'Nomor Induk Santri (NIS)'
+                  : kategori == 'PEJUANG'
+                      ? 'NIP / Kode Pejuang'
+                      : 'Kode Member (Opsional)',
+              helperText:
+                  'Bila sudah terdaftar akan otomatis disinkronkan tanpa error duplikat',
+              helperMaxLines: 2,
+              border: const OutlineInputBorder(),
+            ),
+          );
+          final fieldNoRm = TextField(
+            controller: noRmCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Nomor Rekam Medis (No. RM)',
+              hintText: 'Kosongkan = Otomatis Standar RM-YYYY-KK-xxxx',
+              border: OutlineInputBorder(),
+            ),
+          );
+          final fieldNama = TextField(
+            controller: namaCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Nama Lengkap Pasien *',
+              border: OutlineInputBorder(),
+            ),
+          );
+          final fieldNik = TextField(
+            controller: nikCtrl,
+            decoration: const InputDecoration(
+              labelText: 'NIK KTP / KK',
+              border: OutlineInputBorder(),
+            ),
+          );
+          final fieldGender = DropdownButtonFormField<String>(
+            value: gender,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Jenis Kelamin *',
+              border: OutlineInputBorder(),
+            ),
+            items: const [
+              DropdownMenuItem(
+                value: 'L',
+                child: Text('Laki-laki (Ikhwan)'),
+              ),
+              DropdownMenuItem(
+                value: 'P',
+                child: Text('Perempuan (Akhwat)'),
+              ),
+            ],
+            onChanged: (v) {
+              if (v != null) setModal(() => gender = v);
+            },
+          );
+          final fieldTglLahir = TextField(
+            controller: tglLahirCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Tanggal Lahir (YYYY-MM-DD)',
+              hintText: '2012-05-29',
+              border: OutlineInputBorder(),
+            ),
+          );
+          final fieldUnit = TextField(
+            controller: unitCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Unit Pendidikan / Divisi *',
+              border: OutlineInputBorder(),
+            ),
+          );
+          final fieldGhurfah = TextField(
+            controller: ghurfahCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Kamar / Ghurfah',
+              hintText: 'Mis. Ghurfah Sunan Ampel',
+              border: OutlineInputBorder(),
+            ),
+          );
+          final fieldWali = TextField(
+            controller: waliCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Nama Lengkap Wali / Penanggung Jawab',
+              border: OutlineInputBorder(),
+            ),
+          );
+          final fieldHpWali = TextField(
+            controller: hpWaliCtrl,
+            decoration: const InputDecoration(
+              labelText: 'No. HP / WA Wali / Pasien',
+              border: OutlineInputBorder(),
+            ),
+          );
+
+          Widget pasanganResponsif(Widget kiri, Widget kanan,
+              {int flexKiri = 1, int flexKanan = 1}) {
+            if (isMobileModal) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: kategori,
-                          decoration: const InputDecoration(
-                            labelText: 'Kategori Member *',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: 'SANTRI',
-                              child: Text('Santri (SMP / SMA)'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'PEJUANG',
-                              child: Text('Pejuang (Asatidz, Guru & Staf)'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'UMUM',
-                              child: Text('Pasien Umum / Warga Luar'),
-                            ),
-                          ],
-                          onChanged: (v) {
-                            if (v == null) return;
-                            setModal(() {
-                              kategori = v;
-                              if (!modeUbah) {
-                                if (v == 'SANTRI') {
-                                  unitCtrl.text = jenjang == 'SMA'
-                                      ? 'SMAIQu Al-Bahjah Bogor'
-                                      : 'SMPIQu Al-Bahjah Bogor';
-                                } else if (v == 'PEJUANG') {
-                                  unitCtrl.text = 'Pejuang Al-Bahjah Bogor';
-                                } else {
-                                  unitCtrl.text = 'Pasien Umum / Warga Luar';
-                                }
-                              }
-                            });
-                          },
-                        ),
-                      ),
-                      if (kategori == 'SANTRI') ...[
-                        const SizedBox(width: 12),
-                        SizedBox(
-                          width: 170,
-                          child: DropdownButtonFormField<String>(
-                            value: jenjang,
-                            decoration: const InputDecoration(
-                              labelText: 'Jenjang (Kode RM)',
-                              border: OutlineInputBorder(),
-                            ),
-                            items: const [
-                              DropdownMenuItem(
-                                  value: 'SMP', child: Text('SMP (01)')),
-                              DropdownMenuItem(
-                                  value: 'SMA', child: Text('SMA (02)')),
-                            ],
-                            onChanged: (v) {
-                              if (v == null) return;
-                              setModal(() {
-                                jenjang = v;
-                                unitCtrl.text = v == 'SMA'
-                                    ? 'SMAIQu Al-Bahjah Bogor'
-                                    : 'SMPIQu Al-Bahjah Bogor';
-                              });
-                            },
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: nisCtrl,
-                          decoration: InputDecoration(
-                            labelText: kategori == 'SANTRI'
-                                ? 'Nomor Induk Santri (NIS)'
-                                : kategori == 'PEJUANG'
-                                    ? 'NIP / Kode Pejuang'
-                                    : 'Kode Member (Opsional)',
-                            helperText:
-                                'Bila sudah terdaftar akan otomatis disinkronkan tanpa error duplikat',
-                            border: const OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: noRmCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Nomor Rekam Medis (No. RM)',
-                            hintText: 'Kosongkan = Otomatis Standar RM-YYYY-KK-xxxx',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: namaCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Nama Lengkap Pasien *',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: nikCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'NIK KTP / KK',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: gender,
-                          decoration: const InputDecoration(
-                            labelText: 'Jenis Kelamin *',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: 'L',
-                              child: Text('Laki-laki (Ikhwan)'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'P',
-                              child: Text('Perempuan (Akhwat)'),
-                            ),
-                          ],
-                          onChanged: (v) {
-                            if (v != null) setModal(() => gender = v);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: tglLahirCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Tanggal Lahir (YYYY-MM-DD)',
-                            hintText: '2012-05-29',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: unitCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Unit Pendidikan / Divisi *',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: ghurfahCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Kamar / Ghurfah',
-                            hintText: 'Mis. Ghurfah Sunan Ampel',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: waliCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Nama Lengkap Wali / Penanggung Jawab',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: hpWaliCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'No. HP / WA Wali / Pasien',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: alamatCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: 'Alamat Lengkap / Asal',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: alergiCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Riwayat Alergi Obat / Makanan (Bila Ada)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
+                  kiri,
+                  const SizedBox(height: 10),
+                  kanan,
                 ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: flexKiri, child: kiri),
+                const SizedBox(width: 12),
+                Expanded(flex: flexKanan, child: kanan),
+              ],
+            );
+          }
+
+          return AlertDialog(
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: isMobileModal ? 12 : 40,
+              vertical: 16,
+            ),
+            title: Text(
+              modeUbah
+                  ? 'Ubah Data Pasien Poskestren'
+                  : 'Pendaftaran Member / Pasien Baru',
+            ),
+            content: SizedBox(
+              width: 640,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (kategori == 'SANTRI')
+                      isMobileModal
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                fieldKategori,
+                                const SizedBox(height: 10),
+                                fieldJenjang,
+                              ],
+                            )
+                          : Row(
+                              children: [
+                                Expanded(child: fieldKategori),
+                                const SizedBox(width: 12),
+                                SizedBox(width: 170, child: fieldJenjang),
+                              ],
+                            )
+                    else
+                      fieldKategori,
+                    const SizedBox(height: 12),
+                    pasanganResponsif(fieldNis, fieldNoRm),
+                    const SizedBox(height: 12),
+                    pasanganResponsif(fieldNama, fieldNik,
+                        flexKiri: 2, flexKanan: 1),
+                    const SizedBox(height: 12),
+                    pasanganResponsif(fieldGender, fieldTglLahir),
+                    const SizedBox(height: 12),
+                    pasanganResponsif(fieldUnit, fieldGhurfah),
+                    const SizedBox(height: 12),
+                    pasanganResponsif(fieldWali, fieldHpWali),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: alamatCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Alamat Lengkap / Asal',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: alergiCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Riwayat Alergi Obat / Makanan (Bila Ada)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Batal'),
-            ),
-            FilledButton.icon(
-              onPressed: () {
-                if (namaCtrl.text.trim().isEmpty) {
-                  ScaffoldMessenger.of(ctx).showSnackBar(
-                    const SnackBar(
-                        content: Text('Nama lengkap pasien wajib diisi.')),
-                  );
-                  return;
-                }
-                Navigator.pop(ctx, true);
-              },
-              icon: const Icon(Icons.save_outlined),
-              label: const Text('Simpan Pasien'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Batal'),
+              ),
+              FilledButton.icon(
+                onPressed: () {
+                  if (namaCtrl.text.trim().isEmpty) {
+                    ScaffoldMessenger.of(ctx).showSnackBar(
+                      const SnackBar(
+                          content: Text('Nama lengkap pasien wajib diisi.')),
+                    );
+                    return;
+                  }
+                  Navigator.pop(ctx, true);
+                },
+                icon: const Icon(Icons.save_outlined),
+                label: const Text('Simpan Pasien'),
+              ),
+            ],
+          );
+        },
       ),
     );
 
@@ -568,44 +569,50 @@ class _MemberPasienPoskestrenScreenState
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: MediaQuery.sizeOf(ctx).width < 600 ? 12 : 40,
+          vertical: 16,
+        ),
         title: const Text('Revisi Nomor Rekam Medis (No. RM)'),
         content: SizedBox(
           width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Pasien: ${pasien['nama'] ?? '-'}\nNo. RM Saat Ini: $noRmLama',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Format Standar Poskestren:\n'
-                '• RM-YYYY-01-xxxx : Santri SMP / SMPIQu\n'
-                '• RM-YYYY-02-xxxx : Santri SMA / SMAIQu\n'
-                '• RM-YYYY-03-xxxx : Pejuang (Asatidz/Guru/Staf)\n'
-                '• RM-YYYY-04-xxxx : Pasien Umum / Warga Luar',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: ctrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nomor Rekam Medis Baru *',
-                  hintText: 'Mis. RM-2026-01-0042',
-                  border: OutlineInputBorder(),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Pasien: ${pasien['nama'] ?? '-'}\nNo. RM Saat Ini: $noRmLama',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: alasanCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Catatan Penyesuaian (Opsional)',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 8),
+                const Text(
+                  'Format Standar Poskestren:\n'
+                  '• RM-YYYY-01-xxxx : Santri SMP / SMPIQu\n'
+                  '• RM-YYYY-02-xxxx : Santri SMA / SMAIQu\n'
+                  '• RM-YYYY-03-xxxx : Pejuang (Asatidz/Guru/Staf)\n'
+                  '• RM-YYYY-04-xxxx : Pasien Umum / Warga Luar',
+                  style: TextStyle(fontSize: 12),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ctrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Nomor Rekam Medis Baru *',
+                    hintText: 'Mis. RM-2026-01-0042',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: alasanCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Catatan Penyesuaian (Opsional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         actions: [
@@ -736,87 +743,122 @@ class _MemberPasienPoskestrenScreenState
           ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _kartuStandarNoRm(context),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _cariCtrl,
-                  onChanged: (_) {
-                    _debounce?.cancel();
-                    _debounce = Timer(
-                      const Duration(milliseconds: 180),
-                      () => setStateIfMounted(() {}),
-                    );
-                  },
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search),
-                    hintText:
-                        'Cari No. RM, Nama Santri/Pejuang, NIS, NIK Santri (16 digit), Tanggal Lahir, Ghurfah, atau Wali...',
-                    isDense: true,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    suffixIcon: _cariCtrl.text.isEmpty
-                        ? null
-                        : IconButton(
-                            icon: const Icon(Icons.clear),
-                            onPressed: () {
-                              _cariCtrl.clear();
-                              setStateIfMounted(() {});
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isMobile = constraints.maxWidth < 680;
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (isMobile) const SizedBox(height: 4),
+                _kartuStandarNoRm(context, isMobile: isMobile),
+                const SizedBox(height: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _cariCtrl,
+                            onChanged: (_) {
+                              _debounce?.cancel();
+                              _debounce = Timer(
+                                const Duration(milliseconds: 180),
+                                () => setStateIfMounted(() {}),
+                              );
                             },
+                            decoration: InputDecoration(
+                              prefixIcon: const Icon(Icons.search),
+                              hintText: isMobile
+                                  ? 'Cari No. RM, Nama, NIS, NIK, Ghurfah...'
+                                  : 'Cari No. RM, Nama Santri/Pejuang, NIS, NIK Santri (16 digit), Tanggal Lahir, Ghurfah, atau Wali...',
+                              isDense: true,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              suffixIcon: _cariCtrl.text.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      icon: const Icon(Icons.clear),
+                                      onPressed: () {
+                                        _cariCtrl.clear();
+                                        setStateIfMounted(() {});
+                                      },
+                                    ),
+                            ),
                           ),
-                  ),
+                        ),
+                        if (_dariCache && !isMobile) ...[
+                          const SizedBox(width: 10),
+                          Chip(
+                            avatar: const Icon(Icons.offline_pin_outlined,
+                                size: 16),
+                            label: const Text('Data Lokal Tersimpan'),
+                            backgroundColor:
+                                AppColors.latarLembut(AppColors.warning),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (_dariCache && isMobile) ...[
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Chip(
+                          visualDensity: VisualDensity.compact,
+                          avatar:
+                              const Icon(Icons.offline_pin_outlined, size: 15),
+                          label: const Text('Data Lokal Tersimpan',
+                              style: TextStyle(fontSize: 11.5)),
+                          backgroundColor:
+                              AppColors.latarLembut(AppColors.warning),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
-              ),
-              if (_dariCache) ...[
-                const SizedBox(width: 10),
-                Chip(
-                  avatar: const Icon(Icons.offline_pin_outlined, size: 16),
-                  label: const Text('Data Lokal Tersimpan'),
-                  backgroundColor: AppColors.latarLembut(AppColors.warning),
+                const SizedBox(height: 6),
+                TabBar(
+                  controller: _tab,
+                  isScrollable: isMobile,
+                  tabAlignment: isMobile ? TabAlignment.start : null,
+                  labelColor: AppColors.primary,
+                  tabs: [
+                    Tab(text: 'Data Santri (SMP/SMA) ($santriCount)'),
+                    Tab(text: 'Data Pejuang / Staf ($pejuangCount)'),
+                    Tab(text: 'Member Umum ($umumCount)'),
+                  ],
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: _memuat
+                      ? const Center(child: CircularProgressIndicator())
+                      : _error != null && _semuaPasien.isEmpty
+                          ? Center(child: Text(_error!))
+                          : TabBarView(
+                              controller: _tab,
+                              children: [
+                                _bangunDaftar('SANTRI', isMobile: isMobile),
+                                _bangunDaftar('PEJUANG', isMobile: isMobile),
+                                _bangunDaftar('UMUM', isMobile: isMobile),
+                              ],
+                            ),
                 ),
               ],
-            ],
-          ),
-          const SizedBox(height: 8),
-          TabBar(
-            controller: _tab,
-            labelColor: AppColors.primary,
-            tabs: [
-              Tab(text: 'Data Santri (SMP/SMA) ($santriCount)'),
-              Tab(text: 'Data Pejuang / Staf ($pejuangCount)'),
-              Tab(text: 'Member Umum ($umumCount)'),
-            ],
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: _memuat
-                ? const Center(child: CircularProgressIndicator())
-                : _error != null && _semuaPasien.isEmpty
-                    ? Center(child: Text(_error!))
-                    : TabBarView(
-                        controller: _tab,
-                        children: [
-                          _bangunDaftar('SANTRI'),
-                          _bangunDaftar('PEJUANG'),
-                          _bangunDaftar('UMUM'),
-                        ],
-                      ),
-          ),
-        ],
+            ),
+          );
+        },
       ),
     );
   }
 
-  Widget _kartuStandarNoRm(BuildContext context) {
+  Widget _kartuStandarNoRm(BuildContext context, {bool isMobile = false}) {
     Widget badgeRm(String pola, String ket, Color warna) {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        padding: EdgeInsets.symmetric(
+            horizontal: isMobile ? 8 : 10, vertical: isMobile ? 6 : 7),
         decoration: BoxDecoration(
           color: AppColors.cardBgOf(context),
           borderRadius: BorderRadius.circular(8),
@@ -841,11 +883,81 @@ class _MemberPasienPoskestrenScreenState
               ),
             ),
             const SizedBox(width: 8),
-            Text(
-              ket,
-              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+            Flexible(
+              child: Text(
+                ket,
+                style: const TextStyle(
+                    fontSize: 11.5, fontWeight: FontWeight.w600),
+              ),
             ),
           ],
+        ),
+      );
+    }
+
+    final daftarBadge = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        badgeRm('RM-YYYY-01-xxxx', 'Santri SMP / SMPIQu',
+            const Color(0xFF047857)),
+        badgeRm('RM-YYYY-02-xxxx', 'Santri SMA / SMAIQu',
+            const Color(0xFF0284C7)),
+        badgeRm('RM-YYYY-03-xxxx', 'Pejuang (Asatidz, Guru & Staf)',
+            const Color(0xFF7C3AED)),
+        badgeRm('RM-YYYY-04-xxxx', 'Pasien Umum / Warga Luar',
+            const Color(0xFFEA580C)),
+      ],
+    );
+
+    if (isMobile) {
+      return Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFFBEB),
+          borderRadius: BorderRadius.circular(10),
+          border:
+              Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.4)),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => setStateIfMounted(
+              () => _infoStandarRmTerbukaMobile = !_infoStandarRmTerbukaMobile),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.info_outline,
+                        size: 16, color: Color(0xFFB45309)),
+                    const SizedBox(width: 6),
+                    const Expanded(
+                      child: Text(
+                        'Standar No. RM (01 SMP • 02 SMA • 03 Pejuang • 04 Umum)',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF92400E),
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      _infoStandarRmTerbukaMobile
+                          ? Icons.expand_less
+                          : Icons.expand_more,
+                      size: 18,
+                      color: const Color(0xFFB45309),
+                    ),
+                  ],
+                ),
+                if (_infoStandarRmTerbukaMobile) ...[
+                  const SizedBox(height: 8),
+                  daftarBadge,
+                ],
+              ],
+            ),
+          ),
         ),
       );
     }
@@ -877,26 +989,13 @@ class _MemberPasienPoskestrenScreenState
             ],
           ),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              badgeRm('RM-YYYY-01-xxxx', 'Santri SMP / SMPIQu',
-                  const Color(0xFF047857)),
-              badgeRm('RM-YYYY-02-xxxx', 'Santri SMA / SMAIQu',
-                  const Color(0xFF0284C7)),
-              badgeRm('RM-YYYY-03-xxxx', 'Pejuang (Asatidz, Guru & Staf)',
-                  const Color(0xFF7C3AED)),
-              badgeRm('RM-YYYY-04-xxxx', 'Pasien Umum / Warga Luar',
-                  const Color(0xFFEA580C)),
-            ],
-          ),
+          daftarBadge,
         ],
       ),
     );
   }
 
-  Widget _bangunDaftar(String kategori) {
+  Widget _bangunDaftar(String kategori, {bool isMobile = false}) {
     final rows = _daftarTersaring(kategori);
     if (rows.isEmpty) {
       return Center(
@@ -910,6 +1009,7 @@ class _MemberPasienPoskestrenScreenState
               const SizedBox(height: 10),
               Text(
                 'Belum ada data pasien pada kategori $kategori.',
+                textAlign: TextAlign.center,
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 10),
@@ -944,6 +1044,252 @@ class _MemberPasienPoskestrenScreenState
             : kategori == 'PEJUANG'
                 ? const Color(0xFF7C3AED)
                 : const Color(0xFFEA580C);
+
+        final popupAksi = PopupMenuButton<String>(
+          tooltip: 'Aksi Pasien',
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+          onSelected: (aksi) {
+            if (aksi == 'ubah') {
+              _bukaDialogTambahAtauUbah(pasien: p);
+            } else if (aksi == 'revisi_rm') {
+              _bukaDialogRevisiNoRm(p);
+            } else if (aksi == 'cetak_kartu') {
+              PoskestrenPdfHelper.cetakKartuStatusPasien(
+                context,
+                pasien: p,
+              );
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: 'revisi_rm',
+              child: ListTile(
+                dense: true,
+                leading: Icon(Icons.pin_outlined),
+                title: Text('Revisi No. RM'),
+              ),
+            ),
+            PopupMenuItem(
+              value: 'cetak_kartu',
+              child: ListTile(
+                dense: true,
+                leading: Icon(Icons.picture_as_pdf_outlined),
+                title: Text('Cetak Kartu Status (PDF)'),
+              ),
+            ),
+            PopupMenuItem(
+              value: 'ubah',
+              child: ListTile(
+                dense: true,
+                leading: Icon(Icons.edit_outlined),
+                title: Text('Ubah Data Pasien'),
+              ),
+            ),
+          ],
+        );
+
+        final lencanaIdentitas = Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (!isMobile)
+              Text(
+                nama,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
+              ),
+            if (nis.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.blueGrey.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  'ID: $nis',
+                  style: const TextStyle(
+                      fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: (nik.isNotEmpty ? const Color(0xFF0284C7) : Colors.grey)
+                    .withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(5),
+              ),
+              child: SelectableText(
+                'NIK: ${nik.isEmpty ? '-' : nik}',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color:
+                      nik.isNotEmpty ? const Color(0xFF0369A1) : Colors.black54,
+                ),
+              ),
+            ),
+            if (tglLahir.isNotEmpty && tglLahir != '-')
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF7C3AED).withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  'Tgl Lahir: $tglLahir',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF6D28D9),
+                  ),
+                ),
+              ),
+          ],
+        );
+
+        final infoUnitGhurfah = Text(
+          [
+            unit,
+            if (ghurfah.isNotEmpty) 'Ghurfah: $ghurfah',
+            if (wali.isNotEmpty || hpWali.isNotEmpty)
+              'Wali: $wali ${hpWali.isNotEmpty ? "($hpWali)" : ""}',
+          ].join('  •  '),
+          style: TextStyle(
+            fontSize: 12,
+            color: AppColors.textSecondaryOf(context),
+          ),
+        );
+
+        if (isMobile) {
+          return Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.cardBgOf(context),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.grey.withValues(alpha: 0.22)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: warnaKat.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(7),
+                          border: Border.all(
+                              color: warnaKat.withValues(alpha: 0.3)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                noRm,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                  color: warnaKat,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: warnaKat,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text(
+                                kategori,
+                                style: const TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    popupAksi,
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  nama,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                lencanaIdentitas,
+                const SizedBox(height: 5),
+                infoUnitGhurfah,
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                      ),
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => PelayananEmrPoskestrenScreen(
+                              pasienAwal: p,
+                              modePendaftaranAwal: true,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.how_to_reg_outlined, size: 15),
+                      label: const Text('Daftarkan TTV',
+                          style: TextStyle(fontSize: 11.5)),
+                    ),
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                      ),
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => PelayananEmrPoskestrenScreen(
+                              pasienAwal: p,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.medical_information_outlined,
+                          size: 15),
+                      label: const Text('Periksa / EMR',
+                          style: TextStyle(fontSize: 11.5)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          );
+        }
 
         return Container(
           padding: const EdgeInsets.all(12),
@@ -991,91 +1337,15 @@ class _MemberPasienPoskestrenScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          nama,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
-                        ),
-                        if (nis.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.blueGrey.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(5),
-                            ),
-                            child: Text(
-                              'ID: $nis',
-                              style: const TextStyle(
-                                  fontSize: 11, fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: (nik.isNotEmpty
-                                    ? const Color(0xFF0284C7)
-                                    : Colors.grey)
-                                .withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(5),
-                          ),
-                          child: SelectableText(
-                            'NIK: ${nik.isEmpty ? '-' : nik}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: nik.isNotEmpty
-                                  ? const Color(0xFF0369A1)
-                                  : Colors.black54,
-                            ),
-                          ),
-                        ),
-                        if (tglLahir.isNotEmpty && tglLahir != '-')
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF7C3AED)
-                                  .withValues(alpha: 0.10),
-                              borderRadius: BorderRadius.circular(5),
-                            ),
-                            child: Text(
-                              'Tgl Lahir: $tglLahir',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF6D28D9),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
+                    lencanaIdentitas,
                     const SizedBox(height: 3),
-                    Text(
-                      [
-                        unit,
-                        if (ghurfah.isNotEmpty) 'Ghurfah: $ghurfah',
-                        if (wali.isNotEmpty || hpWali.isNotEmpty)
-                          'Wali: $wali ${hpWali.isNotEmpty ? "($hpWali)" : ""}',
-                      ].join('  •  '),
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondaryOf(context),
-                      ),
-                    ),
+                    infoUnitGhurfah,
                   ],
                 ),
               ),
               Wrap(
                 spacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   OutlinedButton.icon(
                     onPressed: () {
@@ -1105,47 +1375,7 @@ class _MemberPasienPoskestrenScreenState
                         size: 17),
                     label: const Text('Periksa / EMR'),
                   ),
-                  PopupMenuButton<String>(
-                    tooltip: 'Aksi Pasien',
-                    onSelected: (aksi) {
-                      if (aksi == 'ubah') {
-                        _bukaDialogTambahAtauUbah(pasien: p);
-                      } else if (aksi == 'revisi_rm') {
-                        _bukaDialogRevisiNoRm(p);
-                      } else if (aksi == 'cetak_kartu') {
-                        PoskestrenPdfHelper.cetakKartuStatusPasien(
-                          context,
-                          pasien: p,
-                        );
-                      }
-                    },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: 'revisi_rm',
-                        child: ListTile(
-                          dense: true,
-                          leading: Icon(Icons.pin_outlined),
-                          title: Text('Revisi No. RM'),
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'cetak_kartu',
-                        child: ListTile(
-                          dense: true,
-                          leading: Icon(Icons.picture_as_pdf_outlined),
-                          title: Text('Cetak Kartu Status (PDF)'),
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'ubah',
-                        child: ListTile(
-                          dense: true,
-                          leading: Icon(Icons.edit_outlined),
-                          title: Text('Ubah Data Pasien'),
-                        ),
-                      ),
-                    ],
-                  ),
+                  popupAksi,
                 ],
               ),
             ],

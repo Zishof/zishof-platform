@@ -1319,8 +1319,74 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
           }
           final biayaPerPorsi =
               porsiBasisNow > 0 ? (totalBiayaBatch / porsiBasisNow) : 0.0;
+          final isMobileModal = MediaQuery.sizeOf(ctx).width < 640;
+
+          final fieldKategoriMenu = DropdownButtonFormField<String>(
+            value: gizi,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Kategori Menu *',
+              border: OutlineInputBorder(),
+            ),
+            items: opsiKategori
+                .map((kat) => DropdownMenuItem<String>(
+                      value: kat['kode'],
+                      child: Text(
+                        '${kat['nama']} (${kat['kode']})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ))
+                .toList(),
+            onChanged: (v) {
+              if (v != null) setModal(() => gizi = v);
+            },
+          );
+          final btnTambahKategoriMenu = Tooltip(
+            message: 'Buat kategori menu sendiri',
+            child: OutlinedButton.icon(
+              onPressed: () async {
+                final baru = await _dialogTambahKategoriMenuBaru();
+                if (baru != null) {
+                  setModal(() => gizi = baru['kode']!);
+                }
+              },
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('+ Kategori'),
+            ),
+          );
+          final fieldBasisPorsi = TextField(
+            controller: porsiBasisCtrl,
+            keyboardType: TextInputType.number,
+            onChanged: (_) {
+              final bBaru = bacaPorsiBasis();
+              setModal(() {
+                for (var i = 0; i < resepItems.length; i++) {
+                  final qb =
+                      (resepItems[i]['qtyBasis'] as num?)?.toDouble() ?? 0.0;
+                  final perPorsi = qb / bBaru;
+                  resepItems[i] = {
+                    ...resepItems[i],
+                    'porsiBasis': bBaru,
+                    'porsi_basis': bBaru,
+                    'qtyPerPorsi': perPorsi,
+                    'qty_per_porsi': perPorsi,
+                  };
+                }
+              });
+            },
+            decoration: const InputDecoration(
+              labelText: 'Resep Ini Untuk Berapa Porsi? *',
+              suffixText: 'porsi',
+              helperText: 'Misal: 100 atau 350 porsi sekali masak',
+              border: OutlineInputBorder(),
+            ),
+          );
 
           return AlertDialog(
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: isMobileModal ? 12 : 40,
+              vertical: 16,
+            ),
             title: Text(menuAwal == null
                 ? 'Tambah Master Menu Catering & Komposisi Resep'
                 : 'Ubah Master Menu Catering & Komposisi Resep'),
@@ -1341,85 +1407,27 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                       ),
                     ),
                     const SizedBox(height: 10),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: DropdownButtonFormField<String>(
-                            value: gizi,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Kategori Menu *',
-                              border: OutlineInputBorder(),
-                            ),
-                            items: opsiKategori
-                                .map((kat) => DropdownMenuItem<String>(
-                                      value: kat['kode'],
-                                      child: Text(
-                                        '${kat['nama']} (${kat['kode']})',
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ))
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) setModal(() => gizi = v);
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          height: 54,
-                          child: Tooltip(
-                            message: 'Buat kategori menu sendiri',
-                            child: OutlinedButton.icon(
-                              onPressed: () async {
-                                final baru =
-                                    await _dialogTambahKategoriMenuBaru();
-                                if (baru != null) {
-                                  setModal(() => gizi = baru['kode']!);
-                                }
-                              },
-                              icon: const Icon(Icons.add, size: 18),
-                              label: const Text('+ Kategori'),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: TextField(
-                            controller: porsiBasisCtrl,
-                            keyboardType: TextInputType.number,
-                            onChanged: (_) {
-                              final bBaru = bacaPorsiBasis();
-                              setModal(() {
-                                for (var i = 0; i < resepItems.length; i++) {
-                                  final qb = (resepItems[i]['qtyBasis'] as num?)
-                                          ?.toDouble() ??
-                                      0.0;
-                                  final perPorsi = qb / bBaru;
-                                  resepItems[i] = {
-                                    ...resepItems[i],
-                                    'porsiBasis': bBaru,
-                                    'porsi_basis': bBaru,
-                                    'qtyPerPorsi': perPorsi,
-                                    'qty_per_porsi': perPorsi,
-                                  };
-                                }
-                              });
-                            },
-                            decoration: const InputDecoration(
-                              labelText: 'Resep Ini Untuk Berapa Porsi? *',
-                              suffixText: 'porsi',
-                              helperText:
-                                  'Misal: 100 atau 350 porsi sekali masak',
-                              border: OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    if (isMobileModal) ...[
+                      Row(
+                        children: [
+                          Expanded(child: fieldKategoriMenu),
+                          const SizedBox(width: 8),
+                          SizedBox(height: 50, child: btnTambahKategoriMenu),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      fieldBasisPorsi,
+                    ] else
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 3, child: fieldKategoriMenu),
+                          const SizedBox(width: 8),
+                          SizedBox(height: 54, child: btnTambahKategoriMenu),
+                          const SizedBox(width: 10),
+                          Expanded(flex: 2, child: fieldBasisPorsi),
+                        ],
+                      ),
                     const SizedBox(height: 6),
                     Wrap(
                       spacing: 6,
@@ -1518,23 +1526,30 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                               const Color(0xFF047857).withValues(alpha: 0.25),
                         ),
                       ),
-                      child: Row(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          const Icon(Icons.soup_kitchen_outlined,
-                              color: Color(0xFF047857), size: 20),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Komposisi Resep Bahan & Bumbu untuk $porsiBasisNow Porsi Makan '
-                              '(tambahkan semua bahan utama + bumbu seperti ayam, garam, bawang putih, lengkuas, minyak, dll. — '
-                              'sistem otomatis menghitung takaran per 1 porsi).',
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.soup_kitchen_outlined,
+                                  color: Color(0xFF047857), size: 20),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'Komposisi Resep Bahan & Bumbu untuk $porsiBasisNow Porsi Makan '
+                                  '(sistem otomatis menghitung takaran per 1 porsi).',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                               ),
-                            ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
                           TextButton.icon(
                             onPressed: () async {
                               await _dialogTambahBahanBaku();
@@ -1552,111 +1567,205 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                       ),
                     ),
                     const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        SizedBox(
-                          width: 210,
-                          child: TextField(
-                            controller: cariBahanModalCtrl,
-                            onChanged: (_) => setModal(() {}),
-                            decoration: InputDecoration(
-                              prefixIcon: const Icon(Icons.search, size: 18),
-                              hintText: 'Cari ayam, garam, bawang...',
-                              isDense: true,
-                              border: const OutlineInputBorder(),
-                              suffixIcon: cariBahanModalCtrl.text.isEmpty
-                                  ? null
-                                  : IconButton(
-                                      icon: const Icon(Icons.clear, size: 16),
-                                      onPressed: () {
-                                        cariBahanModalCtrl.clear();
-                                        setModal(() {});
-                                      },
-                                    ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: bahanTersaring.isEmpty
-                              ? const Text(
-                                  'Bahan belum ada di daftar. Klik "+ Bahan/Bumbu Baru" di kanan atas.',
-                                  style: TextStyle(fontSize: 12.5),
-                                )
-                              : DropdownButtonFormField<int>(
-                                  value: (bahanPilih?['id'] as num?)?.toInt(),
-                                  isExpanded: true,
-                                  decoration: const InputDecoration(
-                                    labelText:
-                                        'Pilih Bahan Utama / Bumbu Produksi',
-                                    isDense: true,
-                                    border: OutlineInputBorder(),
-                                  ),
-                                  items: bahanTersaring
-                                      .map((b) => DropdownMenuItem<int>(
-                                            value: (b['id'] as num?)?.toInt(),
-                                            child: Text(
-                                              '${b['nama']} (${b['satuan']})',
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                          ))
-                                      .toList(),
-                                  onChanged: (id) {
-                                    for (final b in bahanTersaring) {
-                                      if ((b['id'] as num?)?.toInt() == id) {
-                                        setModal(() => bahanPilih = b);
-                                        break;
-                                      }
-                                    }
+                    if (isMobileModal) ...[
+                      TextField(
+                        controller: cariBahanModalCtrl,
+                        onChanged: (_) => setModal(() {}),
+                        decoration: InputDecoration(
+                          prefixIcon: const Icon(Icons.search, size: 18),
+                          hintText: 'Cari ayam, garam, bawang...',
+                          isDense: true,
+                          border: const OutlineInputBorder(),
+                          suffixIcon: cariBahanModalCtrl.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  icon: const Icon(Icons.clear, size: 16),
+                                  onPressed: () {
+                                    cariBahanModalCtrl.clear();
+                                    setModal(() {});
                                   },
                                 ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        SizedBox(
-                          width: 210,
-                          child: TextField(
-                            controller: qtyBasisInputCtrl,
-                            keyboardType:
-                                const TextInputType.numberWithOptions(
-                                    decimal: true),
-                            onSubmitted: (_) => tambahBahanKeResep(setModal),
-                            decoration: InputDecoration(
-                              labelText:
-                                  'Jumlah utk $porsiBasisNow porsi (${bahanPilih?['satuan'] ?? 'kg'}) *',
-                              hintText: 'Misal: 35 atau 0,25',
-                              isDense: true,
-                              border: const OutlineInputBorder(),
+                      ),
+                      const SizedBox(height: 8),
+                      bahanTersaring.isEmpty
+                          ? const Text(
+                              'Bahan belum ada di daftar. Klik "+ Bahan/Bumbu Baru" di atas.',
+                              style: TextStyle(fontSize: 12.5),
+                            )
+                          : DropdownButtonFormField<int>(
+                              value: (bahanPilih?['id'] as num?)?.toInt(),
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'Pilih Bahan Utama / Bumbu Produksi',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                              items: bahanTersaring
+                                  .map((b) => DropdownMenuItem<int>(
+                                        value: (b['id'] as num?)?.toInt(),
+                                        child: Text(
+                                          '${b['nama']} (${b['satuan']})',
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ))
+                                  .toList(),
+                              onChanged: (id) {
+                                for (final b in bahanTersaring) {
+                                  if ((b['id'] as num?)?.toInt() == id) {
+                                    setModal(() => bahanPilih = b);
+                                    break;
+                                  }
+                                }
+                              },
+                            ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: qtyBasisInputCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        onSubmitted: (_) => tambahBahanKeResep(setModal),
+                        decoration: InputDecoration(
+                          labelText:
+                              'Jumlah utk $porsiBasisNow porsi (${bahanPilih?['satuan'] ?? 'kg'}) *',
+                          hintText: 'Misal: 35 atau 0,25',
+                          isDense: true,
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: ketBahanCtrl,
+                              onSubmitted: (_) => tambahBahanKeResep(setModal),
+                              decoration: const InputDecoration(
+                                labelText: 'Catatan Takaran (opsional)',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: ketBahanCtrl,
-                            onSubmitted: (_) => tambahBahanKeResep(setModal),
-                            decoration: const InputDecoration(
-                              labelText:
-                                  'Catatan Takaran (opsional, mis. bumbu halus / marinasi)',
-                              isDense: true,
-                              border: OutlineInputBorder(),
+                          const SizedBox(width: 8),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF047857),
+                            ),
+                            onPressed: () => tambahBahanKeResep(setModal),
+                            icon: const Icon(Icons.add, size: 18),
+                            label: const Text('Tambah'),
+                          ),
+                        ],
+                      ),
+                    ] else ...[
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 210,
+                            child: TextField(
+                              controller: cariBahanModalCtrl,
+                              onChanged: (_) => setModal(() {}),
+                              decoration: InputDecoration(
+                                prefixIcon: const Icon(Icons.search, size: 18),
+                                hintText: 'Cari ayam, garam, bawang...',
+                                isDense: true,
+                                border: const OutlineInputBorder(),
+                                suffixIcon: cariBahanModalCtrl.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        icon: const Icon(Icons.clear, size: 16),
+                                        onPressed: () {
+                                          cariBahanModalCtrl.clear();
+                                          setModal(() {});
+                                        },
+                                      ),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        FilledButton.icon(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: const Color(0xFF047857),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: bahanTersaring.isEmpty
+                                ? const Text(
+                                    'Bahan belum ada di daftar. Klik "+ Bahan/Bumbu Baru" di kanan atas.',
+                                    style: TextStyle(fontSize: 12.5),
+                                  )
+                                : DropdownButtonFormField<int>(
+                                    value: (bahanPilih?['id'] as num?)?.toInt(),
+                                    isExpanded: true,
+                                    decoration: const InputDecoration(
+                                      labelText:
+                                          'Pilih Bahan Utama / Bumbu Produksi',
+                                      isDense: true,
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    items: bahanTersaring
+                                        .map((b) => DropdownMenuItem<int>(
+                                              value: (b['id'] as num?)?.toInt(),
+                                              child: Text(
+                                                '${b['nama']} (${b['satuan']})',
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ))
+                                        .toList(),
+                                    onChanged: (id) {
+                                      for (final b in bahanTersaring) {
+                                        if ((b['id'] as num?)?.toInt() == id) {
+                                          setModal(() => bahanPilih = b);
+                                          break;
+                                        }
+                                      }
+                                    },
+                                  ),
                           ),
-                          onPressed: () => tambahBahanKeResep(setModal),
-                          icon: const Icon(Icons.add, size: 18),
-                          label: const Text('Tambah Bahan'),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 210,
+                            child: TextField(
+                              controller: qtyBasisInputCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                      decimal: true),
+                              onSubmitted: (_) => tambahBahanKeResep(setModal),
+                              decoration: InputDecoration(
+                                labelText:
+                                    'Jumlah utk $porsiBasisNow porsi (${bahanPilih?['satuan'] ?? 'kg'}) *',
+                                hintText: 'Misal: 35 atau 0,25',
+                                isDense: true,
+                                border: const OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: ketBahanCtrl,
+                              onSubmitted: (_) => tambahBahanKeResep(setModal),
+                              decoration: const InputDecoration(
+                                labelText:
+                                    'Catatan Takaran (opsional, mis. bumbu halus / marinasi)',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.icon(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: const Color(0xFF047857),
+                            ),
+                            onPressed: () => tambahBahanKeResep(setModal),
+                            icon: const Icon(Icons.add, size: 18),
+                            label: const Text('Tambah Bahan'),
+                          ),
+                        ],
+                      ),
+                    ],
                     if (pesanValidasiModal != null) ...[
                       const SizedBox(height: 6),
                       Text(
@@ -3405,54 +3514,66 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
           ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TabBar(
-            controller: _tab,
-            isScrollable: true,
-            labelColor: AppColors.primary,
-            tabs: [
-              const Tab(text: '1. Porsi Harian & RAB'),
-              Tab(
-                  text:
-                      '2. Pesanan Divisi & Kegiatan (${_pesananDivisi.length + _kegiatanPondok.length})'),
-              Tab(
-                  text:
-                      '3. Jadwal 3x Makan & Daftar Hadir (${_jadwalMenu.length})'),
-              Tab(text: '4. Master Menu & Resep (${_menuList.length})'),
-              Tab(
-                  text:
-                      '5. Stok Bahan, PO Purchasing & Belanja (${_bahanStok.length})'),
-              Tab(
-                  text:
-                      '6. SO Harian/Pekanan/Bulanan & Aset (${_asetDapur.length})'),
-            ],
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: _memuat && _bahanStok.isEmpty
-                ? const Center(child: CircularProgressIndicator())
-                : _error != null && _bahanStok.isEmpty
-                    ? Center(child: Text(_error!))
-                    : TabBarView(
-                        controller: _tab,
-                        children: [
-                          _tabPorsiDanRingkasan(),
-                          _tabPesananDivisiDanKegiatan(),
-                          _tabJadwalDanKehadiran(),
-                          _tabMasterMenuDanResep(),
-                          _tabStokPoDanPembelian(),
-                          _tabSoDanAsetDapur(),
-                        ],
-                      ),
-          ),
-        ],
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isMobile = constraints.maxWidth < 680;
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TabBar(
+                  controller: _tab,
+                  isScrollable: true,
+                  tabAlignment: isMobile ? TabAlignment.start : null,
+                  labelColor: AppColors.primary,
+                  tabs: [
+                    const Tab(text: '1. Porsi Harian & RAB'),
+                    Tab(
+                        text:
+                            '2. Pesanan Divisi & Kegiatan (${_pesananDivisi.length + _kegiatanPondok.length})'),
+                    Tab(
+                        text:
+                            '3. Jadwal 3x Makan & Daftar Hadir (${_jadwalMenu.length})'),
+                    Tab(text: '4. Master Menu & Resep (${_menuList.length})'),
+                    Tab(
+                        text:
+                            '5. Stok Bahan, PO Purchasing & Belanja (${_bahanStok.length})'),
+                    Tab(
+                        text:
+                            '6. SO Harian/Pekanan/Bulanan & Aset (${_asetDapur.length})'),
+                  ],
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: _memuat && _bahanStok.isEmpty
+                      ? const Center(child: CircularProgressIndicator())
+                      : _error != null && _bahanStok.isEmpty
+                          ? Center(child: Text(_error!))
+                          : TabBarView(
+                              controller: _tab,
+                              children: [
+                                _tabPorsiDanRingkasan(
+                                    lebarTersedia: constraints.maxWidth),
+                                _tabPesananDivisiDanKegiatan(),
+                                _tabJadwalDanKehadiran(),
+                                _tabMasterMenuDanResep(),
+                                _tabStokPoDanPembelian(),
+                                _tabSoDanAsetDapur(),
+                              ],
+                            ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
 
-  Widget _tabPorsiDanRingkasan() {
+  Widget _tabPorsiDanRingkasan({double lebarTersedia = 900}) {
+    final isMobile = lebarTersedia < 580;
+    final lebarMetrik = isMobile ? double.infinity : 265.0;
     final totalPorsiHari = _porsiTarget.fold<double>(
         0, (s, r) => s + ((r['porsiPerHari'] as num?)?.toDouble() ?? 0));
     final totalPorsiBulan = _porsiTarget.fold<int>(
@@ -3475,6 +3596,7 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
               'Total ${_fmtAngka.format(totalPorsiBulan)} porsi/bulan',
               Icons.restaurant_outlined,
               const Color(0xFF047857),
+              lebar: lebarMetrik,
             ),
             _kartuMetrik(
               'Plafon RAB Bahan Baku / Bulan',
@@ -3482,6 +3604,7 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
               '${_bahanStok.length} item Sayuran/Lauk & Sembako',
               Icons.account_balance_wallet_outlined,
               const Color(0xFF0284C7),
+              lebar: lebarMetrik,
             ),
             _kartuMetrik(
               'Realisasi Belanja Bulan Ini',
@@ -3489,6 +3612,7 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
               'PO Purchasing aktif: ${_poPurchasingList.length} dokumen',
               Icons.shopping_cart_checkout,
               const Color(0xFF7C3AED),
+              lebar: lebarMetrik,
             ),
             _kartuMetrik(
               'Bahan Perlu Beli / Stok Menipis',
@@ -3496,6 +3620,7 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
               'Siap diajukan ke PO Purchasing',
               Icons.warning_amber_rounded,
               const Color(0xFFD97706),
+              lebar: lebarMetrik,
             ),
           ],
         ),
@@ -4443,10 +4568,11 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
     String nilai,
     String sub,
     IconData icon,
-    Color warna,
-  ) {
+    Color warna, {
+    double lebar = 265,
+  }) {
     return Container(
-      width: 265,
+      width: lebar,
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
         color: AppColors.cardBgOf(context),

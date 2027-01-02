@@ -132,29 +132,81 @@ class _FilterPeriode extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-      child: Row(children: [
-        Expanded(
-          child: OutlinedButton.icon(
-            onPressed: () => _pilih(context, dari, onDari),
-            icon: const Icon(Icons.event, size: 16),
-            label: Text('Dari: ${_fmtTgl.format(dari)}',
-                style: const TextStyle(fontSize: 12)),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: OutlinedButton.icon(
-            onPressed: () => _pilih(context, sampai, onSampai),
-            icon: const Icon(Icons.event, size: 16),
-            label: Text('Sampai: ${_fmtTgl.format(sampai)}',
-                style: const TextStyle(fontSize: 12)),
-          ),
-        ),
-        const SizedBox(width: 8),
-        FilledButton(onPressed: onMuat, child: const Text('Muat')),
-      ]),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final sempit = constraints.maxWidth < 460;
+        if (sempit) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => _pilih(context, dari, onDari),
+                        icon: const Icon(Icons.event, size: 15),
+                        label: Text('Dari: ${_fmtTgl.format(dari)}',
+                            style: const TextStyle(fontSize: 11.5)),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: () => _pilih(context, sampai, onSampai),
+                        icon: const Icon(Icons.event, size: 15),
+                        label: Text('Sampai: ${_fmtTgl.format(sampai)}',
+                            style: const TextStyle(fontSize: 11.5)),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: onMuat,
+                  child: const Text('Muat Laporan'),
+                ),
+              ],
+            ),
+          );
+        }
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          child: Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _pilih(context, dari, onDari),
+                icon: const Icon(Icons.event, size: 16),
+                label: Text('Dari: ${_fmtTgl.format(dari)}',
+                    style: const TextStyle(fontSize: 12)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => _pilih(context, sampai, onSampai),
+                icon: const Icon(Icons.event, size: 16),
+                label: Text('Sampai: ${_fmtTgl.format(sampai)}',
+                    style: const TextStyle(fontSize: 12)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton(onPressed: onMuat, child: const Text('Muat')),
+          ]),
+        );
+      },
     );
   }
 }

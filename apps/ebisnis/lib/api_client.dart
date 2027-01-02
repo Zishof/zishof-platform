@@ -542,6 +542,9 @@ class ApiClient {
     return IOClient(raw);
   }
 
+  static bool _adaZoneClientHttp(http.Client kandidat) =>
+      kandidat is! IOClient;
+
   static void _resetHttpClient() {
     try {
       _sharedClient.close();
@@ -556,27 +559,44 @@ class ApiClient {
     Duration batasWaktu, {
     required bool bolehUlangSaatGagalConnect,
   }) async {
+    final kandidatZone = http.Client();
+    final pakaiClientZone = _adaZoneClientHttp(kandidatZone);
+    if (!pakaiClientZone) {
+      try {
+        kandidatZone.close();
+      } catch (_) {}
+    }
+    http.Client aktif() => pakaiClientZone ? http.Client() : _sharedClient;
+    Future<http.Response> kirimSekali() async {
+      final cli = aktif();
+      try {
+        return await cli
+            .post(uri, headers: headers, body: body)
+            .timeout(batasWaktu);
+      } finally {
+        if (pakaiClientZone) {
+          try {
+            cli.close();
+          } catch (_) {}
+        }
+      }
+    }
+
     try {
-      return await _sharedClient
-          .post(uri, headers: headers, body: body)
-          .timeout(batasWaktu);
+      return await kirimSekali();
     } on SocketException {
-      _resetHttpClient();
+      if (!pakaiClientZone) _resetHttpClient();
       if (!bolehUlangSaatGagalConnect) rethrow;
-      return await _sharedClient
-          .post(uri, headers: headers, body: body)
-          .timeout(batasWaktu);
+      return await kirimSekali();
     } on http.ClientException catch (e) {
       final msg = e.message.toLowerCase();
       final gagalConnect = msg.contains('semaphore timeout') ||
           msg.contains('errno = 121') ||
           msg.contains('connection timed out') ||
           msg.contains('connection closed before full header');
-      _resetHttpClient();
+      if (!pakaiClientZone) _resetHttpClient();
       if (!bolehUlangSaatGagalConnect || !gagalConnect) rethrow;
-      return await _sharedClient
-          .post(uri, headers: headers, body: body)
-          .timeout(batasWaktu);
+      return await kirimSekali();
     }
   }
 

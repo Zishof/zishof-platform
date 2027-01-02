@@ -485,11 +485,19 @@ class _KasirMedisPoskestrenScreenState extends State<KasirMedisPoskestrenScreen>
             ),
           ],
         ),
-        body: _memuat
-            ? const Center(child: CircularProgressIndicator())
-            : _error != null && _kunjungan.isEmpty
-                ? Center(child: Text(_error!))
-                : _tabLaporan(),
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final isMobile = constraints.maxWidth < 680;
+            return Padding(
+              padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 0),
+              child: _memuat
+                  ? const Center(child: CircularProgressIndicator())
+                  : _error != null && _kunjungan.isEmpty
+                      ? Center(child: Text(_error!))
+                      : _tabLaporan(lebarTersedia: constraints.maxWidth),
+            );
+          },
+        ),
       );
     }
 
@@ -523,41 +531,50 @@ class _KasirMedisPoskestrenScreenState extends State<KasirMedisPoskestrenScreen>
           ),
         ],
       ),
-      body: Column(
-        children: [
-          TabBar(
-            controller: _tab,
-            isScrollable: true,
-            labelColor: AppColors.primary,
-            tabs: [
-              Tab(text: 'Kasir & Tagihan Kunjungan (${_kunjungan.length})'),
-              Tab(text: 'Deposit Pasien (${_deposit.length})'),
-              Tab(text: 'Penjamin & Asuransi (${_penjamin.length})'),
-              const Tab(text: 'Laporan Kasir & 15 Besar Penyakit ICD-10'),
-            ],
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: _memuat
-                ? const Center(child: CircularProgressIndicator())
-                : _error != null && _kunjungan.isEmpty
-                    ? Center(child: Text(_error!))
-                    : TabBarView(
-                        controller: _tab,
-                        children: [
-                          _tabTagihan(),
-                          _tabDeposit(),
-                          _tabPenjamin(),
-                          _tabLaporan(),
-                        ],
-                      ),
-          ),
-        ],
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final isMobile = constraints.maxWidth < 680;
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: isMobile ? 12 : 0),
+            child: Column(
+              children: [
+                TabBar(
+                  controller: _tab,
+                  isScrollable: true,
+                  tabAlignment: isMobile ? TabAlignment.start : null,
+                  labelColor: AppColors.primary,
+                  tabs: [
+                    Tab(text: 'Kasir & Tagihan Kunjungan (${_kunjungan.length})'),
+                    Tab(text: 'Deposit Pasien (${_deposit.length})'),
+                    Tab(text: 'Penjamin & Asuransi (${_penjamin.length})'),
+                    const Tab(text: 'Laporan Kasir & 15 Besar Penyakit ICD-10'),
+                  ],
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: _memuat
+                      ? const Center(child: CircularProgressIndicator())
+                      : _error != null && _kunjungan.isEmpty
+                          ? Center(child: Text(_error!))
+                          : TabBarView(
+                              controller: _tab,
+                              children: [
+                                _tabTagihan(isMobile: isMobile),
+                                _tabDeposit(),
+                                _tabPenjamin(),
+                                _tabLaporan(lebarTersedia: constraints.maxWidth),
+                              ],
+                            ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
 
-  Widget _tabTagihan() {
+  Widget _tabTagihan({bool isMobile = false}) {
     if (_kunjungan.isEmpty) {
       return const Center(child: Text('Belum ada tagihan kunjungan medis.'));
     }
@@ -569,6 +586,55 @@ class _KasirMedisPoskestrenScreenState extends State<KasirMedisPoskestrenScreen>
         final k = _kunjungan[i];
         final lunas = '${k['statusBayar'] ?? 'LUNAS'}'.toUpperCase() == 'LUNAS';
         final nominal = (k['totalTagihan'] as num?)?.toDouble() ?? 0;
+        if (isMobile) {
+          return Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.cardBgOf(context),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.grey.withValues(alpha: 0.2)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      lunas
+                          ? Icons.verified_outlined
+                          : Icons.pending_actions_outlined,
+                      color: lunas ? AppColors.success : AppColors.warning,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${k['namaPasien'] ?? '-'} (${k['noRm'] ?? '-'}) — ${_fmtRp.format(nominal)}',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Diagnosa: ${k['diagnosaDisplay'] ?? '-'}  |  Penjamin/Metode: ${k['metodeBayar'] ?? 'SUBSIDI PONDOK'}  |  Status: ${k['statusBayar'] ?? 'LUNAS'}',
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.tonal(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => _bayarTagihan(k),
+                    child: Text(lunas ? 'Ubah / Cetak' : 'Proses Bayar'),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
         return ListTile(
           tileColor: AppColors.cardBgOf(context),
           shape: RoundedRectangleBorder(
@@ -670,7 +736,11 @@ class _KasirMedisPoskestrenScreenState extends State<KasirMedisPoskestrenScreen>
     );
   }
 
-  Widget _tabLaporan() {
+  Widget _tabLaporan({double lebarTersedia = 900}) {
+    final isMobile = lebarTersedia < 560;
+    final lebarKartu = isMobile
+        ? ((lebarTersedia - 36) / 2).clamp(135.0, 260.0)
+        : 240.0;
     final topIcd = ((_laporan['topDiagnosa'] as List?) ?? const [])
         .whereType<Map>()
         .map((e) => Map<String, dynamic>.from(e))
@@ -710,21 +780,25 @@ class _KasirMedisPoskestrenScreenState extends State<KasirMedisPoskestrenScreen>
             _kartuAngka(
                 'Total Pasien Terdaftar',
                 '${_laporan['totalPasien'] ?? '-'}',
-                const Color(0xFF047857)),
+                const Color(0xFF047857),
+                lebar: lebarKartu),
             _kartuAngka(
                 'Total Kunjungan Klinis',
                 '${_laporan['totalKunjungan'] ?? _kunjungan.length}',
-                const Color(0xFF0284C7)),
+                const Color(0xFF0284C7),
+                lebar: lebarKartu),
             _kartuAngka(
                 'Total Surat Medis & Rujukan',
                 '${_laporan['totalSurat'] ?? '-'}',
-                const Color(0xFFD97706)),
+                const Color(0xFFD97706),
+                lebar: lebarKartu),
             _kartuAngka(
                 'Pantauan Klaster Asrama (7 Hari)',
                 radarWabah.isEmpty ? '0 Aman' : '${radarWabah.length} Pantauan',
                 radarWabah.isEmpty
                     ? const Color(0xFF059669)
-                    : const Color(0xFFDC2626)),
+                    : const Color(0xFFDC2626),
+                lebar: lebarKartu),
           ],
         ),
         const SizedBox(height: 16),
@@ -870,10 +944,11 @@ class _KasirMedisPoskestrenScreenState extends State<KasirMedisPoskestrenScreen>
     );
   }
 
-  Widget _kartuAngka(String label, String nilai, Color warna) {
+  Widget _kartuAngka(String label, String nilai, Color warna,
+      {double lebar = 240}) {
     return Container(
-      width: 240,
-      padding: const EdgeInsets.all(16),
+      width: lebar,
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.cardBgOf(context),
         borderRadius: BorderRadius.circular(12),
@@ -884,7 +959,7 @@ class _KasirMedisPoskestrenScreenState extends State<KasirMedisPoskestrenScreen>
         children: [
           Text(nilai,
               style: TextStyle(
-                  fontSize: 22, fontWeight: FontWeight.w800, color: warna)),
+                  fontSize: 20, fontWeight: FontWeight.w800, color: warna)),
           const SizedBox(height: 4),
           Text(label, style: const TextStyle(fontSize: 12)),
         ],

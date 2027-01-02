@@ -1937,11 +1937,15 @@ class _DropdownGrupMenu extends StatelessWidget {
             Icon(aktif?.icon ?? Icons.account_balance_outlined,
                 size: 17, color: AppColors.primary),
             const SizedBox(width: 8),
-            Text(aktif?.label ?? grup.label,
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.primary)),
+            Flexible(
+              child: Text(aktif?.label ?? grup.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary)),
+            ),
             const SizedBox(width: 4),
             Icon(Icons.arrow_drop_down, size: 20, color: AppColors.primary),
           ]),
@@ -3018,10 +3022,22 @@ class _AppShellState extends State<AppShell> {
       final desktop = constraints.maxWidth >= kAmbangLebarDesktop;
       if (!desktop) {
         final aksiMobile = _bangunAksiMobile(widget.actionsAppBar);
+        final adaDropdownGrup = _punyaDropdownGrup(widget.menuAktif);
+        final tampilkanStripAksiHeaderMobile = widget.aksiHeader != null &&
+            (_menuKhususEmedik.contains(widget.menuAktif) ||
+                _menuKhususDapur.contains(widget.menuAktif) ||
+                _menuKhususLaundry.contains(widget.menuAktif) ||
+                widget.menuAktif == MenuEBisnis.kasirApotik);
         return Scaffold(
           backgroundColor: AppColors.pageBgOf(context),
           appBar: AppBar(
-              title: Text(widget.judul),
+              titleSpacing: 4,
+              title: Text(
+                widget.judul,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 16.5),
+              ),
               backgroundColor: AppColors.sidebarBg,
               foregroundColor: Colors.white,
               actions: [
@@ -3067,18 +3083,42 @@ class _AppShellState extends State<AppShell> {
           // Di layar sempit judul halaman pindah ke AppBar, jadi pemilih grup
           // dipasang tepat di atas badan halaman -- tetap satu baris, tidak
           // kembali menjadi deretan tab yang memakan lebar.
-          body: _punyaDropdownGrup(widget.menuAktif)
-              ? Column(children: [
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                      child: _DropdownGrupMenu(menuAktif: widget.menuAktif),
+          body: (adaDropdownGrup || tampilkanStripAksiHeaderMobile)
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (adaDropdownGrup)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                          child: _DropdownGrupMenu(menuAktif: widget.menuAktif),
+                        ),
+                      ),
+                    if (tampilkanStripAksiHeaderMobile)
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: EdgeInsets.fromLTRB(
+                            12, adaDropdownGrup ? 6 : 8, 12, 4),
+                        child: widget.aksiHeader!,
+                      ),
+                    Expanded(
+                      child: widget.scrollable
+                          ? SingleChildScrollView(
+                              padding:
+                                  const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                              child: widget.body,
+                            )
+                          : widget.body,
                     ),
-                  ),
-                  Expanded(child: widget.body),
-                ])
-              : widget.body,
+                  ],
+                )
+              : (widget.scrollable
+                  ? SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+                      child: widget.body,
+                    )
+                  : widget.body),
           bottomNavigationBar: widget.bottomBar,
         );
       }

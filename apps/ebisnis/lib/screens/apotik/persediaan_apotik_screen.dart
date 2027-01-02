@@ -1093,96 +1093,187 @@ class _TabFormulariumState extends State<_TabFormularium> {
       return _jenisKatalogItem(it) == _filterJenis;
     }).toList();
 
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(children: [
-        Row(
-          children: [
-            Expanded(
-              child: AppSearchField(
-                controller: _cari,
-                hintText: 'Cari kode, nama obat/alkes, atau kategori...',
-                scanProduk: true,
-                onChanged: (_) => _muat(),
-              ),
-            ),
-            const SizedBox(width: 8),
-            DropdownButton<String>(
-              value: _filterJenis,
-              items: const [
-                DropdownMenuItem(value: 'SEMUA', child: Text('Semua')),
-                DropdownMenuItem(value: 'OBAT', child: Text('Obat')),
-                DropdownMenuItem(value: 'ALKES', child: Text('Alkes')),
-              ],
-              onChanged: (v) =>
-                  setStateIfMounted(() => _filterJenis = v ?? 'SEMUA'),
-            ),
-            const SizedBox(width: 8),
-            if (_bolehApotik('apotik_formularium', 'create'))
-              FilledButton.icon(
-                onPressed: () => _bukaFormObat(),
-                icon: const Icon(Icons.add, size: 18),
-                label: const Text('Tambah Obat / Alkes'),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        BannerPerubahanServer(
-          key: ValueKey('perubahan:$_versiPerubahan'),
-          baru: _idBaru.length,
-          berubah: _idBerubah.length,
-          dihapus: _jumlahHapus,
-        ),
-        Expanded(
-          child: _memuat
-              ? const Center(child: CircularProgressIndicator())
-              : tersaring.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Text('Belum ada data obat/alkes yang cocok.'),
-                          const SizedBox(height: 10),
-                          if (_bolehApotik('apotik_formularium', 'create'))
-                            FilledButton.icon(
-                              onPressed: () => _bukaFormObat(),
-                              icon: const Icon(Icons.add),
-                              label: const Text('Tambah Obat / Alkes Baru'),
-                            ),
-                        ],
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isMobile = constraints.maxWidth < 600;
+        return Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (isMobile) ...[
+                AppSearchField(
+                  controller: _cari,
+                  hintText: 'Cari kode, nama obat/alkes, atau kategori...',
+                  scanProduk: true,
+                  onChanged: (_) => _muat(),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    DropdownButton<String>(
+                      value: _filterJenis,
+                      items: const [
+                        DropdownMenuItem(value: 'SEMUA', child: Text('Semua')),
+                        DropdownMenuItem(value: 'OBAT', child: Text('Obat')),
+                        DropdownMenuItem(value: 'ALKES', child: Text('Alkes')),
+                      ],
+                      onChanged: (v) =>
+                          setStateIfMounted(() => _filterJenis = v ?? 'SEMUA'),
+                    ),
+                    if (_bolehApotik('apotik_formularium', 'create'))
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () => _bukaFormObat(),
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Tambah Obat / Alkes'),
                       ),
-                    )
-                  : ListView.separated(
-                      itemCount: tersaring.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (_, i) {
-                        final it = tersaring[i];
-                        final terkendali = it['terkendali'] == true;
-                        final jenisKat = _jenisKatalogItem(it);
-                        final katKlinis =
-                            '${it['kategoriKlinis'] ?? it['kandungan'] ?? ''}'
-                                .trim();
-                        final nie = '${it['kodeRegistrasi'] ?? ''}'.trim();
-                        final sat =
-                            '${it['satuanKemasan'] ?? it['satuan'] ?? 'TAB'}'
-                                .trim();
-                        final het = (it['het'] as num?)?.toDouble() ??
-                            (it['hargaJual'] as num?)?.toDouble() ??
-                            0;
-                        final edKet = '${it['edKeterangan'] ?? ''}'.trim();
-                        return KilauBaris(
-                          kunci: '${it['id'] ?? it['_kunci'] ?? ''}',
-                          idBaru: _idBaru,
-                          idBerubah: _idBerubah,
-                          child: ListTile(
-                            dense: true,
-                            title: Text(
-                              '${it['kode']} — ${it['nama']}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
+                  ],
+                ),
+              ] else
+                Row(
+                  children: [
+                    Expanded(
+                      child: AppSearchField(
+                        controller: _cari,
+                        hintText:
+                            'Cari kode, nama obat/alkes, atau kategori...',
+                        scanProduk: true,
+                        onChanged: (_) => _muat(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    DropdownButton<String>(
+                      value: _filterJenis,
+                      items: const [
+                        DropdownMenuItem(value: 'SEMUA', child: Text('Semua')),
+                        DropdownMenuItem(value: 'OBAT', child: Text('Obat')),
+                        DropdownMenuItem(value: 'ALKES', child: Text('Alkes')),
+                      ],
+                      onChanged: (v) =>
+                          setStateIfMounted(() => _filterJenis = v ?? 'SEMUA'),
+                    ),
+                    const SizedBox(width: 8),
+                    if (_bolehApotik('apotik_formularium', 'create'))
+                      FilledButton.icon(
+                        onPressed: () => _bukaFormObat(),
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Tambah Obat / Alkes'),
+                      ),
+                  ],
+                ),
+              const SizedBox(height: 8),
+              BannerPerubahanServer(
+                key: ValueKey('perubahan:$_versiPerubahan'),
+                baru: _idBaru.length,
+                berubah: _idBerubah.length,
+                dihapus: _jumlahHapus,
+              ),
+              Expanded(
+                child: _memuat
+                    ? const Center(child: CircularProgressIndicator())
+                    : tersaring.isEmpty
+                        ? Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Text(
+                                    'Belum ada data obat/alkes yang cocok.'),
+                                const SizedBox(height: 10),
+                                if (_bolehApotik('apotik_formularium', 'create'))
+                                  FilledButton.icon(
+                                    onPressed: () => _bukaFormObat(),
+                                    icon: const Icon(Icons.add),
+                                    label:
+                                        const Text('Tambah Obat / Alkes Baru'),
+                                  ),
+                              ],
                             ),
-                            subtitle: Text(
-                              [
+                          )
+                        : ListView.separated(
+                            itemCount: tersaring.length,
+                            separatorBuilder: (_, __) =>
+                                const Divider(height: 1),
+                            itemBuilder: (_, i) {
+                              final it = tersaring[i];
+                              final terkendali = it['terkendali'] == true;
+                              final jenisKat = _jenisKatalogItem(it);
+                              final katKlinis =
+                                  '${it['kategoriKlinis'] ?? it['kandungan'] ?? ''}'
+                                      .trim();
+                              final nie =
+                                  '${it['kodeRegistrasi'] ?? ''}'.trim();
+                              final sat =
+                                  '${it['satuanKemasan'] ?? it['satuan'] ?? 'TAB'}'
+                                      .trim();
+                              final het = (it['het'] as num?)?.toDouble() ??
+                                  (it['hargaJual'] as num?)?.toDouble() ??
+                                  0;
+                              final edKet =
+                                  '${it['edKeterangan'] ?? ''}'.trim();
+
+                              final aksiItem = Wrap(
+                                spacing: 4,
+                                runSpacing: 2,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (it['lasa'] == true)
+                                    const StatusPill(
+                                        label: 'LASA',
+                                        warna: Color(0xFFB8860B)),
+                                  StatusPill(
+                                      label: '${it['golonganObat']}',
+                                      warna: terkendali
+                                          ? AppColors.danger
+                                          : AppColors.teal),
+                                  if (_bolehApotik(
+                                      'apotik_stok_opname', 'create'))
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      tooltip:
+                                          'Input / Sesuaikan Jumlah Stok Obat',
+                                      icon: const Icon(
+                                          Icons.inventory_2_outlined,
+                                          size: 17,
+                                          color: Color(0xFF047857)),
+                                      onPressed: () => _sesuaikanStokCepat(it),
+                                    ),
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: 'Ubah Data & Stok Obat',
+                                    icon: const Icon(Icons.edit_outlined,
+                                        size: 17, color: Color(0xFF0284C7)),
+                                    onPressed: () =>
+                                        _bukaFormObat(itemUbah: it),
+                                  ),
+                                  if (_bolehApotik(
+                                      'apotik_formularium', 'delete'))
+                                    IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      tooltip: 'Hapus Obat',
+                                      icon: const Icon(Icons.delete_outline,
+                                          size: 17, color: Colors.red),
+                                      onPressed: () => _hapusObat(it),
+                                    ),
+                                  IconButton(
+                                      visualDensity: VisualDensity.compact,
+                                      tooltip: 'Riwayat data ini (AuditTrails)',
+                                      icon: const Icon(Icons.history, size: 16),
+                                      onPressed: () => tampilkanRiwayatData(
+                                          context,
+                                          entitas: 'apotik_item',
+                                          id: it['id'],
+                                          judul: '${it['nama'] ?? ''}')),
+                                ],
+                              );
+
+                              final subTeks = [
                                 jenisKat,
                                 if (katKlinis.isNotEmpty) katKlinis,
                                 'Stok: ${_fmtQty(it['stok'])} $sat',
@@ -1190,67 +1281,72 @@ class _TabFormulariumState extends State<_TabFormularium> {
                                 if (nie.isNotEmpty && nie != '-') 'NIE: $nie',
                                 if (edKet.isNotEmpty && edKet != '-')
                                   'ED: $edKet',
-                              ].join(' • '),
-                              style: const TextStyle(fontSize: 11.5),
-                            ),
-                            trailing: Wrap(
-                              spacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                if (it['lasa'] == true)
-                                  const StatusPill(
-                                      label: 'LASA', warna: Color(0xFFB8860B)),
-                                StatusPill(
-                                    label: '${it['golonganObat']}',
-                                    warna: terkendali
-                                        ? AppColors.danger
-                                        : AppColors.teal),
-                                if (_bolehApotik(
-                                    'apotik_stok_opname', 'create'))
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    tooltip:
-                                        'Input / Sesuaikan Jumlah Stok Obat',
-                                    icon: const Icon(
-                                        Icons.inventory_2_outlined,
-                                        size: 17,
-                                        color: Color(0xFF047857)),
-                                    onPressed: () => _sesuaikanStokCepat(it),
-                                  ),
-                                IconButton(
-                                  visualDensity: VisualDensity.compact,
-                                  tooltip: 'Ubah Data & Stok Obat',
-                                  icon: const Icon(Icons.edit_outlined,
-                                      size: 17, color: Color(0xFF0284C7)),
-                                  onPressed: () => _bukaFormObat(itemUbah: it),
-                                ),
-                                if (_bolehApotik(
-                                    'apotik_formularium', 'delete'))
-                                  IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    tooltip: 'Hapus Obat',
-                                    icon: const Icon(Icons.delete_outline,
-                                        size: 17, color: Colors.red),
-                                    onPressed: () => _hapusObat(it),
-                                  ),
-                                IconButton(
-                                    visualDensity: VisualDensity.compact,
-                                    tooltip: 'Riwayat data ini (AuditTrails)',
-                                    icon: const Icon(Icons.history, size: 16),
-                                    onPressed: () => tampilkanRiwayatData(
-                                        context,
-                                        entitas: 'apotik_item',
-                                        id: it['id'],
-                                        judul: '${it['nama'] ?? ''}')),
-                              ],
-                            ),
-                            onTap: () => _bukaFormObat(itemUbah: it),
+                              ].join(' • ');
+
+                              return KilauBaris(
+                                kunci: '${it['id'] ?? it['_kunci'] ?? ''}',
+                                idBaru: _idBaru,
+                                idBerubah: _idBerubah,
+                                child: isMobile
+                                    ? InkWell(
+                                        onTap: () =>
+                                            _bukaFormObat(itemUbah: it),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 8, horizontal: 4),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                '${it['kode']} — ${it['nama']}',
+                                                style: const TextStyle(
+                                                    fontWeight: FontWeight.w700,
+                                                    fontSize: 13.5),
+                                              ),
+                                              const SizedBox(height: 3),
+                                              Text(
+                                                subTeks,
+                                                style: TextStyle(
+                                                  fontSize: 11.5,
+                                                  color: AppColors
+                                                      .textSecondaryOf(context),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Align(
+                                                alignment:
+                                                    Alignment.centerRight,
+                                                child: aksiItem,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      )
+                                    : ListTile(
+                                        dense: true,
+                                        title: Text(
+                                          '${it['kode']} — ${it['nama']}',
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700),
+                                        ),
+                                        subtitle: Text(
+                                          subTeks,
+                                          style:
+                                              const TextStyle(fontSize: 11.5),
+                                        ),
+                                        trailing: aksiItem,
+                                        onTap: () =>
+                                            _bukaFormObat(itemUbah: it),
+                                      ),
+                              );
+                            },
                           ),
-                        );
-                      },
-                    ),
-        ),
-      ]),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
