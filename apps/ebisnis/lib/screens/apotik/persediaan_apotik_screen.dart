@@ -595,7 +595,10 @@ class _TabFormulariumState extends State<_TabFormularium> {
       golongan = 'BEBAS';
     }
     var lasa = itemUbah?['lasa'] == true;
-    final stokAwalCtrl = TextEditingController(text: '0');
+    final stokSaatIni = (itemUbah?['stok'] as num?)?.toDouble() ?? 0;
+    final stokAwalCtrl = TextEditingController(
+      text: modeTambah ? '0' : _fmtQty(stokSaatIni),
+    );
     final edCtrl = TextEditingController(
       text: '${itemUbah?['edKeterangan'] ?? ''}'.trim(),
     );
@@ -764,58 +767,64 @@ class _TabFormulariumState extends State<_TabFormularium> {
                       ),
                     ],
                   ),
-                  if (modeTambah) ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: stokAwalCtrl,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Stok Awal (Opsional)',
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: stokAwalCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true),
+                          decoration: InputDecoration(
+                            labelText: modeTambah
+                                ? 'Stok Awal (Opsional)'
+                                : 'Jumlah Stok Fisik Saat Ini (Sistem: ${_fmtQty(stokSaatIni)})',
+                            helperText: modeTambah
+                                ? null
+                                : 'Ubah angka ini untuk menyesuaikan jumlah stok obat secara langsung',
+                            border: const OutlineInputBorder(),
+                            isDense: true,
                           ),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: TextField(
-                            controller: edBatchTanggalCtrl,
-                            readOnly: true,
-                            decoration: InputDecoration(
-                              labelText: 'Tanggal ED Batch Awal (Kalender)',
-                              border: const OutlineInputBorder(),
-                              isDense: true,
-                              suffixIcon: IconButton(
-                                icon: const Icon(Icons.calendar_month_outlined,
-                                    size: 18),
-                                onPressed: () async {
-                                  final tgl = await _pilihTanggalEdKalender(
-                                    ctx,
-                                    nilaiAwal: edBatchTanggalCtrl.text,
-                                  );
-                                  if (tgl != null) {
-                                    setD(() => edBatchTanggalCtrl.text = tgl);
-                                  }
-                                },
-                              ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: edBatchTanggalCtrl,
+                          readOnly: true,
+                          decoration: InputDecoration(
+                            labelText: modeTambah
+                                ? 'Tanggal ED Batch Awal (Kalender)'
+                                : 'Tanggal ED Batch Baru (Opsional)',
+                            border: const OutlineInputBorder(),
+                            isDense: true,
+                            suffixIcon: IconButton(
+                              icon: const Icon(Icons.calendar_month_outlined,
+                                  size: 18),
+                              onPressed: () async {
+                                final tgl = await _pilihTanggalEdKalender(
+                                  ctx,
+                                  nilaiAwal: edBatchTanggalCtrl.text,
+                                );
+                                if (tgl != null) {
+                                  setD(() => edBatchTanggalCtrl.text = tgl);
+                                }
+                              },
                             ),
-                            onTap: () async {
-                              final tgl = await _pilihTanggalEdKalender(
-                                ctx,
-                                nilaiAwal: edBatchTanggalCtrl.text,
-                              );
-                              if (tgl != null) {
-                                setD(() => edBatchTanggalCtrl.text = tgl);
-                              }
-                            },
                           ),
+                          onTap: () async {
+                            final tgl = await _pilihTanggalEdKalender(
+                              ctx,
+                              nilaiAwal: edBatchTanggalCtrl.text,
+                            );
+                            if (tgl != null) {
+                              setD(() => edBatchTanggalCtrl.text = tgl);
+                            }
+                          },
                         ),
-                      ],
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 6),
                   SwitchListTile(
                     dense: true,
@@ -869,14 +878,20 @@ class _TabFormulariumState extends State<_TabFormularium> {
         double.tryParse(hetCtrl.text.trim().replaceAll('.', '')) ?? 0;
     final beliVal =
         double.tryParse(hargaBeliCtrl.text.trim().replaceAll('.', '')) ?? 0;
-    final stokAwal = double.tryParse(stokAwalCtrl.text.trim()) ?? 0;
+    final rawStokTeks = stokAwalCtrl.text.trim().replaceAll(',', '.');
+    final stokInput = double.tryParse(rawStokTeks);
+    final stokAwal = stokInput ?? 0;
+    final adaPerubahanStokEdit = !modeTambah &&
+        stokInput != null &&
+        stokInput >= 0 &&
+        (stokInput - stokSaatIni).abs() > 0.0001;
     final idKunci = itemUbah?['id'] ?? 'baru:${DateTime.now().microsecondsSinceEpoch}';
 
     try {
       await prosesSimpanMaster(
         context,
         aksi: 'apotik_item_simpan',
-        kunci: 'apotik_item:$idKunci',
+        kunci: 'apotik_item:$idKunci:${DateTime.now().millisecondsSinceEpoch}',
         body: {
           if (itemUbah != null) 'item_id': itemUbah['id'],
           if (kodeCtrl.text.trim().isNotEmpty)
@@ -895,7 +910,8 @@ class _TabFormulariumState extends State<_TabFormularium> {
           'lasa': lasa,
           'ed_keterangan': edCtrl.text.trim(),
           if (modeTambah && stokAwal > 0) 'stok_awal': stokAwal,
-          if (modeTambah && edBatchTanggalCtrl.text.trim().isNotEmpty)
+          if (adaPerubahanStokEdit) 'stok_fisik': stokInput,
+          if (edBatchTanggalCtrl.text.trim().isNotEmpty)
             'tanggal_kadaluarsa': edBatchTanggalCtrl.text.trim(),
         },
       );
@@ -904,6 +920,121 @@ class _TabFormulariumState extends State<_TabFormularium> {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('Gagal simpan: $e')));
+      }
+    }
+  }
+
+  Future<void> _sesuaikanStokCepat(Map<String, dynamic> it) async {
+    final id = (it['id'] as num?)?.toInt();
+    if (id == null) return;
+    final stokLama = (it['stok'] as num?)?.toDouble() ?? 0;
+    final sat = '${it['satuanKemasan'] ?? it['satuan'] ?? 'TAB'}'.trim();
+    final stokCtrl = TextEditingController(text: _fmtQty(stokLama));
+    final ketCtrl = TextEditingController();
+
+    final simpan = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Input / Sesuaikan Jumlah Obat — ${it['nama']}'),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Kode: ${it['kode']}  •  Stok Sistem Saat Ini: ${_fmtQty(stokLama)} $sat',
+                style:
+                    const TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: stokCtrl,
+                autofocus: true,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: 'Jumlah Stok Fisik Terbaru ($sat) *',
+                  helperText:
+                      'Masukkan total jumlah obat yang tersedia saat ini (bisa 0 atau angka fisik)',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: ketCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Catatan Penyesuaian (Opsional)',
+                  hintText: 'Mis. Hitung fisik rak / stok awal',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF047857),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.save_outlined),
+            label: const Text('Simpan Jumlah Stok'),
+          ),
+        ],
+      ),
+    );
+    if (simpan != true || !mounted) return;
+
+    final fisikBaru =
+        double.tryParse(stokCtrl.text.trim().replaceAll(',', '.'));
+    if (fisikBaru == null || fisikBaru < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Jumlah stok fisik harus berupa angka >= 0.')),
+      );
+      return;
+    }
+
+    // Optimistic UI (0 ms)
+    setStateIfMounted(() => it['stok'] = fisikBaru);
+    try {
+      await prosesSimpanMaster(
+        context,
+        aksi: 'apotik_opname_simpan',
+        kunci:
+            'apotik_opname:cepat:$id:${DateTime.now().microsecondsSinceEpoch}',
+        body: {
+          'keterangan': ketCtrl.text.trim().isEmpty
+              ? 'Penyesuaian cepat Formularium'
+              : ketCtrl.text.trim(),
+          'items': [
+            {
+              'item_id': id,
+              'qty_fisik': fisikBaru,
+            }
+          ],
+        },
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF047857),
+          content: Text(
+              'Stok ${it['nama']} diperbarui menjadi ${_fmtQty(fisikBaru)} $sat.'),
+        ),
+      );
+      await _muat();
+    } catch (e) {
+      setStateIfMounted(() => it['stok'] = stokLama);
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Gagal menyesuaikan stok: $e')));
       }
     }
   }
@@ -1074,9 +1205,21 @@ class _TabFormulariumState extends State<_TabFormularium> {
                                     warna: terkendali
                                         ? AppColors.danger
                                         : AppColors.teal),
+                                if (_bolehApotik(
+                                    'apotik_stok_opname', 'create'))
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip:
+                                        'Input / Sesuaikan Jumlah Stok Obat',
+                                    icon: const Icon(
+                                        Icons.inventory_2_outlined,
+                                        size: 17,
+                                        color: Color(0xFF047857)),
+                                    onPressed: () => _sesuaikanStokCepat(it),
+                                  ),
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
-                                  tooltip: 'Ubah Data Obat',
+                                  tooltip: 'Ubah Data & Stok Obat',
                                   icon: const Icon(Icons.edit_outlined,
                                       size: 17, color: Color(0xFF0284C7)),
                                   onPressed: () => _bukaFormObat(itemUbah: it),
@@ -1895,24 +2038,58 @@ class _TabOpnameState extends State<_TabOpname> {
 
     try {
       final sheet = readSimpleXlsx(bytes);
+      String normNie(String s) {
+        var c = s.toUpperCase().replaceAll(RegExp(r'[^A-Z0-9]'), '');
+        if (c.startsWith('KEMENKESRI')) c = c.substring(10);
+        if (c.startsWith('POM')) c = c.substring(3);
+        return c;
+      }
+
+      double? parseAngkaStokExcel(String raw) {
+        var t = raw.trim().toUpperCase();
+        if (t.isEmpty || t == '-') return null;
+        if (t.startsWith('O ')) t = '0 ${t.substring(2)}';
+        final m = RegExp(r'^([0-9]+(?:[.,][0-9]+)?)').firstMatch(t);
+        if (m == null) return null;
+        return double.tryParse(m.group(1)!.replaceAll(',', '.'));
+      }
+
+      // Mendukung header 1 baris maupun header 2 baris ter-merge (seperti SO OBAT POSKESTREN DESEMBER 2026.xlsx)
       int idxHeader = -1;
       int colKode = -1;
       int colNama = -1;
+      int colNie = -1;
       int colFisik = -1;
       for (var r = 0; r < sheet.length && r < 10; r++) {
-        final rowUp = sheet[r].map((c) => c.trim().toUpperCase()).toList();
-        final kIdx = rowUp.indexWhere(
+        final cur = sheet[r].map((c) => c.trim().toUpperCase()).toList();
+        final prev = r > 0
+            ? sheet[r - 1].map((c) => c.trim().toUpperCase()).toList()
+            : const <String>[];
+        final maxLen = cur.length > prev.length ? cur.length : prev.length;
+        final gabung = List<String>.generate(maxLen, (i) {
+          final a = i < prev.length ? prev[i] : '';
+          final b = i < cur.length ? cur[i] : '';
+          return b.isNotEmpty ? b : a;
+        });
+
+        final kIdx = gabung.indexWhere(
             (c) => c == 'KODE' || c == 'KODE OBAT' || c == 'KODE BARANG');
-        final nIdx = rowUp.indexWhere(
+        final nIdx = gabung.indexWhere(
             (c) => c.contains('NAMA BARANG') || c == 'NAMA OBAT');
-        final fIdx = rowUp.lastIndexWhere((c) =>
+        final nieIdx = gabung.indexWhere((c) =>
+            c.contains('KODE REGIST') ||
+            c.contains('REGISTRASI') ||
+            c == 'NIE');
+        final fIdx = gabung.lastIndexWhere((c) =>
             c.contains('STOK FISIK') ||
+            c.contains('STOK AKHIR') ||
             c.contains('SALDO AKHIR') ||
             c == 'FISIK');
-        if ((kIdx >= 0 || nIdx >= 0) && fIdx >= 0) {
+        if ((kIdx >= 0 || nIdx >= 0 || nieIdx >= 0) && fIdx >= 0) {
           idxHeader = r;
           colKode = kIdx;
           colNama = nIdx;
+          colNie = nieIdx;
           colFisik = fIdx;
           break;
         }
@@ -1922,7 +2099,7 @@ class _TabOpnameState extends State<_TabOpname> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-                'Header kolom KODE/NAMA BARANG dan STOK FISIK/SALDO AKHIR tidak ditemukan pada Excel.'),
+                'Header kolom KODE/NAMA BARANG/KODE REGISTRASI dan STOK AKHIR/STOK FISIK tidak ditemukan pada Excel.'),
           ),
         );
         return;
@@ -1930,34 +2107,55 @@ class _TabOpnameState extends State<_TabOpname> {
 
       int terisi = 0;
       setStateIfMounted(() {
+        final sudahDipakai = <int>{};
         for (var r = idxHeader + 1; r < sheet.length; r++) {
           final baris = sheet[r];
           if (colFisik >= baris.length) continue;
-          final rawFisik = baris[colFisik].trim();
-          if (rawFisik.isEmpty) continue;
-          final nilaiFisik = double.tryParse(rawFisik.replaceAll(',', '.'));
+          final nilaiFisik = parseAngkaStokExcel(baris[colFisik]);
           if (nilaiFisik == null || nilaiFisik < 0) continue;
 
           final kode = (colKode >= 0 && colKode < baris.length)
               ? baris[colKode].trim().toUpperCase()
               : '';
+          final nie = (colNie >= 0 && colNie < baris.length)
+              ? normNie(baris[colNie])
+              : '';
           final nama = (colNama >= 0 && colNama < baris.length)
               ? baris[colNama].trim().toUpperCase()
               : '';
 
+          Map<String, dynamic>? target;
           for (final item in _rekap) {
-            final cocokKode = kode.isNotEmpty &&
-                '${item['kode'] ?? ''}'.trim().toUpperCase() == kode;
-            final cocokNama = !cocokKode &&
-                nama.isNotEmpty &&
-                '${item['nama'] ?? ''}'.trim().toUpperCase() == nama;
-            if (cocokKode || cocokNama) {
-              final id = (item['itemId'] as num?)?.toInt();
-              if (id != null && _fisikCtrls.containsKey(id)) {
-                _fisikCtrls[id]!.text = _fmtQty(nilaiFisik);
-                terisi++;
-              }
+            final id = (item['itemId'] as num?)?.toInt();
+            if (id == null || sudahDipakai.contains(id)) continue;
+            if (kode.isNotEmpty &&
+                '${item['kode'] ?? ''}'.trim().toUpperCase() == kode) {
+              target = item;
               break;
+            }
+            if (nie.isNotEmpty &&
+                normNie('${item['kodeRegistrasi'] ?? ''}') == nie) {
+              target = item;
+              break;
+            }
+          }
+          if (target == null && nama.isNotEmpty) {
+            for (final item in _rekap) {
+              final id = (item['itemId'] as num?)?.toInt();
+              if (id == null || sudahDipakai.contains(id)) continue;
+              final nmItem = '${item['nama'] ?? ''}'.trim().toUpperCase();
+              if (nmItem == nama || nmItem.startsWith('$nama (')) {
+                target = item;
+                break;
+              }
+            }
+          }
+          if (target != null) {
+            final id = (target['itemId'] as num?)?.toInt();
+            if (id != null && _fisikCtrls.containsKey(id)) {
+              _fisikCtrls[id]!.text = _fmtQty(nilaiFisik);
+              sudahDipakai.add(id);
+              terisi++;
             }
           }
         }

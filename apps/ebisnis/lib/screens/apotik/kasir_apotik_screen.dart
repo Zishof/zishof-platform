@@ -1307,6 +1307,102 @@ class _PelayananResepPoskestrenViewState
     }
   }
 
+  Future<void> _hapusAtauBatalResep(
+    Map<String, dynamic> a, {
+    required bool sudahSelesai,
+  }) async {
+    final id = (a['id'] as num?)?.toInt();
+    if (id == null || _sedangProsesIds.contains(id)) return;
+    final namaPasien = '${a['namaPasien'] ?? 'pasien'}';
+
+    final pilihan = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(sudahSelesai
+            ? 'Hapus / Batalkan Resep — $namaPasien'
+            : 'Hapus Antrean Resep — $namaPasien?'),
+        content: SizedBox(
+          width: 460,
+          child: Text(
+            sudahSelesai
+                ? 'Resep ini berstatus SUDAH DAPAT OBAT.\n\n'
+                    '• Pilih "Kembalikan ke Antrean" bila ingin membatalkan penyerahan (stok obat dikembalikan & resep bisa diproses ulang).\n'
+                    '• Pilih "Hapus Resep" bila ingin menghapus resep ini dari Pelayanan Resep (stok obat yang sempat terpotong otomatis dikembalikan, data rekam medis dokter tetap aman).'
+                : 'Hapus antrean resep "$namaPasien" (${a['nomorRekamMedis'] ?? '-'}) dari daftar Pelayanan Resep?\n'
+                    'Catatan pemeriksaan rekam medis dokter tetap aman.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Batal'),
+          ),
+          if (sudahSelesai)
+            OutlinedButton.icon(
+              onPressed: () => Navigator.pop(ctx, 'BATAL_SERAHKAN'),
+              icon: const Icon(Icons.undo, size: 17),
+              label: const Text('Kembalikan ke Antrean'),
+            ),
+          FilledButton.icon(
+            style:
+                FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.pop(ctx, 'HAPUS'),
+            icon: const Icon(Icons.delete_outline, size: 18),
+            label: const Text('Hapus Resep'),
+          ),
+        ],
+      ),
+    );
+    if (pilihan == null || !mounted) return;
+
+    final hanyaBatal = pilihan == 'BATAL_SERAHKAN';
+    final snapshotLama = List<Map<String, dynamic>>.from(
+        _semuaAntrean.map((e) => Map<String, dynamic>.from(e)));
+
+    // Optimistic UI (0 ms)
+    setStateIfMounted(() {
+      _sedangProsesIds.add(id);
+      if (hanyaBatal) {
+        a['status'] = 'MENUNGGU';
+      } else {
+        _semuaAntrean.removeWhere((x) => (x['id'] as num?)?.toInt() == id);
+      }
+    });
+
+    try {
+      await prosesSimpanMaster(
+        context,
+        aksi: 'apotik_resep_poskestren_hapus',
+        kunci: 'apotik_resep_poskestren_hapus:$id:$pilihan',
+        hapusLokal: !hanyaBatal,
+        body: {
+          'antrean_id': id,
+          'mode': pilihan,
+        },
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor:
+              hanyaBatal ? const Color(0xFF0284C7) : const Color(0xFF047857),
+          content: Text(hanyaBatal
+              ? 'Penyerahan obat $namaPasien dibatalkan & stok dipulihkan.'
+              : 'Resep $namaPasien berhasil dihapus${sudahSelesai ? ' & stok obat dikembalikan' : ''}.'),
+        ),
+      );
+      unawaited(_muat());
+    } catch (e) {
+      setStateIfMounted(() => _semuaAntrean = snapshotLama);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Gagal menghapus/membatalkan resep: $e')),
+        );
+      }
+    } finally {
+      setStateIfMounted(() => _sedangProsesIds.remove(id));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final q = _cariCtrl.text.trim().toLowerCase();
@@ -1596,6 +1692,25 @@ class _PelayananResepPoskestrenViewState
                               fontSize: 11, color: Colors.black54),
                         ),
                       ],
+                      const SizedBox(height: 4),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.red.shade700,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                        ),
+                        onPressed: sedang
+                            ? null
+                            : () => _hapusAtauBatalResep(a,
+                                sudahSelesai: selesai),
+                        icon: const Icon(Icons.delete_outline, size: 16),
+                        label: Text(
+                          selesai ? 'Hapus / Batalkan' : 'Hapus',
+                          style: const TextStyle(
+                              fontSize: 11.5, fontWeight: FontWeight.w700),
+                        ),
+                      ),
                     ],
                   ),
                 ],
