@@ -4,7 +4,7 @@
 | :--- | :--- |
 | Tenant | `dkb` — PT DUA KARYA BERKAH / AB CHICKEN (toko DR Semplak id 84, AB Bojong dsb.) |
 | Produk | Flutter `apps/ebisnis`, varian `abchicken` (`id.zishof.ebisnis.abchicken`) + backend ZKoss/New UI (`/opt/ais`) |
-| Jendela audit | 24–31 Desember 2026 (fokus 29–31 Desember) |
+| Jendela audit | 22–31 Desember 2026 (10 hari terakhir) |
 | Disusun | 31 Desember 2026, WIB |
 | Tujuan | Membuat pekerjaan bisa diaudit ulang oleh sesi lain: klaim → bukti → perintah verifikasi |
 | Status | Sebagian selesai & terverifikasi; sebagian belum (lihat Bab 5) |
@@ -53,7 +53,12 @@ Keduanya ditandatangani **debug key** (UAT), bukan keystore rilis.
 
 ## 2. Kronologi
 
-### 2.1 24 Desember 2026 (kerja sebelumnya, masih relevan)
+### 2.1 22 Desember 2026 — HPP gudang/RPA (basis harga jual)
+1. Membaca file `DATA MASTER (1).xlsx` (sheet `KODE SUPPLIER GUDANG`) dan memetakan ke `abchiken.produk.harga_beli_terakhir`.
+2. Update 238 produk + 5 produk RPA dengan tabel backup (`produk_hpp_backup_20261222_094615`, `produk_hpp_backup_20261222_rpa`); 3 SKU tambahan id 69/70/268 (`G-BU09A` 140.970; `G-BU10A` 125.658; `G-BP65A` 13.800).
+3. Rumus HPP satuan di aplikasi: `(qty_per_hasil / hasil_qty) * harga_beli_terakhir` (`RestaurantNetworkZkPosService.java` ~L184).
+
+### 2.2 24 Desember 2026 (kerja berikutnya, masih relevan)
 1. **HPP gudang/RPA**: pemetaan sheet `KODE SUPPLIER GUDANG` → `abchiken.produk.harga_beli_terakhir`; update 238 produk + 5 produk RPA (backup `produk_hpp_backup_20261222_094615` / `_rpa`); 3 SKU tambahan (id 69/70/268).
 2. **Filter produk cache tanpa `json_extract`** (SQLite tablet tanpa JSON1): pendekatan `LIKE + REPLACE` penanda JSON; commit `6a8b881`.
 3. **Alamat struk dari server**: `PosApi` mengirim `tokoAlamat`/kota/kode pos/telp; `Sesi.terapkanKonfig` menyusun ulang bila kosong. SVN **r123671**.
@@ -61,12 +66,12 @@ Keduanya ditandatangani **debug key** (UAT), bukan keystore rilis.
 5. **APK v1.34.175+341** (`b3c798d`), disalin ke `/opt/artifacts/dkb/dkb-1.34.175.apk` (170.058.038 B, sha `d74d62da…72dfe08`), release `dkb-v1.34.175-build341`.
 6. **Jaringan keluar**: gateway lama `38.47.178.41` tidak meneruskan → netplan diganti ke `38.47.178.45 … on-link metric 100` (cadangan .41 metric 200); `curl github` 200. *Catatan: pada saat audit, netplan pb kembali ke .41 metric 10, namun keluar masih berfungsi.*
 
-### 2.2 31 Desember 2026 — pagi: printer Bluetooth
+### 2.3 31 Desember 2026 — pagi: printer Bluetooth
 7. Diagnosa "RPP02N belum tersambung": izin CONNECT+SCAN berlebihan, hanya 2 jalur sambung, `connect()` tanpa timeout, soket ditutup terlalu cepat, error mentah, tanpa tombol uji.
 8. Patch: izin hanya `BLUETOOTH_CONNECT`; `sambungPrinter()` (SPM aman → tanpa enkripsi → kanal RFCOMM 1..3 via refleksi); `cobaSambung()` batas waktu; `isBonded`/`pairDevice`/`testConnection`; jeda 25 ms/650 ms; `pesanRamah`, `apakahTerpasang`, `pasangPerangkat`, `ujiKoneksi`; tombol **Pasang Printer** & **Tes Koneksi Printer** + dialog bantuan 4 langkah. Commit `a3f60c4`.
 9. Build **v1.34.199+365** (build 365, 175.139.672 B, sha `fd87e42d…`), release `dkb-v1.34.199-build365` (id 504905107), unduhan verifikasi HTTP 200 + SHA cocok.
 
-### 2.3 31 Desember 2026 — siang: analisis kas harian & keputusan tim
+### 2.4 31 Desember 2026 — siang: analisis kas harian & keputusan tim
 10. **Audit modul keuangan** (bukan kode): temukan `koperasi.sesi_kas_kasir`, `koperasi.mutasi_kas_sesi` (MASUK/KELUAR, kategori, `kode_unik` idempoten), `akunting.kas_kecil` + `penggantian_kas_kecil` (impres ber-approval), `koperasi.anggaran_kas` (tanpa toko, tak terhubung), `abchiken.jurnal/jurnal_detail` (siap diposting: `sumber_tipe/sumber_id/idempotency_key/diposting/toko_id/salesperson_id`).
 11. Rumus kas di `SesiKasUtil.laporanTutupKas`: `kasSeharusnya = modalawal + tunai - returTunai + kasMasuk - kasKeluar`; `totalDiharapkan = kasSeharusnya + nonTunai`. Verifikasi screenshot (297.500 − 9.000 = 288.500; + 119.500 = 408.000) **cocok**.
 12. Laporan yang sudah menggabung: struk shift (X/tutup), `laporan_harian_outlet`, `laporan_setoran_harian_outlet`.
