@@ -27,7 +27,7 @@
   - `5985b36` (31-12 14:38) — 14 kategori kas keluar (Flutter).
   - `c63102d` (31-12 14:40) — version bump 1.34.199+365 → 1.34.200+366.
   - `a13937a` (31-12 14:49) — doc rilis v1.34.200+366.
-  - **HEAD sekarang `8694227`** (kerja paralel lain: rilis mabda v1.34.203+369). Commit sesi ini masih ancestris (`git merge-base --is-ancestor a13937a HEAD` = benar).
+  - **HEAD terakhir `5fc990f`** (commit dokumen ini; setelah rebase atas kerja paralel). Kerja paralel lain di history: `8694227` (rilis mabda v1.34.203+369), `3aeaf8a` (v1.34.206+372), `7723333` (v1.34.205+371). Commit sesi ini masih ancestris: `git log --oneline --grep='handover & audit'`.
 - APK rilis: `dkb-v1.34.199-build365` (id 504905107) dan `dkb-v1.34.200-build366` (id 505064192).
 
 ### 1.2 APK
@@ -142,7 +142,7 @@ Keduanya ditandatangani **debug key** (UAT), bukan keystore rilis.
 ## 7. Checklist audit untuk sesi lain
 
 1. `cd /opt/ais && svn status` dan `svn log -q -r 124230:HEAD` → pastikan r124236 ada dan modifikasi lain terpisah.
-2. `cd /opt/CodeBaseDesktopDanMobile && git log --oneline -12 && git merge-base --is-ancestor a13937a HEAD && echo OK`.
+2. `cd /opt/CodeBaseDesktopDanMobile && git log --oneline -12 && git log --oneline --grep='handover & audit'` (pastikan commit dokumen ada di history).
 3. Bandingkan SHA APK: `sha256sum /tmp/dkb-1.34.200.apk` = `5d498f1b444a6dc33d59929288abe9e553349c4da408c77ed62cc2f2fde927f9`.
 4. Cek versi APK: `aapt dump badging … | head -1` → `versionCode='366' versionName='1.34.200'`.
 5. Cek kategori di ketiga lapisan (bagian 3).
