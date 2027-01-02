@@ -9,11 +9,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../api_client.dart';
+import '../services/kompresi_gambar.dart';
 import '../services/master_offline.dart';
 import '../app_variant.dart';
 import '../models.dart';
@@ -36,6 +38,7 @@ import '../widgets/app_shell.dart';
 import '../widgets/pengaman_keranjang.dart';
 import '../widgets/app_error_info.dart';
 import '../widgets/proses_simpan_master.dart';
+import 'foto_produk_camera_screen.dart';
 import 'login_screen.dart';
 import 'keranjang_screen.dart';
 import 'bantuan_screen.dart';
@@ -152,6 +155,7 @@ class KasirScreen extends StatefulWidget {
 
 enum _AksiKasirMobile {
   transaksiBaru,
+  kasKeluar,
   kas,
   rekapItem,
   riwayat,
@@ -1535,51 +1539,53 @@ class _KasirScreenState extends State<KasirScreen> {
     await RekapPenjualanItemDialog.tampilkan(context);
   }
 
-  Future<void> _bukaDialogTutupKas() async {
+  Future<void> _bukaDialogTutupKas({bool fokusMutasiKas = false}) async {
     final tokoIdAktif = Sesi.instance.tokoId;
     if (tokoIdAktif == null) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Pilih toko terlebih dahulu sebelum menutup kas.')));
+            content: Text('Pilih toko terlebih dahulu sebelum memeriksa sesi kas.')));
       }
       return;
     }
-    final pending = await CoreDb.instance.jumlahTransaksiPendingPemilik(
-      akunKunci: Sesi.instance.userId,
-      tokoId: tokoIdAktif,
-      // Sesi kas terikat ke perangkat. Tanpa filter ini, antrean akun/toko
-      // yang tersimpan pada perangkat kasir lain ikut menahan tutup kas.
-      idPerangkat: IdentitasMesin.instance.idMesin,
-    );
-    if (pending > 0) {
-      if (!mounted) return;
-      await showDialog<void>(
-        context: context,
-        builder: (_) => AlertDialog(
-          title: const Text('Kas belum dapat ditutup'),
-          content: Text(
-            'Masih ada $pending transaksi dari akun, toko, dan perangkat ini '
-            'yang belum diterima server. Jalankan Sinkronisasi dan pastikan '
-            'antrean menjadi kosong. Sesi kas dipertahankan agar transaksi '
-            'tersebut tetap masuk ke kasir dan shift yang benar.',
-          ),
-          actions: [
-            FilledButton.icon(
-              onPressed: () {
-                Navigator.of(context).pop();
-                _sinkronkanSekarang();
-              },
-              icon: const Icon(Icons.sync, size: 16),
-              label: const Text('Sinkronkan Sekarang'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Mengerti'),
-            ),
-          ],
-        ),
+    if (!fokusMutasiKas) {
+      final pending = await CoreDb.instance.jumlahTransaksiPendingPemilik(
+        akunKunci: Sesi.instance.userId,
+        tokoId: tokoIdAktif,
+        // Sesi kas terikat ke perangkat. Tanpa filter ini, antrean akun/toko
+        // yang tersimpan pada perangkat kasir lain ikut menahan tutup kas.
+        idPerangkat: IdentitasMesin.instance.idMesin,
       );
-      return;
+      if (pending > 0) {
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (_) => AlertDialog(
+            title: const Text('Kas belum dapat ditutup'),
+            content: Text(
+              'Masih ada $pending transaksi dari akun, toko, dan perangkat ini '
+              'yang belum diterima server. Jalankan Sinkronisasi dan pastikan '
+              'antrean menjadi kosong. Sesi kas dipertahankan agar transaksi '
+              'tersebut tetap masuk ke kasir dan shift yang benar.',
+            ),
+            actions: [
+              FilledButton.icon(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  _sinkronkanSekarang();
+                },
+                icon: const Icon(Icons.sync, size: 16),
+                label: const Text('Sinkronkan Sekarang'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Mengerti'),
+              ),
+            ],
+          ),
+        );
+        return;
+      }
     }
     Map<String, dynamic>? status;
     try {
@@ -1589,11 +1595,32 @@ class _KasirScreenState extends State<KasirScreen> {
         'nama_perangkat': IdentitasMesin.instance.namaMesin,
       });
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Gagal memuat status kas: $e')));
+      // Fallback Local-First: saat tablet kasir sedang offline di lapangan,
+      // pencatatan Kas Keluar + foto bukti struk tetap wajib dapat dibuka dan
+      // disimpan ke antrean lokal (Keputusan WA Tim DKB #8).
+      final sesiLokal = await CoreDb.instance.sesiKasAktif();
+      if (fokusMutasiKas && (sesiLokal != null || _kasTerbuka == true)) {
+        status = <String, dynamic>{
+          'terbuka': true,
+          'kodeSesiKas': sesiLokal?['kode'] ?? '',
+          'modalAwal': (sesiLokal?['modal_awal'] as num?)?.toDouble() ?? 0,
+          'totalTunai': 0.0,
+          'totalNonTunai': 0.0,
+          'kasSaatIni': _kasSaatIni ??
+              ((sesiLokal?['modal_awal'] as num?)?.toDouble() ?? 0),
+          'kasirNama': Sesi.instance.userNama.isNotEmpty
+              ? Sesi.instance.userNama
+              : Sesi.instance.userId,
+          'waktuBuka': sesiLokal?['waktu_buka'] ?? '-',
+          'offlineFallback': true,
+        };
+      } else {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Gagal memuat status kas: $e')));
+        }
+        return;
       }
-      return;
     }
     if (status['terbuka'] != true) {
       if (mounted) {
@@ -1610,6 +1637,7 @@ class _KasirScreenState extends State<KasirScreen> {
       builder: (_) => _DialogTutupKas(
         status: status!,
         bolehKoreksiNominal: Sesi.instance.bolehKelola,
+        bukaFormMutasiAwal: fokusMutasiKas,
         onMutasiBerubah: () {
           unawaited(_muatKasSaatIni());
         },
@@ -2723,6 +2751,15 @@ class _KasirScreenState extends State<KasirScreen> {
               case _AksiKasirMobile.transaksiBaru:
                 _transaksiBaru();
                 return;
+              case _AksiKasirMobile.kasKeluar:
+                if (_kasTerbuka == true) {
+                  _bukaDialogTutupKas(fokusMutasiKas: true);
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                      content: Text(
+                          'Buka sesi kasir terlebih dahulu sebelum mencatat Kas Keluar.')));
+                }
+                return;
               case _AksiKasirMobile.kas:
                 if (_kasTerbuka == true) {
                   _bukaDialogTutupKas();
@@ -2772,6 +2809,15 @@ class _KasirScreenState extends State<KasirScreen> {
               ),
             ),
             const PopupMenuDivider(),
+            if (_kasTerbuka == true)
+              const PopupMenuItem(
+                value: _AksiKasirMobile.kasKeluar,
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.outbox_outlined, color: AppColors.danger),
+                  title: Text('Kas Keluar / Kas Masuk'),
+                ),
+              ),
             PopupMenuItem(
               value: _AksiKasirMobile.kas,
               // Selalu aktif agar kasir dapat memeriksa ulang / menutup kas
@@ -3076,6 +3122,14 @@ class _KasirScreenState extends State<KasirScreen> {
             tooltip: 'Buka Laci (F6)',
           ),
         ],
+        if (_kasTerbuka == true)
+          _tombolToolbar(
+            icon: const Icon(Icons.outbox_outlined,
+                size: 18, color: AppColors.danger),
+            label: 'Kas Keluar',
+            onPressed: () => _bukaDialogTutupKas(fokusMutasiKas: true),
+            tooltip: 'Catat Kas Keluar / Kas Masuk Shift & Bukti Struk',
+          ),
         _tombolToolbar(
           icon: _cekKasSesiBerjalan != null
               ? const SizedBox(
@@ -4990,10 +5044,12 @@ class _SumberFotoKartu {
 class _DialogTutupKas extends StatefulWidget {
   final Map<String, dynamic> status;
   final bool bolehKoreksiNominal;
+  final bool bukaFormMutasiAwal;
   final VoidCallback? onMutasiBerubah;
   const _DialogTutupKas({
     required this.status,
     required this.bolehKoreksiNominal,
+    this.bukaFormMutasiAwal = false,
     this.onMutasiBerubah,
   });
 
@@ -5033,11 +5089,16 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
   String _kategoriTerpilih = _kategoriDefault.first;
   bool _tampilFormMutasi = false;
   bool _modeKoreksi = false;
+  Uint8List? _buktiBytes;
+  String? _buktiNamaFile;
+  bool _memprosesFotoBukti = false;
+  final Map<String, Uint8List> _buktiLokalCache = <String, Uint8List>{};
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _tampilFormMutasi = widget.bukaFormMutasiAwal;
     _statusAktif = Map<String, dynamic>.from(widget.status);
     final ringkasan = _statusAktif['ringkasanBerjalan'] is Map
         ? Map<String, dynamic>.from(_statusAktif['ringkasanBerjalan'] as Map)
@@ -5068,6 +5129,168 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
         TextEditingController(text: penjualanTunai.toStringAsFixed(0));
     _modalAwalController.addListener(_perbaruiTampilanKoreksi);
     _penjualanTunaiController.addListener(_perbaruiTampilanKoreksi);
+    unawaited(_pulihkanMutasiDanBuktiLokal());
+  }
+
+  /// Memulihkan catatan mutasi kas & foto bukti struk yang masih menunggu di
+  /// outbox SQLite lokal agar tetap muncul utuh ketika dialog dibuka saat
+  /// tablet sedang offline.
+  Future<void> _pulihkanMutasiDanBuktiLokal() async {
+    try {
+      final fotoPending = await muatGambarLokalTertunda(
+        aksi: 'sesi_kas_mutasi_bukti_upload',
+        awalanKunci: 'sesi_kas_bukti:',
+        termasukTersinkron: true,
+      );
+      for (final f in fotoPending) {
+        final ku = f.kunci.replaceFirst('sesi_kas_bukti:', '').trim();
+        if (ku.isNotEmpty) {
+          _buktiLokalCache[ku] = f.bytes;
+        }
+      }
+      final barisOutbox = await CoreDb.instance.outboxMasterAktif(
+        aksi: 'sesi_kas_mutasi_simpan',
+        awalanKunci: 'sesi_kas_mutasi:',
+      );
+      final sudahAdaKode = _daftarMutasi
+          .map((m) => '${m['kodeUnik'] ?? ''}'.trim())
+          .where((k) => k.isNotEmpty)
+          .toSet();
+      final tambahan = <Map<String, dynamic>>[];
+      for (final a in barisOutbox) {
+        try {
+          final p = jsonDecode('${a['payload_json'] ?? '{}'}')
+              as Map<String, dynamic>;
+          final ku = '${p['kode_unik'] ?? ''}'.trim();
+          if (ku.isEmpty || sudahAdaKode.contains(ku)) continue;
+          sudahAdaKode.add(ku);
+          tambahan.add(<String, dynamic>{
+            'id': -(a['id'] as num).toInt(),
+            'waktu': '${p['waktu'] ?? ''}',
+            'jenis': '${p['jenis'] ?? 'KELUAR'}',
+            'kategori': '${p['kategori'] ?? 'Lain-lain'}',
+            'nominal': (p['nominal'] as num?)?.toDouble() ?? 0.0,
+            'keterangan': '${p['keterangan'] ?? ''}',
+            'kodeUnik': ku,
+            'adaBukti': _buktiLokalCache.containsKey(ku) ||
+                p['bukti_menyusul_offline'] == true ||
+                '${p['bukti_base64'] ?? ''}'.isNotEmpty,
+          });
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      if (tambahan.isNotEmpty || _buktiLokalCache.isNotEmpty) {
+        setState(() {
+          if (tambahan.isNotEmpty) {
+            _daftarMutasi = [..._daftarMutasi, ...tambahan];
+            final lapBaru = _bangunLaporanBerjalan();
+            final kasBaru = (lapBaru['kasSeharusnya'] as num?)?.toDouble() ?? 0;
+            _statusAktif['kasSaatIni'] = kasBaru;
+            _uangFisikController.text = kasBaru.toStringAsFixed(0);
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _ambilBuktiFoto(ImageSource sumber) async {
+    setStateIfMounted(() {
+      _memprosesFotoBukti = true;
+      _error = null;
+    });
+    try {
+      XFile? berkas;
+      if (sumber == ImageSource.camera) {
+        berkas = await FotoProdukCameraScreen.ambil(
+          context,
+          judul: 'Foto Struk / Kuitansi Kas Keluar',
+        );
+      } else {
+        berkas =
+            await ImagePicker().pickImage(source: sumber, imageQuality: 95);
+      }
+      if (berkas == null || !mounted) return;
+      final bytesAsli = await berkas.readAsBytes();
+      if (bytesAsli.isEmpty) return;
+      final bytesKompres =
+          await compute(kompresGambarKeBawah500Kb, bytesAsli);
+      if (!mounted) return;
+      final stamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+      setState(() {
+        _buktiBytes = bytesKompres;
+        _buktiNamaFile = 'bukti_kas_$stamp.jpg';
+      });
+    } catch (e) {
+      if (mounted) {
+        setStateIfMounted(() => _error = 'Gagal memproses foto bukti: $e');
+      }
+    } finally {
+      if (mounted) {
+        setStateIfMounted(() => _memprosesFotoBukti = false);
+      }
+    }
+  }
+
+  Future<void> _lihatFotoBuktiMutasi(Map<String, dynamic> mk) async {
+    final ku = '${mk['kodeUnik'] ?? ''}'.trim();
+    Uint8List? bytes = ku.isNotEmpty ? _buktiLokalCache[ku] : null;
+    if (bytes == null) {
+      try {
+        final idMutasi = (mk['id'] as num?)?.toInt() ?? 0;
+        final lampId = (mk['buktiLampiranId'] as num?)?.toInt() ?? 0;
+        final res = await ApiClient.instance.aksi(
+          'sesi_kas_mutasi_bukti_unduh',
+          <String, dynamic>{
+            if (idMutasi > 0) 'id_mutasi': idMutasi,
+            if (lampId > 0) 'lampiran_id': lampId,
+            if (ku.isNotEmpty) 'kode_unik': ku,
+          },
+        );
+        final b64 = '${res['fileBase64'] ?? ''}'.trim();
+        if (b64.isNotEmpty) {
+          bytes = base64Decode(b64);
+          if (ku.isNotEmpty) _buktiLokalCache[ku] = bytes;
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Gagal memuat foto bukti struk: $e')));
+        }
+        return;
+      }
+    }
+    if (bytes == null || !mounted) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Foto bukti struk belum tersedia di server.')));
+      }
+      return;
+    }
+    final bytesTampil = bytes;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Bukti Struk: ${mk['kategori'] ?? '-'} (${_formatRupiah.format((mk['nominal'] as num?)?.toDouble() ?? 0)})',
+          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold),
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 560),
+          child: InteractiveViewer(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.memory(bytesTampil, fit: BoxFit.contain),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _perbaruiTampilanKoreksi() {
@@ -5152,11 +5375,23 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
           () => _error = 'Nominal Kas Masuk / Kas Keluar wajib lebih dari Rp 0.');
       return;
     }
+    final wajibBukti = _jenisMutasi.toUpperCase() == 'KELUAR';
+    if (wajibBukti && (_buktiBytes == null || _buktiBytes!.isEmpty)) {
+      setStateIfMounted(() => _error =
+          'Bukti foto struk/kuitansi wajib diambil atau dipilih untuk setiap Kas Keluar.');
+      return;
+    }
     setStateIfMounted(() => _error = null);
     final kodeUnik =
         'mk-${Sesi.instance.tokoId ?? 0}-${DateTime.now().microsecondsSinceEpoch}';
     final waktuStr = DateFormat('yyyy-MM-dd HH:mm:ss').format(DateTime.now());
     final catatan = _catatanMutasiController.text.trim();
+    final fotoBytes = _buktiBytes;
+    final fotoNama = _buktiNamaFile ?? 'bukti_kas.jpg';
+    final adaFoto = fotoBytes != null && fotoBytes.isNotEmpty;
+    if (adaFoto) {
+      _buktiLokalCache[kodeUnik] = fotoBytes;
+    }
     final rowLokal = <String, dynamic>{
       'id': -DateTime.now().millisecondsSinceEpoch,
       'waktu': waktuStr,
@@ -5165,6 +5400,8 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
       'nominal': nominal,
       'keterangan': catatan,
       'kodeUnik': kodeUnik,
+      'adaBukti': adaFoto,
+      'buktiNamaFile': adaFoto ? fotoNama : '',
     };
     try {
       final res = await prosesSimpanMaster(
@@ -5183,14 +5420,38 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
           'keterangan': catatan,
           'kode_unik': kodeUnik,
           'waktu': waktuStr,
+          if (adaFoto) 'bukti_menyusul_offline': true,
         },
       );
+      if (adaFoto) {
+        try {
+          await simpanGambarLocalFirst(
+            aksi: 'sesi_kas_mutasi_bukti_upload',
+            kunci: 'sesi_kas_bukti:$kodeUnik',
+            body: {
+              'id_toko': Sesi.instance.tokoId,
+              'kode_unik': kodeUnik,
+              'nama_file': fotoNama,
+              'file_base64': base64Encode(fotoBytes),
+            },
+          );
+        } catch (_) {
+          // Foto sudah diantrekan di SQLite outbox_master dan akan dikirim
+          // ulang otomatis begitu catatan mutasi induk selesai tersinkron.
+        }
+      }
       if (!mounted) return;
       setState(() {
         if (res['data'] is List) {
           _daftarMutasi = (res['data'] as List)
               .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
+              .map((e) {
+                final m = Map<String, dynamic>.from(e);
+                if ('${m['kodeUnik'] ?? ''}' == kodeUnik && adaFoto) {
+                  m['adaBukti'] = true;
+                }
+                return m;
+              })
               .toList();
         } else {
           _daftarMutasi = [..._daftarMutasi, rowLokal];
@@ -5205,6 +5466,8 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
         _uangFisikController.text = kasBaru.toStringAsFixed(0);
         _nominalMutasiController.clear();
         _catatanMutasiController.clear();
+        _buktiBytes = null;
+        _buktiNamaFile = null;
       });
       widget.onMutasiBerubah?.call();
     } catch (e) {
@@ -5678,16 +5941,115 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
                       TextField(
                         controller: _catatanMutasiController,
                         decoration: const InputDecoration(
-                          labelText: 'Deskripsi / Catatan (mis. Lalamove / Es Batu)',
+                          labelText: 'Deskripsi / Catatan (mis. Beli Gas / Galon)',
                           isDense: true,
                           border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: _jenisMutasi == 'KELUAR' &&
+                                    _buktiBytes == null
+                                ? AppColors.danger.withValues(alpha: 0.6)
+                                : AppColors.borderOf(context),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _jenisMutasi == 'KELUAR'
+                                  ? 'Bukti Foto Struk / Kuitansi (WAJIB) *'
+                                  : 'Bukti Foto Struk / Kuitansi (Opsional)',
+                              style: TextStyle(
+                                fontSize: 11.8,
+                                fontWeight: FontWeight.w700,
+                                color: _jenisMutasi == 'KELUAR' &&
+                                        _buktiBytes == null
+                                    ? AppColors.danger
+                                    : null,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: _memprosesFotoBukti
+                                      ? null
+                                      : () =>
+                                          _ambilBuktiFoto(ImageSource.camera),
+                                  icon: const Icon(Icons.camera_alt_outlined,
+                                      size: 16),
+                                  label: const Text('Foto Kamera',
+                                      style: TextStyle(fontSize: 12)),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: _memprosesFotoBukti
+                                      ? null
+                                      : () =>
+                                          _ambilBuktiFoto(ImageSource.gallery),
+                                  icon: const Icon(Icons.photo_library_outlined,
+                                      size: 16),
+                                  label: const Text('Pilih Galeri',
+                                      style: TextStyle(fontSize: 12)),
+                                ),
+                                if (_buktiBytes != null)
+                                  TextButton.icon(
+                                    onPressed: () => setState(() {
+                                      _buktiBytes = null;
+                                      _buktiNamaFile = null;
+                                    }),
+                                    icon: const Icon(Icons.close,
+                                        size: 15, color: AppColors.danger),
+                                    label: const Text('Hapus Foto',
+                                        style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppColors.danger)),
+                                  ),
+                              ],
+                            ),
+                            if (_buktiBytes != null) ...[
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: Image.memory(
+                                      _buktiBytes!,
+                                      width: 54,
+                                      height: 54,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Foto struk siap disimpan (${((_buktiBytes!.length) / 1024).toStringAsFixed(0)} KB) · Aman walau tablet sedang offline',
+                                      style: const TextStyle(
+                                          fontSize: 11.5,
+                                          color: AppColors.success,
+                                          fontWeight: FontWeight.w600),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                       const SizedBox(height: 8),
                       SizedBox(
                         width: double.infinity,
                         child: FilledButton.icon(
-                          onPressed: _simpanMutasiKas,
+                          onPressed:
+                              _memprosesFotoBukti ? null : _simpanMutasiKas,
                           icon: const Icon(Icons.add_task, size: 17),
                           label: Text(
                               'Simpan ${_jenisMutasi == 'MASUK' ? 'Kas Masuk' : 'Kas Keluar'}'),
@@ -5710,6 +6072,16 @@ class _DialogTutupKasState extends State<_DialogTutupKas> {
                                   style: const TextStyle(fontSize: 12),
                                 ),
                               ),
+                              if (mk['adaBukti'] == true ||
+                                  _buktiLokalCache.containsKey(
+                                      '${mk['kodeUnik'] ?? ''}'))
+                                IconButton(
+                                  icon: Icon(Icons.receipt_outlined,
+                                      size: 17, color: AppColors.primary),
+                                  visualDensity: VisualDensity.compact,
+                                  tooltip: 'Lihat foto bukti struk',
+                                  onPressed: () => _lihatFotoBuktiMutasi(mk),
+                                ),
                               const SizedBox(width: 6),
                               Text(
                                 _formatRupiah.format(

@@ -1,13 +1,18 @@
+import 'dart:convert';
+
 import 'package:core_hw/core_hw.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../api_client.dart';
 import '../services/bluetooth_printer_service.dart';
 import '../services/laporan_tutup_kas_pdf.dart';
 import '../services/pengaturan_laci.dart';
 import '../services/pengaturan_struk.dart';
 import '../services/print_util.dart';
+import '../services/simpan_gambar_local_first.dart';
+import '../theme/app_colors.dart';
 
 final _rupiahLaporanKas =
     NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
@@ -37,6 +42,76 @@ class LaporanTutupKasDialog extends StatelessWidget {
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
+
+  Future<void> _lihatBukti(
+      BuildContext context, Map<String, dynamic> mk) async {
+    final ku = '${mk['kodeUnik'] ?? ''}'.trim();
+    final idMutasi = (mk['id'] as num?)?.toInt() ?? 0;
+    final lampId = (mk['buktiLampiranId'] as num?)?.toInt() ?? 0;
+    Uint8List? bytes;
+    if (ku.isNotEmpty) {
+      try {
+        final lokal = await muatGambarLokalTertunda(
+          aksi: 'sesi_kas_mutasi_bukti_upload',
+          awalanKunci: 'sesi_kas_bukti:$ku',
+          termasukTersinkron: true,
+        );
+        if (lokal.isNotEmpty) bytes = lokal.last.bytes;
+      } catch (_) {}
+    }
+    if (bytes == null) {
+      try {
+        final res = await ApiClient.instance.aksi(
+          'sesi_kas_mutasi_bukti_unduh',
+          <String, dynamic>{
+            if (idMutasi > 0) 'id_mutasi': idMutasi,
+            if (lampId > 0) 'lampiran_id': lampId,
+            if (ku.isNotEmpty) 'kode_unik': ku,
+          },
+        );
+        final b64 = '${res['fileBase64'] ?? ''}'.trim();
+        if (b64.isNotEmpty) bytes = base64Decode(b64);
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Gagal memuat foto bukti struk: $e')));
+        }
+        return;
+      }
+    }
+    if (bytes == null || !context.mounted) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Foto bukti struk belum tersedia di server.')));
+      }
+      return;
+    }
+    final bTampil = bytes;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Bukti Struk: ${mk['kategori'] ?? '-'} (${_rupiahLaporanKas.format(mk['nominal'] ?? 0)})',
+          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold),
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 560),
+          child: InteractiveViewer(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.memory(bTampil, fit: BoxFit.contain),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _baris(String nama, Object nilai, {bool tebal = false}) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
@@ -183,9 +258,37 @@ class LaporanTutupKasDialog extends StatelessWidget {
                     const Text('KAS KELUAR / KAS MASUK',
                         style: TextStyle(fontWeight: FontWeight.bold)),
                     for (final mk in _mutasiKas)
-                      _baris(
-                        '${(mk['jenis']?.toString().toUpperCase() == 'MASUK') ? '+' : '-'} ${mk['kategori'] ?? '-'}${(mk['keterangan']?.toString().trim().isNotEmpty ?? false) ? ' (${mk['keterangan']})' : ''}',
-                        _rupiahLaporanKas.format(mk['nominal'] ?? 0),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${(mk['jenis']?.toString().toUpperCase() == 'MASUK') ? '+' : '-'} ${mk['kategori'] ?? '-'}${(mk['keterangan']?.toString().trim().isNotEmpty ?? false) ? ' (${mk['keterangan']})' : ''}',
+                              ),
+                            ),
+                            if (mk['adaBukti'] == true ||
+                                ((mk['buktiLampiranId'] as num?)?.toInt() ??
+                                        0) >
+                                    0)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: InkWell(
+                                  onTap: () => _lihatBukti(context, mk),
+                                  child: Text(
+                                    '[Foto]',
+                                    style: TextStyle(
+                                      color: AppColors.primary,
+                                      fontWeight: FontWeight.bold,
+                                      decoration: TextDecoration.underline,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            Text(_rupiahLaporanKas.format(mk['nominal'] ?? 0),
+                                textAlign: TextAlign.right),
+                          ],
+                        ),
                       ),
                   ],
                   if (_angka('returPenjualan') > 0) ...[

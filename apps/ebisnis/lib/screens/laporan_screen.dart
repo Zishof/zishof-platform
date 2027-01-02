@@ -110,27 +110,61 @@ class _LaporanScreenState extends State<LaporanScreen> with JejakGalat {
       'produk': true,
       'kategoriProduk': true,
     };
+    const itemKasKeluarHarian = <String, dynamic>{
+      'id': 'laporan_kas_keluar_harian',
+      'judul': 'Laporan Harian Kas & Pengeluaran Per Kasir & Outlet',
+      'ket':
+          'Rekonsiliasi harian per kasir & per outlet untuk Supervisor & Akuntan: Modal Awal, Penjualan Tunai, Non-Tunai, Kas Masuk, Kas Keluar (14 Kategori), Kas Seharusnya, Uang Fisik, Selisih, Sisa Disetorkan, dan Status Bukti Struk.',
+      'kasir': true,
+      'perToko': true,
+    };
+    const itemRincianKasKeluar = <String, dynamic>{
+      'id': 'rincian_kas_keluar_harian',
+      'judul': 'Rincian Kas Keluar & Bukti Struk Harian (Per Kasir & Outlet)',
+      'ket':
+          'Daftar rinci seluruh catatan Kas Keluar & Kas Masuk per shift, kasir, dan outlet beserta kategori pengeluaran dan pratinjau Bukti Foto Struk/Kuitansi.',
+      'kasir': true,
+      'perToko': true,
+    };
     const targetKat = {
       'Persediaan',
       'Gudang',
       'Pergudangan — Kartu & Mutasi',
     };
+    const targetKatKas = {
+      'Accurate POS',
+      'Kasir & Kas',
+    };
     return daftarKat.map((kat) {
       final namaKat = '${kat['kat'] ?? ''}'.trim();
-      if (!targetKat.contains(namaKat)) return kat;
-      final itemsRaw = ((kat['items'] as List?) ?? const [])
+      var itemsRaw = ((kat['items'] as List?) ?? const [])
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList();
-      if (itemsRaw.any((it) => '${it['id'] ?? ''}' == 'posisi_mutasi_per_tanggal')) {
-        return kat;
+      if (targetKat.contains(namaKat) &&
+          !itemsRaw
+              .any((it) => '${it['id'] ?? ''}' == 'posisi_mutasi_per_tanggal')) {
+        itemsRaw = [Map<String, dynamic>.from(itemPosisi), ...itemsRaw];
+      }
+      if (targetKatKas.contains(namaKat)) {
+        if (!itemsRaw.any(
+            (it) => '${it['id'] ?? ''}' == 'rincian_kas_keluar_harian')) {
+          itemsRaw = [
+            Map<String, dynamic>.from(itemRincianKasKeluar),
+            ...itemsRaw,
+          ];
+        }
+        if (!itemsRaw
+            .any((it) => '${it['id'] ?? ''}' == 'laporan_kas_keluar_harian')) {
+          itemsRaw = [
+            Map<String, dynamic>.from(itemKasKeluarHarian),
+            ...itemsRaw,
+          ];
+        }
       }
       return <String, dynamic>{
         ...kat,
-        'items': <Map<String, dynamic>>[
-          Map<String, dynamic>.from(itemPosisi),
-          ...itemsRaw,
-        ],
+        'items': itemsRaw,
       };
     }).toList();
   }

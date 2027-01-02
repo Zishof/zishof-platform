@@ -73,6 +73,9 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
   DateTime? _tglSampai;
   final _controllerProduk = TextEditingController();
   final _controllerPelanggan = TextEditingController();
+  final _controllerKasir = TextEditingController();
+  int _tokoFilterId = 0;
+  List<Map<String, dynamic>> _daftarTokoFilter = const [];
   bool _perToko = false;
   bool _tampilkanMemberNol = false;
   String _modeLaporan = '';
@@ -121,6 +124,9 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
   bool get _adaFilterProduk => widget.item['produk'] == true;
   bool get _adaFilterKategoriProduk => widget.item['kategoriProduk'] == true;
   bool get _adaFilterPelanggan => widget.item['pelanggan'] == true;
+  bool get _adaFilterKasir => widget.item['kasir'] == true;
+  bool get _adaFilterToko =>
+      Sesi.instance.multiToko || Sesi.instance.isAdmin;
   bool get _adaFilterPerToko => widget.item['perToko'] == true;
   bool get _adalahLaporanKategoriMember =>
       widget.item['id'] == 'pnj_per_kategori_member' ||
@@ -144,6 +150,15 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
     _controllerKop.addListener(_filterBerubah);
     _controllerProduk.addListener(_filterBerubah);
     _controllerPelanggan.addListener(_filterBerubah);
+    _controllerKasir.addListener(_filterBerubah);
+    if (_adaFilterToko) {
+      _daftarTokoFilter = Sesi.instance.daftarToko
+          .map((t) => Map<String, dynamic>.from(t))
+          .toList();
+      if (_daftarTokoFilter.isEmpty) {
+        _muatOpsiTokoFilter();
+      }
+    }
     final sekarang = DateTime.now();
     _tglMulai = widget.item['tglMulai'] != null
         ? DateTime.tryParse('${widget.item['tglMulai']}') ??
@@ -238,11 +253,27 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
     } catch (_) {}
   }
 
+  Future<void> _muatOpsiTokoFilter() async {
+    try {
+      final res = await ApiClient.instance
+          .aksi('daftar_toko_saya', const <String, dynamic>{});
+      if (!mounted) return;
+      final list = ((res['daftarToko'] ?? res['data']) as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (list.isNotEmpty) {
+        setStateIfMounted(() => _daftarTokoFilter = list);
+      }
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
     _controllerKop.dispose();
     _controllerProduk.dispose();
     _controllerPelanggan.dispose();
+    _controllerKasir.dispose();
     super.dispose();
   }
 
@@ -254,12 +285,15 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
         'kopNama': _controllerKop.text.trim(),
       if (_tglMulai != null) 'tglMulai': _formatTgl.format(_tglMulai!),
       if (_tglSampai != null) 'tglSampai': _formatTgl.format(_tglSampai!),
+      if (_adaFilterToko && _tokoFilterId > 0) 'tokoId': '$_tokoFilterId',
       if (_adaFilterProduk && _controllerProduk.text.trim().isNotEmpty)
         'qProduk': _controllerProduk.text.trim(),
       if (_adaFilterKategoriProduk && _jenisProdukId > 0)
         'jenisProdukId': '$_jenisProdukId',
       if (_adaFilterPelanggan && _controllerPelanggan.text.trim().isNotEmpty)
         'qPelanggan': _controllerPelanggan.text.trim(),
+      if (_adaFilterKasir && _controllerKasir.text.trim().isNotEmpty)
+        'qKasir': _controllerKasir.text.trim(),
       if (_adaFilterPerToko && _modeLaporan.isEmpty && _perToko)
         'perToko': 'true',
       if (_adalahLaporanKategoriMember && _tampilkanMemberNol)
@@ -933,6 +967,49 @@ class _LaporanDetailScreenState extends State<LaporanDetailScreen>
                       }),
                     ),
                   ],
+                  if (_adaFilterToko && _daftarTokoFilter.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<int>(
+                      value: _daftarTokoFilter.any(
+                              (t) => ((t['id'] as num?)?.toInt() ?? 0) == _tokoFilterId)
+                          ? _tokoFilterId
+                          : 0,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Outlet / Toko',
+                        prefixIcon: Icon(Icons.storefront_outlined),
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: [
+                        const DropdownMenuItem<int>(
+                          value: 0,
+                          child: Text('Semua Outlet (Konsolidasi)'),
+                        ),
+                        ..._daftarTokoFilter.map((tk) {
+                          final idTk = (tk['id'] as num?)?.toInt() ?? 0;
+                          return DropdownMenuItem<int>(
+                            value: idTk,
+                            child: Text(
+                              '${tk['nama'] ?? 'Outlet #$idTk'}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                        }),
+                      ],
+                      onChanged: (v) => setStateIfMounted(() {
+                        _hapusHasil();
+                        _tokoFilterId = v ?? 0;
+                      }),
+                    ),
+                  ],
+                  if (_adaFilterKasir) ...[
+                    const SizedBox(height: 12),
+                    AppSearchField(
+                      controller: _controllerKasir,
+                      labelText: 'Cari Kasir (mis. Niken / Hendar)',
+                    ),
+                  ],
                   if (_adaFilterPelanggan) ...[
                     const SizedBox(height: 12),
                     AppSearchField(
@@ -1140,6 +1217,53 @@ class _TabelLaporanState extends State<_TabelLaporan> {
   static const _pageSize = 15;
 
   int _halaman = 1;
+
+  Future<void> _bukaDialogBuktiKasMutasi(
+      BuildContext context, int idMutasi) async {
+    try {
+      final res = await ApiClient.instance
+          .aksi('sesi_kas_mutasi_bukti_unduh', {'id_mutasi': idMutasi});
+      final b64 = '${res['fileBase64'] ?? ''}'.trim();
+      if (b64.isEmpty) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Foto bukti struk belum tersedia di server.')));
+        }
+        return;
+      }
+      final bytes = base64Decode(b64);
+      final namaFile = '${res['namaFile'] ?? 'Bukti Struk #$idMutasi'}';
+      if (!context.mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Bukti Foto Struk #$idMutasi ($namaFile)',
+              style:
+                  const TextStyle(fontSize: 14.5, fontWeight: FontWeight.bold)),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 540, maxHeight: 580),
+            child: InteractiveViewer(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.memory(bytes, fit: BoxFit.contain),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Tutup'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Gagal memuat foto bukti struk: $e')));
+      }
+    }
+  }
 
   @override
   void didUpdateWidget(covariant _TabelLaporan oldWidget) {
@@ -2762,6 +2886,46 @@ class _TabelLaporanState extends State<_TabelLaporan> {
           // seluruh kolom baris tsb + catatan rumus laporan, dan untuk laporan yang
           // punya rincian server (mis. HPP Laba Rugi) dibuka rincian penyusunnya.
           if (!isNum || teksSel.isEmpty) {
+            final matchBukti =
+                RegExp(r'(?:BUKTI_KAS#|Foto #)(\d+)').firstMatch(teksSel);
+            if (matchBukti != null) {
+              final idBuktiMutasi = int.tryParse(matchBukti.group(1) ?? '');
+              if (idBuktiMutasi != null && idBuktiMutasi > 0) {
+                final labelBersih = teksSel.replaceFirst(
+                    'BUKTI_KAS#$idBuktiMutasi', 'Lihat Foto #$idBuktiMutasi');
+                return AppTableCell(
+                  flex: _flexKolom(kolom[i], i),
+                  align: TextAlign.left,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(6),
+                    onTap: () =>
+                        _bukaDialogBuktiKasMutasi(context, idBuktiMutasi),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          Icon(Icons.receipt_long_outlined,
+                              size: 15, color: AppColors.primary),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              labelBersih,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: gaya.copyWith(
+                                color: AppColors.primary,
+                                fontWeight: FontWeight.w700,
+                                decoration: TextDecoration.underline,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }
+            }
             return AppTableCell.text(teksSel,
                 flex: _flexKolom(kolom[i], i),
                 align: isNum ? TextAlign.right : TextAlign.left,
