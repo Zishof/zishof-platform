@@ -1883,123 +1883,300 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
     }
   }
 
-  /// Dialog **Tambah Bahan Produksi / Bumbu Baru** (tersimpan lokal-first & tersinkron ke `dapur_bahan_simpan`).
-  Future<void> _dialogTambahBahanBaku() async {
-    final ctrlNama = TextEditingController();
-    String kategoriBahan = 'BUMBU & REMPAH';
-    final ctrlSatuan = TextEditingController(text: 'kg');
-    final ctrlHarga = TextEditingController();
-    final r = await showDialog<Map<String, String>>(
+  List<String> _opsiKategoriBahanProduksi({String? kategoriTambahan}) {
+    final hasil = <String>[];
+    final seen = <String>{};
+    void tambah(String v) {
+      final k = v.trim().toUpperCase();
+      if (k.isEmpty || !seen.add(k)) return;
+      hasil.add(k);
+    }
+
+    const bawaan = <String>[
+      'SAYURAN & PROTEIN',
+      'BUMBU & REMPAH',
+      'SEMBAKO',
+      'LAUK HEWANI',
+      'LAUK NABATI',
+      'BUAH & PELENGKAP',
+      'KEMASAN & KEBERSIHAN',
+    ];
+    for (final b in bawaan) {
+      tambah(b);
+    }
+    for (final row in _bahanStok) {
+      tambah('${row['kategori'] ?? ''}');
+    }
+    if (kategoriTambahan != null && kategoriTambahan.trim().isNotEmpty) {
+      tambah(kategoriTambahan);
+    }
+    return hasil;
+  }
+
+  /// Modul **Tambah / Ubah Bahan Produksi** (memuat **Nama Bahan — Kategori Bahan**, Satuan,
+  /// Harga Satuan, Plafon Qty RAB Bulanan, dan Stok Minimum) berbasis Local-First.
+  Future<void> _dialogTambahBahanBaku({Map<String, dynamic>? bahanAwal}) async {
+    final ctrlNama =
+        TextEditingController(text: '${bahanAwal?['nama'] ?? ''}');
+    String kategoriBahan =
+        '${bahanAwal?['kategori'] ?? 'SAYURAN & PROTEIN'}'.trim().toUpperCase();
+    if (kategoriBahan.isEmpty) kategoriBahan = 'SAYURAN & PROTEIN';
+    bool pakaiKategoriBaru = false;
+    final ctrlKategoriBaru = TextEditingController();
+    final ctrlSatuan =
+        TextEditingController(text: '${bahanAwal?['satuan'] ?? 'kg'}');
+    final hargaAwal = (bahanAwal?['hargaSatuan'] as num?)?.toDouble() ?? 0;
+    final ctrlHarga = TextEditingController(
+        text: hargaAwal > 0 ? '${hargaAwal.round()}' : '');
+    final qtyRabAwal = (bahanAwal?['qtyRab'] as num?)?.toDouble() ?? 0;
+    final ctrlQtyRab = TextEditingController(
+        text: qtyRabAwal > 0 ? _formatQtyResep(qtyRabAwal, maxDigits: 2) : '');
+    final stokMinAwal = (bahanAwal?['stokMinimum'] as num?)?.toDouble() ?? 0;
+    final ctrlStokMin = TextEditingController(
+        text: stokMinAwal > 0 ? _formatQtyResep(stokMinAwal, maxDigits: 2) : '');
+    String? pesanErrorModal;
+
+    final r = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (dctx) => StatefulBuilder(
-        builder: (dctx, setModal) => AlertDialog(
-          title: const Text('Tambah Bahan Produksi / Bumbu Dapur'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: ctrlNama,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Nama Bahan / Bumbu *',
-                    hintText: 'Contoh: Garam Halus, Bawang Putih, Lengkuas',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  value: kategoriBahan,
-                  decoration: const InputDecoration(
-                    labelText: 'Kelompok Bahan',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem(
-                        value: 'SAYURAN & PROTEIN',
-                        child: Text('Sayuran & Lauk Protein')),
-                    DropdownMenuItem(
-                        value: 'BUMBU & REMPAH',
-                        child: Text('Bumbu & Rempah Dapur')),
-                    DropdownMenuItem(
-                        value: 'SEMBAKO', child: Text('Sembako & Bahan Kering')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setModal(() => kategoriBahan = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                Row(
+        builder: (dctx, setModal) {
+          final daftarKategori =
+              _opsiKategoriBahanProduksi(kategoriTambahan: kategoriBahan);
+          return AlertDialog(
+            title: Text(bahanAwal == null
+                ? 'Tambah Bahan Produksi'
+                : 'Ubah Bahan Produksi'),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: TextField(
-                        controller: ctrlSatuan,
-                        decoration: const InputDecoration(
-                          labelText: 'Satuan (kg / gram / liter / bks)',
-                          border: OutlineInputBorder(),
-                        ),
+                    TextField(
+                      controller: ctrlNama,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Nama Bahan Produksi *',
+                        hintText:
+                            'Contoh: Ayam Potongan, Bawang Putih, Garam, Beras',
+                        border: OutlineInputBorder(),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
-                        controller: ctrlHarga,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Harga Satuan (Rp)',
-                          border: OutlineInputBorder(),
+                    const SizedBox(height: 10),
+                    if (!pakaiKategoriBaru)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: kategoriBahan,
+                              isExpanded: true,
+                              decoration: const InputDecoration(
+                                labelText: 'Kategori Bahan *',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: daftarKategori
+                                  .map((k) => DropdownMenuItem<String>(
+                                        value: k,
+                                        child: Text(k,
+                                            overflow: TextOverflow.ellipsis),
+                                      ))
+                                  .toList(),
+                              onChanged: (v) {
+                                if (v != null) {
+                                  setModal(() => kategoriBahan = v);
+                                }
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            height: 54,
+                            child: OutlinedButton.icon(
+                              onPressed: () =>
+                                  setModal(() => pakaiKategoriBaru = true),
+                              icon: const Icon(Icons.add, size: 18),
+                              label: const Text('+ Kategori'),
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: ctrlKategoriBaru,
+                              decoration: const InputDecoration(
+                                labelText: 'Ketik Kategori Bahan Baru *',
+                                hintText:
+                                    'Contoh: SAYURAN, BUMBU DAPUR, PROTEIN, SEMBAKO',
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          TextButton(
+                            onPressed: () => setModal(() {
+                              pakaiKategoriBaru = false;
+                              ctrlKategoriBaru.clear();
+                            }),
+                            child: const Text('Pilih Daftar'),
+                          ),
+                        ],
+                      ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: ctrlSatuan,
+                            decoration: const InputDecoration(
+                              labelText: 'Satuan *',
+                              hintText: 'kg / gram / liter / pcs / dus',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: ctrlHarga,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Harga Satuan (Rp)',
+                              hintText: 'Opsional',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: ctrlQtyRab,
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                                    decimal: true),
+                            decoration: const InputDecoration(
+                              labelText: 'Target Qty RAB / Bulan (Opsional)',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: ctrlStokMin,
+                            keyboardType:
+                                const TextInputType.numberWithOptions(
+                                    decimal: true),
+                            decoration: const InputDecoration(
+                              labelText: 'Stok Minimum Alert (Opsional)',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (pesanErrorModal != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        pesanErrorModal!,
+                        style: const TextStyle(
+                          color: Colors.red,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
-              ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(dctx),
-                child: const Text('Batal')),
-            FilledButton(
-              onPressed: () {
-                if (ctrlNama.text.trim().isEmpty) return;
-                Navigator.pop(dctx, <String, String>{
-                  'nama': ctrlNama.text.trim(),
-                  'kategori': kategoriBahan,
-                  'satuan': ctrlSatuan.text.trim().isEmpty
-                      ? 'kg'
-                      : ctrlSatuan.text.trim(),
-                  'harga': ctrlHarga.text.trim(),
-                });
-              },
-              child: const Text('Simpan Bahan'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(dctx),
+                  child: const Text('Batal')),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF047857),
+                ),
+                onPressed: () {
+                  final nm = ctrlNama.text.trim();
+                  if (nm.isEmpty) {
+                    setModal(() =>
+                        pesanErrorModal = 'Nama Bahan Produksi wajib diisi.');
+                    return;
+                  }
+                  final katFinal = pakaiKategoriBaru
+                      ? ctrlKategoriBaru.text.trim().toUpperCase()
+                      : kategoriBahan.trim().toUpperCase();
+                  if (katFinal.isEmpty) {
+                    setModal(
+                        () => pesanErrorModal = 'Kategori Bahan wajib diisi.');
+                    return;
+                  }
+                  Navigator.pop(dctx, <String, dynamic>{
+                    'nama': nm,
+                    'kategori': katFinal,
+                    'satuan': ctrlSatuan.text.trim().isEmpty
+                        ? 'kg'
+                        : ctrlSatuan.text.trim(),
+                    'harga': double.tryParse(ctrlHarga.text
+                            .trim()
+                            .replaceAll('.', '')
+                            .replaceAll(',', '.')) ??
+                        0.0,
+                    'qtyRab': double.tryParse(
+                            ctrlQtyRab.text.trim().replaceAll(',', '.')) ??
+                        0.0,
+                    'stokMinimum': double.tryParse(
+                            ctrlStokMin.text.trim().replaceAll(',', '.')) ??
+                        0.0,
+                  });
+                },
+                icon: const Icon(Icons.save_outlined, size: 18),
+                label: Text(bahanAwal == null
+                    ? 'Simpan Bahan Produksi'
+                    : 'Simpan Perubahan'),
+              ),
+            ],
+          );
+        },
       ),
     );
     if (r == null || !mounted) return;
-    final idLokal = MasterOffline.idSementaraBaru();
-    final harga = double.tryParse(r['harga'] ?? '') ?? 0;
+    final id =
+        (bahanAwal?['id'] as num?)?.toInt() ?? MasterOffline.idSementaraBaru();
+    final harga = (r['harga'] as num?)?.toDouble() ?? 0.0;
+    final qtyRab = (r['qtyRab'] as num?)?.toDouble() ?? 0.0;
+    final stokMin = (r['stokMinimum'] as num?)?.toDouble() ?? 0.0;
+    final stokLama = (bahanAwal?['stokSistem'] as num?)?.toDouble() ?? 0.0;
     final bahan = <String, dynamic>{
-      'id': idLokal,
-      'kategori': r['kategori'] ?? 'BUMBU & REMPAH',
-      'nama': r['nama'],
-      'satuan': r['satuan'],
-      'qtyRab': 0.0,
+      'id': id,
+      'kategori': '${r['kategori']}',
+      'nama': '${r['nama']}',
+      'satuan': '${r['satuan']}',
+      'qtyRab': qtyRab,
       'hargaSatuan': harga,
-      'jumlahRab': 0.0,
-      'stokMinimum': 0.0,
-      'stokSistem': 0.0,
-      'statusStok': 'HABIS',
+      'jumlahRab': qtyRab * harga,
+      'stokMinimum': stokMin,
+      'stokSistem': stokLama,
+      'statusStok': stokLama <= 0.0001
+          ? 'HABIS'
+          : (stokLama <= stokMin ? 'PERLU_BELI' : 'AMAN'),
       'aktif': true,
     };
     setStateIfMounted(() {
-      if (!_bahanStok.any((e) =>
-          '${e['nama']}'.trim().toLowerCase() ==
-          '${r['nama']}'.trim().toLowerCase())) {
-        _bahanStok.add(bahan);
+      final idx = _bahanStok.indexWhere((e) => e['id'] == id);
+      if (idx >= 0) {
+        _bahanStok[idx] = bahan;
+      } else {
+        _bahanStok.insert(0, bahan);
       }
     });
     await _simpanSnapshotBundleLokal();
@@ -2009,16 +2186,77 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
         context,
         aksi: 'dapur_bahan_simpan',
         body: {
-          'kategori': r['kategori'] ?? 'BUMBU & REMPAH',
-          'nama': r['nama'],
-          'satuan': r['satuan'],
+          if (id > 0) 'id': id,
+          'kategori': '${r['kategori']}',
+          'nama': '${r['nama']}',
+          'satuan': '${r['satuan']}',
           'harga_satuan': harga,
+          'qty_rab': qtyRab,
+          'jumlah_rab': qtyRab * harga,
+          'stok_minimum': stokMin,
         },
-        kunci: 'dapur_bahan:$idLokal',
-        idLokal: idLokal,
+        kunci: 'dapur_bahan:$id',
+        idLokal: id < 0 ? id : null,
       );
       await _muatBundleLocalFirst();
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      snackbarGalat(context, e);
+    }
+  }
+
+  /// Konfirmasi & eksekusi **Hapus Data / Riwayat** secara Local-First (`0 ms` optimistic + outbox)
+  /// untuk seluruh tab modul Dapur & Catering Pondok.
+  Future<void> _konfirmasiHapusItemDapur({
+    required String judulDialog,
+    required String labelItem,
+    required String aksiApi,
+    required String prefixKunci,
+    required Map<String, dynamic> row,
+    required void Function(int id) hapusDariStateLokal,
+  }) async {
+    final id = (row['id'] as num?)?.toInt() ?? 0;
+    final yakin = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(judulDialog),
+        content: Text('Yakin ingin menghapus "$labelItem"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.delete_outline, size: 18),
+            label: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (yakin != true || !mounted) return;
+
+    setStateIfMounted(() => hapusDariStateLokal(id));
+    await _simpanSnapshotBundleLokal();
+    if (!mounted) return;
+
+    if (id <= 0) {
+      return;
+    }
+    try {
+      await prosesSimpanMaster(
+        context,
+        aksi: aksiApi,
+        body: {'id': id},
+        kunci: '$prefixKunci:hapus:$id',
+        hapusLokal: true,
+      );
+      await _muatBundleLocalFirst();
+    } catch (e) {
+      if (!mounted) return;
+      snackbarGalat(context, e);
+    }
   }
 
   Future<void> _dialogBuatPoPurchasing() async {
@@ -3156,9 +3394,9 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
             label: const Text('+ Buat PO ke Purchasing'),
           ),
           OutlinedButton.icon(
-            onPressed: _dialogTambahBahanBaku,
+            onPressed: () => _dialogTambahBahanBaku(),
             icon: const Icon(Icons.add_outlined, size: 18),
-            label: const Text('+ Bahan Baku'),
+            label: const Text('+ Tambah Bahan Produksi'),
           ),
           OutlinedButton.icon(
             onPressed: _dialogStokOpnameDapur,
@@ -3310,10 +3548,29 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                   'Harga: ${_rpDapur.format(r['hargaPorsi'] ?? 4000)}/porsi  •  '
                   'Anggaran: ${_rpDapur.format(r['biayaPeriode'] ?? 0)}/bln',
                 ),
-                trailing: IconButton(
-                  tooltip: 'Sesuaikan Jumlah Orang / Porsi',
-                  icon: const Icon(Icons.edit_outlined),
-                  onPressed: () => _dialogUbahPorsi(row: r),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Sesuaikan Jumlah Orang / Porsi',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () => _dialogUbahPorsi(row: r),
+                    ),
+                    IconButton(
+                      tooltip: 'Hapus Kelompok Porsi',
+                      icon: const Icon(Icons.delete_outline,
+                          color: Colors.red),
+                      onPressed: () => _konfirmasiHapusItemDapur(
+                        judulDialog: 'Hapus Kelompok Porsi Harian',
+                        labelItem: '${r['kategori']}',
+                        aksiApi: 'dapur_porsi_hapus',
+                        prefixKunci: 'dapur_porsi',
+                        row: r,
+                        hapusDariStateLokal: (id) =>
+                            _porsiTarget.removeWhere((x) => x['id'] == id),
+                      ),
+                    ),
+                  ],
                 ),
               );
             }).toList(),
@@ -3351,6 +3608,20 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                             subtitle: Text(
                               'Tanggal: ${k['tanggalMulai']} s/d ${k['tanggalSelesai']}  •  Request Menu: ${k['requestMenu']}',
                             ),
+                            trailing: IconButton(
+                              tooltip: 'Hapus Kegiatan Pondok',
+                              icon: const Icon(Icons.delete_outline,
+                                  color: Colors.red),
+                              onPressed: () => _konfirmasiHapusItemDapur(
+                                judulDialog: 'Hapus Kegiatan Pondok',
+                                labelItem: '${k['namaKegiatan']}',
+                                aksiApi: 'dapur_kegiatan_hapus',
+                                prefixKunci: 'dapur_kegiatan',
+                                row: k,
+                                hapusDariStateLokal: (id) => _kegiatanPondok
+                                    .removeWhere((x) => x['id'] == id),
+                              ),
+                            ),
                           ))
                       .toList(),
                 ),
@@ -3377,6 +3648,21 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                             ),
                             subtitle: Text(
                               'Tanggal: ${p['tanggal']}  •  Total: ${_rpDapur.format(p['total'] ?? 0)}  •  Status: ${p['status']}',
+                            ),
+                            trailing: IconButton(
+                              tooltip: 'Hapus Pesanan Divisi',
+                              icon: const Icon(Icons.delete_outline,
+                                  color: Colors.red),
+                              onPressed: () => _konfirmasiHapusItemDapur(
+                                judulDialog: 'Hapus Pesanan Divisi',
+                                labelItem:
+                                    'Divisi ${p['divisi']} — ${p['menu']}',
+                                aksiApi: 'dapur_pesanan_divisi_hapus',
+                                prefixKunci: 'dapur_pesanan_divisi',
+                                row: p,
+                                hapusDariStateLokal: (id) => _pesananDivisi
+                                    .removeWhere((x) => x['id'] == id),
+                              ),
                             ),
                           ))
                       .toList(),
@@ -3418,6 +3704,21 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                             subtitle: Text(
                               'Tanggal: ${j['tanggal']}  •  Target: ${j['jumlahPorsi']} Porsi  ${'${j['keterangan'] ?? ''}'.isNotEmpty ? '• ${j['keterangan']}' : ''}',
                             ),
+                            trailing: IconButton(
+                              tooltip: 'Hapus Jadwal Menu',
+                              icon: const Icon(Icons.delete_outline,
+                                  color: Colors.red),
+                              onPressed: () => _konfirmasiHapusItemDapur(
+                                judulDialog: 'Hapus Jadwal Menu Makan',
+                                labelItem:
+                                    '${j['tanggal']} (${_labelWaktu('${j['waktuMakan']}')}) — ${j['namaMenu']}',
+                                aksiApi: 'dapur_jadwal_hapus',
+                                prefixKunci: 'dapur_jadwal',
+                                row: j,
+                                hapusDariStateLokal: (id) =>
+                                    _jadwalMenu.removeWhere((x) => x['id'] == id),
+                              ),
+                            ),
                           ))
                       .toList(),
                 ),
@@ -3443,6 +3744,20 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                                   const TextStyle(fontWeight: FontWeight.w700),
                             ),
                             subtitle: Text('${h['keterangan'] ?? h['statusHadir']}'),
+                            trailing: IconButton(
+                              tooltip: 'Hapus Riwayat Daftar Hadir Makan',
+                              icon: const Icon(Icons.delete_outline,
+                                  color: Colors.red),
+                              onPressed: () => _konfirmasiHapusItemDapur(
+                                judulDialog: 'Hapus Daftar Hadir Makan',
+                                labelItem: '${h['tanggal']} — ${h['nama']}',
+                                aksiApi: 'dapur_kehadiran_hapus',
+                                prefixKunci: 'dapur_kehadiran',
+                                row: h,
+                                hapusDariStateLokal: (id) => _kehadiranMakan
+                                    .removeWhere((x) => x['id'] == id),
+                              ),
+                            ),
                           ))
                       .toList(),
                 ),
@@ -3617,10 +3932,31 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                           : 'Basis resep: $porsiBasis porsi  •  Komposisi (${resep.length} bahan & bumbu): $ringkasanBahan'
                               '${ketMenu.isNotEmpty ? '  •  $ketMenu' : ''}',
                     ),
-                    trailing: IconButton(
-                      tooltip: 'Ubah kategori menu, basis porsi & bahan resep',
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: () => _dialogMasterMenuDanResep(menuAwal: m),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip:
+                              'Ubah kategori menu, basis porsi & bahan resep',
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed: () =>
+                              _dialogMasterMenuDanResep(menuAwal: m),
+                        ),
+                        IconButton(
+                          tooltip: 'Hapus Master Menu & Resep',
+                          icon: const Icon(Icons.delete_outline,
+                              color: Colors.red),
+                          onPressed: () => _konfirmasiHapusItemDapur(
+                            judulDialog: 'Hapus Master Menu & Resep',
+                            labelItem: '${m['nama']}',
+                            aksiApi: 'dapur_menu_hapus',
+                            prefixKunci: 'dapur_menu',
+                            row: m,
+                            hapusDariStateLokal: (id) =>
+                                _menuList.removeWhere((x) => x['id'] == id),
+                          ),
+                        ),
+                      ],
                     ),
                   );
                 }),
@@ -3701,6 +4037,20 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                                   _ubahStatusPo(po, 'DITERIMA_DAPUR'),
                               child: const Text('Terima ke Stok Dapur'),
                             ),
+                          IconButton(
+                            tooltip: 'Hapus Dokumen PO Purchasing',
+                            icon: const Icon(Icons.delete_outline,
+                                color: Colors.red),
+                            onPressed: () => _konfirmasiHapusItemDapur(
+                              judulDialog: 'Hapus PO Catering ke Purchasing',
+                              labelItem: '${po['nomorPo']}',
+                              aksiApi: 'dapur_po_purchasing_hapus',
+                              prefixKunci: 'dapur_po',
+                              row: po,
+                              hapusDariStateLokal: (id) => _poPurchasingList
+                                  .removeWhere((x) => x['id'] == id),
+                            ),
+                          ),
                         ],
                       ),
                     );
@@ -3714,7 +4064,16 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
               'Database Bahan Produksi, Stok Dapur & Plafon RAB (${bahanTersaring.length} Bahan)',
           aksiJudul: Wrap(
             spacing: 8,
+            runSpacing: 6,
             children: [
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF047857),
+                ),
+                onPressed: () => _dialogTambahBahanBaku(),
+                icon: const Icon(Icons.add_circle_outline, size: 17),
+                label: const Text('+ Tambah Bahan Produksi'),
+              ),
               FilledButton.tonalIcon(
                 onPressed: () =>
                     _dialogPembelianAtauPemakaian(isPembelian: true),
@@ -3732,76 +4091,139 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Expanded(
+                  SizedBox(
+                    width: 380,
                     child: TextField(
                       controller: _cariBahanCtrl,
                       onChanged: (_) => setStateIfMounted(() {}),
                       decoration: const InputDecoration(
                         prefixIcon: Icon(Icons.search),
                         hintText:
-                            'Cari bahan produksi (Ayam, Beras, Telor, Minyak Goreng, Daging Sapi...)...',
+                            'Cari bahan produksi atau kategori bahan...',
                         isDense: true,
                         border: OutlineInputBorder(),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 10),
                   ChoiceChip(
-                    label: const Text('Semua'),
+                    label: Text('Semua (${_bahanStok.length})'),
                     selected: _filterKategoriBahan == 'SEMUA',
                     onSelected: (_) => setStateIfMounted(
                         () => _filterKategoriBahan = 'SEMUA'),
                   ),
-                  const SizedBox(width: 6),
-                  ChoiceChip(
-                    label: const Text('Sayuran & Lauk'),
-                    selected: _filterKategoriBahan == 'SAYURAN',
-                    onSelected: (_) => setStateIfMounted(
-                        () => _filterKategoriBahan = 'SAYURAN'),
-                  ),
-                  const SizedBox(width: 6),
-                  ChoiceChip(
-                    label: const Text('Sembako Kering'),
-                    selected: _filterKategoriBahan == 'SEMBAKO',
-                    onSelected: (_) => setStateIfMounted(
-                        () => _filterKategoriBahan = 'SEMBAKO'),
-                  ),
+                  for (final kat in <String>{
+                    for (final b in _bahanStok)
+                      if ('${b['kategori'] ?? ''}'.trim().isNotEmpty)
+                        '${b['kategori']}'.trim().toUpperCase(),
+                  })
+                    ChoiceChip(
+                      label: Text(
+                        '$kat (${_bahanStok.where((x) => '${x['kategori']}'.trim().toUpperCase() == kat).length})',
+                      ),
+                      selected: _filterKategoriBahan == kat,
+                      onSelected: (_) => setStateIfMounted(
+                          () => _filterKategoriBahan = kat),
+                    ),
                 ],
               ),
               const SizedBox(height: 10),
-              ...bahanTersaring.map((b) {
-                final stok = (b['stokSistem'] as num?)?.toDouble() ?? 0;
-                final warnaStok =
-                    stok <= 0 ? AppColors.danger : AppColors.success;
-                return ListTile(
-                  dense: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                  title: Text(
-                    '[${b['kategori']}] ${b['nama']}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
+              if (bahanTersaring.isEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      vertical: 20, horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(8),
                   ),
-                  subtitle: Text(
-                    'RAB Bulanan: ${_fmtAngka.format(b['qtyRab'] ?? 0)} ${b['satuan']} x ${_rpDapur.format(b['hargaSatuan'] ?? 0)} = ${_rpDapur.format(b['jumlahRab'] ?? 0)}',
-                  ),
-                  trailing: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: warnaStok.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      'Stok: ${_fmtAngka.format(stok)} ${b['satuan']}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: warnaStok,
+                  child: Column(
+                    children: [
+                      const Text(
+                        'Belum ada data bahan produksi terdaftar.',
+                        style: TextStyle(fontWeight: FontWeight.w700),
                       ),
-                    ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Klik tombol "+ Tambah Bahan Produksi" untuk menginput bahan beserta kategorinya satu per satu.',
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                      const SizedBox(height: 10),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF047857),
+                        ),
+                        onPressed: () => _dialogTambahBahanBaku(),
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Tambah Bahan Produksi Pertama'),
+                      ),
+                    ],
                   ),
-                );
-              }),
+                )
+              else
+                ...bahanTersaring.map((b) {
+                  final stok = (b['stokSistem'] as num?)?.toDouble() ?? 0;
+                  final warnaStok =
+                      stok <= 0 ? AppColors.danger : AppColors.success;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    title: Text(
+                      '[${b['kategori']}] ${b['nama']}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      'Satuan: ${b['satuan']}  •  Harga: ${_rpDapur.format(b['hargaSatuan'] ?? 0)}'
+                      '${((b['qtyRab'] as num?)?.toDouble() ?? 0) > 0 ? '  •  RAB Bulanan: ${_fmtAngka.format(b['qtyRab'] ?? 0)} ${b['satuan']} = ${_rpDapur.format(b['jumlahRab'] ?? 0)}' : ''}',
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: warnaStok.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            'Stok: ${_fmtAngka.format(stok)} ${b['satuan']}',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              color: warnaStok,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: 'Ubah Bahan Produksi / Kategori',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.edit_outlined, size: 19),
+                          onPressed: () =>
+                              _dialogTambahBahanBaku(bahanAwal: b),
+                        ),
+                        IconButton(
+                          tooltip: 'Hapus Bahan Produksi',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(Icons.delete_outline,
+                              color: Colors.red, size: 20),
+                          onPressed: () => _konfirmasiHapusItemDapur(
+                            judulDialog: 'Hapus Bahan Produksi',
+                            labelItem: '[${b['kategori']}] ${b['nama']}',
+                            aksiApi: 'dapur_bahan_hapus',
+                            prefixKunci: 'dapur_bahan',
+                            row: b,
+                            hapusDariStateLokal: (id) =>
+                                _bahanStok.removeWhere((x) => x['id'] == id),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
             ],
           ),
         ),
@@ -3826,10 +4248,64 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                             subtitle: Text(
                               'Pemasok: ${p['pemasok']}  •  Total: ${_rpDapur.format(p['total'] ?? 0)}  ${'${p['keterangan'] ?? ''}'.isNotEmpty ? '• ${p['keterangan']}' : ''}',
                             ),
+                            trailing: IconButton(
+                              tooltip: 'Hapus Riwayat Pembelian',
+                              icon: const Icon(Icons.delete_outline,
+                                  color: Colors.red, size: 20),
+                              onPressed: () => _konfirmasiHapusItemDapur(
+                                judulDialog: 'Hapus Riwayat Pembelian Bahan',
+                                labelItem:
+                                    '${p['tanggal']} — ${p['namaBahan']} (${p['qty']} ${p['satuan']})',
+                                aksiApi: 'dapur_pembelian_hapus',
+                                prefixKunci: 'dapur_beli',
+                                row: p,
+                                hapusDariStateLokal: (id) => _pembelianList
+                                    .removeWhere((x) => x['id'] == id),
+                              ),
+                            ),
                           ))
                       .toList(),
                 ),
         ),
+        if (_pemakaianList.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          AppSectionCard(
+            judul:
+                'Riwayat Pemakaian Bahan Masak (${_pemakaianList.length})',
+            child: Column(
+              children: _pemakaianList
+                  .take(25)
+                  .map((pm) => ListTile(
+                        dense: true,
+                        leading: const Icon(Icons.soup_kitchen_outlined,
+                            color: Color(0xFFD97706)),
+                        title: Text(
+                          '${pm['tanggal']} — ${pm['namaBahan']} (${_fmtAngka.format(pm['qty'] ?? 0)} ${pm['satuan']})',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          'Keperluan: ${pm['sumber'] ?? '-'}  ${'${pm['keterangan'] ?? ''}'.isNotEmpty ? '• ${pm['keterangan']}' : ''}',
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Hapus Riwayat Pemakaian',
+                          icon: const Icon(Icons.delete_outline,
+                              color: Colors.red, size: 20),
+                          onPressed: () => _konfirmasiHapusItemDapur(
+                            judulDialog: 'Hapus Riwayat Pemakaian Bahan',
+                            labelItem:
+                                '${pm['tanggal']} — ${pm['namaBahan']} (${pm['qty']} ${pm['satuan']})',
+                            aksiApi: 'dapur_pemakaian_hapus',
+                            prefixKunci: 'dapur_pakai',
+                            row: pm,
+                            hapusDariStateLokal: (id) => _pemakaianList
+                                .removeWhere((x) => x['id'] == id),
+                          ),
+                        ),
+                      ))
+                  .toList(),
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -3886,6 +4362,21 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                     ),
                     subtitle: Text(
                         'Tanggal: ${s['tanggal']}  •  Selisih: ${selisih >= 0 ? '+' : ''}${_fmtAngka.format(selisih)}  •  ${s['keterangan'] ?? ''}'),
+                    trailing: IconButton(
+                      tooltip: 'Hapus Riwayat SO Dapur',
+                      icon: const Icon(Icons.delete_outline,
+                          color: Colors.red, size: 20),
+                      onPressed: () => _konfirmasiHapusItemDapur(
+                        judulDialog: 'Hapus Riwayat Stok Opname Dapur',
+                        labelItem:
+                            '[${s['jenisSo']}] ${s['tanggal']} — ${s['namaBahan']}',
+                        aksiApi: 'dapur_so_hapus',
+                        prefixKunci: 'dapur_so',
+                        row: s,
+                        hapusDariStateLokal: (id) =>
+                            _soList.removeWhere((x) => x['id'] == id),
+                      ),
+                    ),
                   );
                 }),
             ],
@@ -3914,9 +4405,30 @@ class _DapurCateringScreenState extends State<DapurCateringScreen>
                             subtitle: Text(
                               'Kategori: ${a['kategori']}  •  Kondisi: ${a['kondisi']}  •  Lokasi: ${a['lokasi']}',
                             ),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.edit_outlined),
-                              onPressed: () => _dialogAsetDapur(asetAwal: a),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: 'Ubah Aset Alat Dapur',
+                                  icon: const Icon(Icons.edit_outlined),
+                                  onPressed: () =>
+                                      _dialogAsetDapur(asetAwal: a),
+                                ),
+                                IconButton(
+                                  tooltip: 'Hapus Aset Alat Dapur',
+                                  icon: const Icon(Icons.delete_outline,
+                                      color: Colors.red),
+                                  onPressed: () => _konfirmasiHapusItemDapur(
+                                    judulDialog: 'Hapus Aset Alat Dapur',
+                                    labelItem: '${a['nama']}',
+                                    aksiApi: 'dapur_aset_hapus',
+                                    prefixKunci: 'dapur_aset',
+                                    row: a,
+                                    hapusDariStateLokal: (id) => _asetDapur
+                                        .removeWhere((x) => x['id'] == id),
+                                  ),
+                                ),
+                              ],
                             ),
                           ))
                       .toList(),

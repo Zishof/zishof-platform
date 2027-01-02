@@ -25,6 +25,16 @@ void main() {
     // 4. Multi-bahan + auto-commit saat klik Simpan Menu & Resep
     expect(src, contains("label: const Text('Tambah Bahan')"));
     expect(src, contains('tambahBahanKeResep(setModal)'));
+
+    // 5. Modul Tambah Bahan Produksi (Nama Bahan + Kategori Bahan) & tombol Hapus di semua tab
+    expect(src, contains("'Tambah Bahan Produksi'"));
+    expect(src, contains("labelText: 'Kategori Bahan *'"));
+    expect(src, contains("aksiApi: 'dapur_bahan_hapus'"));
+    expect(src, contains("aksiApi: 'dapur_menu_hapus'"));
+    expect(src, contains("aksiApi: 'dapur_jadwal_hapus'"));
+    expect(src, contains("aksiApi: 'dapur_porsi_hapus'"));
+    expect(src, contains("aksiApi: 'dapur_so_hapus'"));
+    expect(src, contains("aksiApi: 'dapur_aset_hapus'"));
   });
 
   test(
