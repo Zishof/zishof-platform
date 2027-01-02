@@ -109,6 +109,86 @@ class _TabPergerakanStokState extends State<TabPergerakanStok> {
     }
   }
 
+  Map<String, dynamic> _validasiRingkasanTotal(
+    Map<String, dynamic>? raw,
+    List<Map<String, dynamic>> data,
+  ) {
+    double sumAwal = 0;
+    double sumMasuk = 0;
+    double sumRetur = 0;
+    double sumPenjualan = 0;
+    double sumKeluar = 0;
+    double sumOpMasuk = 0;
+    double sumOpKeluar = 0;
+    double sumSisa = 0;
+    int cntDinolkan = 0;
+    int cntMinus = 0;
+    for (final item in data) {
+      final awal = (item['awal'] as num?)?.toDouble() ?? 0;
+      final masuk = (item['masuk'] as num?)?.toDouble() ?? 0;
+      final retur = (item['retur'] as num?)?.toDouble() ?? 0;
+      final penjualan = (item['penjualan'] as num?)?.toDouble() ?? 0;
+      final keluar = (item['keluar'] as num?)?.toDouble() ?? 0;
+      final opMasuk = (item['opnameMasuk'] as num?)?.toDouble() ?? 0;
+      final opKeluar = (item['opnameKeluar'] as num?)?.toDouble() ?? 0;
+      final sisa = (item['sisa'] as num?)?.toDouble() ?? 0;
+      sumAwal += awal;
+      sumMasuk += masuk;
+      sumRetur += retur;
+      sumPenjualan += penjualan;
+      sumKeluar += keluar;
+      sumOpMasuk += opMasuk;
+      sumOpKeluar += opKeluar;
+      sumSisa += sisa;
+      final st = '${item['statusAudit'] ?? item['statusKode'] ?? ''}';
+      if (st == 'DINOLKAN_SO' || item['pernahDinolkanSo'] == true) {
+        cntDinolkan++;
+      }
+      if (sisa < -0.0001) {
+        cntMinus++;
+      }
+    }
+
+    if (raw != null && raw.isNotEmpty) {
+      final rMasuk = (raw['masuk'] as num?)?.toDouble() ?? 0;
+      final rRetur = (raw['retur'] as num?)?.toDouble() ?? 0;
+      final rJual = (raw['penjualan'] as num?)?.toDouble() ?? 0;
+      final rKeluar = (raw['keluar'] as num?)?.toDouble() ?? 0;
+      final rOpM = (raw['opnameMasuk'] as num?)?.toDouble() ?? 0;
+      final rOpK = (raw['opnameKeluar'] as num?)?.toDouble() ?? 0;
+      final semuaIdentikTidakNol = rMasuk != 0 &&
+          rMasuk == rRetur &&
+          rMasuk == rJual &&
+          rMasuk == rKeluar &&
+          rMasuk == rOpM &&
+          rMasuk == rOpK;
+      if (!semuaIdentikTidakNol) {
+        return {
+          ...raw,
+          'jmlDinolkanSo':
+              raw['jmlDinolkanSo'] ?? raw['jumlahDinolkanSo'] ?? cntDinolkan,
+          'jmlStokMinus':
+              raw['jmlStokMinus'] ?? raw['jumlahStokMinus'] ?? cntMinus,
+        };
+      }
+    }
+
+    return {
+      'awal': sumAwal,
+      'masuk': sumMasuk,
+      'retur': sumRetur,
+      'penjualan': sumPenjualan,
+      'keluar': sumKeluar,
+      'opnameMasuk': sumOpMasuk,
+      'opnameKeluar': sumOpKeluar,
+      'sisa': sumSisa,
+      'jmlDinolkanSo': cntDinolkan,
+      'jmlStokMinus': cntMinus,
+      'jumlahDinolkanSo': cntDinolkan,
+      'jumlahStokMinus': cntMinus,
+    };
+  }
+
   String _formatTglParam(DateTime dt) => DateFormat('yyyy-MM-dd').format(dt);
   String _formatTglTampilan(DateTime dt) => DateFormat('dd/MM/yyyy').format(dt);
 
@@ -158,10 +238,13 @@ class _TabPergerakanStokState extends State<TabPergerakanStok> {
       if (!mounted) return;
 
       final List list = (res['data'] as List?) ?? [];
-      final ringkasan = (res['ringkasan'] as Map?)?.cast<String, dynamic>();
+      final rawRingkasan = (res['ringkasan'] as Map?)?.cast<String, dynamic>();
+      final mappedData =
+          list.map((e) => (e as Map).cast<String, dynamic>()).toList();
+      final ringkasan = _validasiRingkasanTotal(rawRingkasan, mappedData);
 
       setStateIfMounted(() {
-        _data = list.map((e) => (e as Map).cast<String, dynamic>()).toList();
+        _data = mappedData;
         _ringkasanTotal = ringkasan;
         _memuat = false;
       });
@@ -879,12 +962,20 @@ class _TabPergerakanStokState extends State<TabPergerakanStok> {
                                             0;
                                     final sisa =
                                         (item['sisa'] as num?)?.toDouble() ?? 0;
+                                    final rawStatus =
+                                        (item['statusAudit'] as String?) ??
+                                            'NORMAL';
                                     final statusKode =
                                         (item['statusKode'] as String?) ??
-                                            'NORMAL';
+                                            rawStatus;
+                                    final ketAudit =
+                                        (item['keteranganAudit'] as String?) ??
+                                            '';
                                     final statusAudit =
-                                        (item['statusAudit'] as String?) ??
-                                            'Normal';
+                                        ketAudit.trim().isNotEmpty &&
+                                                rawStatus == statusKode
+                                            ? '$statusKode · $ketAudit'
+                                            : rawStatus;
 
                                     Color statusColor = Colors.teal.shade700;
                                     if (statusKode == 'DINOLKAN_SO' ||
